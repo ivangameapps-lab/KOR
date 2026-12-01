@@ -155,6 +155,7 @@ typedef struct KorList {
     long long cap;
     long long rc;
     long long kind;
+    long long total_len;
 } KorList;
 
 void *kor_list_new(long long kind, long long capacity) {
@@ -164,6 +165,7 @@ void *kor_list_new(long long kind, long long capacity) {
     list->cap = 0;
     list->rc = 1;
     list->kind = kind;
+    list->total_len = 0;
     // Заранее выделенная память: capacity элементов, без роста на ходу.
     if (capacity > 0) {
         list->items = (long long *)kor_xmalloc((kor_size)capacity * sizeof(long long), "?", 0);
@@ -251,9 +253,15 @@ long long kor_list_get(void *handle, long long index, void *file, int line) {
 void kor_list_set(void *handle, long long index, long long value, void *file, int line) {
     KorList *list = (KorList *)handle;
     kor_list_check(list, index, file, line);
+    if (list->kind == KOR_STR) {
+        list->total_len -= ((KorStr *)(kor_size)list->items[index])->len;
+    }
     kor_release_word(list->items[index], list->kind);
     kor_retain_word(value, list->kind);
     list->items[index] = value;
+    if (list->kind == KOR_STR) {
+        list->total_len += ((KorStr *)(kor_size)value)->len;
+    }
 }
 
 void kor_list_insert(void *handle, long long index, long long value, void *file, int line) {
@@ -273,11 +281,17 @@ void kor_list_insert(void *handle, long long index, long long value, void *file,
     kor_retain_word(value, list->kind);
     list->items[index] = value;
     list->len += 1;
+    if (list->kind == KOR_STR) {
+        list->total_len += ((KorStr *)(kor_size)value)->len;
+    }
 }
 
 void kor_list_remove(void *handle, long long index, void *file, int line) {
     KorList *list = (KorList *)handle;
     kor_list_check(list, index, file, line);
+    if (list->kind == KOR_STR) {
+        list->total_len -= ((KorStr *)(kor_size)list->items[index])->len;
+    }
     kor_release_word(list->items[index], list->kind);
     if (index + 1 < list->len) {
         memmove(
@@ -294,6 +308,9 @@ long long kor_list_pop(void *handle, void *file, int line) {
         kor_fail("Cannot pop from an empty list.", (const char *)file, line);
     }
     list->len -= 1;
+    if (list->kind == KOR_STR) {
+        list->total_len -= ((KorStr *)(kor_size)list->items[list->len])->len;
+    }
     /* Владение переходит вызывающему: ссылку не освобождаем. */
     return list->items[list->len];
 }
@@ -304,6 +321,7 @@ void kor_list_clear(void *handle) {
         kor_release_word(list->items[index], list->kind);
     }
     list->len = 0;
+    list->total_len = 0;
 }
 
 void kor_list_print(void *handle) {
@@ -481,6 +499,70 @@ static void kor_sort_str_bottom_up(long long *items, long long *buffer, long lon
     }
 }
 
+static unsigned char kor_str_byte(KorStr *text, long long depth) {
+    if (depth < text->len) {
+        return (unsigned char)text->data[depth];
+    }
+    return 0;
+}
+
+static void kor_str_insertion(long long *items, long long left, long long right) {
+    for (long long index = left + 1; index < right; index += 1) {
+        long long value = items[index];
+        KorStr *current = (KorStr *)value;
+        long long position = index;
+        while (position > left) {
+            KorStr *previous = (KorStr *)items[position - 1];
+            if (strcmp(previous->data, current->data) <= 0) {
+                break;
+            }
+            items[position] = items[position - 1];
+            position -= 1;
+        }
+        items[position] = value;
+    }
+}
+
+static void kor_radix_str(long long *items, long long *buffer, long long left, long long right, long long depth) {
+    if (right - left <= 24) {
+        kor_str_insertion(items, left, right);
+        return;
+    }
+
+    long long count[257];
+    long long position[257];
+    for (long long index = 0; index < 257; index += 1) {
+        count[index] = 0;
+    }
+    for (long long index = left; index < right; index += 1) {
+        unsigned char symbol = kor_str_byte((KorStr *)items[index], depth);
+        count[symbol + 1] += 1;
+    }
+    for (long long index = 1; index < 257; index += 1) {
+        count[index] += count[index - 1];
+    }
+    for (long long index = 0; index < 257; index += 1) {
+        position[index] = count[index];
+    }
+    for (long long index = left; index < right; index += 1) {
+        unsigned char symbol = kor_str_byte((KorStr *)items[index], depth);
+        buffer[left + position[symbol]] = items[index];
+        position[symbol] += 1;
+    }
+    for (long long index = left; index < right; index += 1) {
+        items[index] = buffer[index];
+    }
+
+    long long begin = left + count[0];
+    for (long long symbol = 1; symbol < 256; symbol += 1) {
+        long long size = count[symbol] - count[symbol - 1];
+        if (size > 0) {
+            kor_radix_str(items, buffer, begin, begin + size, depth + 1);
+            begin += size;
+        }
+    }
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
     if (list->kind == KOR_NUM && list->len > 1) {
@@ -490,7 +572,7 @@ void kor_list_sort(void *handle) {
     if (list->kind == KOR_STR && list->len > 1) {
         long long *buffer = (long long *)malloc((kor_size)list->len * sizeof(long long));
         if (buffer != 0) {
-            kor_merge_str(list->items, buffer, 0, list->len);
+            kor_radix_str(list->items, buffer, 0, list->len, 0);
             free(buffer);
             return;
         }
@@ -945,7 +1027,7 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
         }
     }
 
-    void *result = kor_str_new(buffer, total);
+    void *result = kor_str_new(buffer, offset);
     free(buffer);
     return result;
 }
@@ -960,9 +1042,7 @@ void *kor_str_repeat(void *text_handle, long long times, void *file, int line) {
     for (long long index = 0; index < times; index += 1) {
         memcpy(buffer + index * text->len, text->data, (kor_size)text->len);
     }
-    void *result = kor_str_new(buffer, total);
-    free(buffer);
-    return result;
+    return kor_str_adopt(buffer, total, total);
 }
 
 /* --- строки: split, lower, trim ------------------------------------------ */
