@@ -11,7 +11,9 @@
 //! block     := '{' statement* '}'
 //! ```
 
-use crate::ast::{BinOp, Block, Expr, FuncDecl, Import, Param, Program, Stmt, UnOp};
+use crate::ast::{
+    BinOp, Block, Expr, FuncDecl, Import, Param, Program, Stmt, StructDecl, UnOp,
+};
 use crate::errors::KorError;
 use crate::lexer::{Token, Tok, UNITS};
 use crate::types::{from_keyword, is_container_keyword, is_type_keyword, Type};
@@ -36,6 +38,9 @@ pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     file: String,
+    /// Имена структур, объявленных в файле: по ним парсер отличает
+    /// конструктор `Point(1, 2)` от вызова функции и `Point` от имени.
+    struct_names: Vec<String>,
 }
 
 impl Parser {
@@ -44,7 +49,27 @@ impl Parser {
             tokens,
             pos: 0,
             file: file.to_string(),
+            struct_names: Vec::new(),
         }
+    }
+
+    /// Заранее собирает имена структур, чтобы конструктор был известен
+    /// даже в функции, объявленной раньше структуры.
+    fn collect_struct_names(&mut self) {
+        for index in 0..self.tokens.len() {
+            if self.tokens[index].keyword() != Some("struct") {
+                continue;
+            }
+            if let Some(name) = self.tokens.get(index + 1).and_then(|token| token.ident()) {
+                if !self.struct_names.iter().any(|known| known == name) {
+                    self.struct_names.push(name.to_string());
+                }
+            }
+        }
+    }
+
+    fn is_struct_name(&self, name: &str) -> bool {
+        self.struct_names.iter().any(|known| known == name)
     }
 
     // --- служебное -------------------------------------------------------
@@ -147,7 +172,10 @@ impl Parser {
     // --- программа --------------------------------------------------------
 
     pub fn parse_program(&mut self) -> Result<Program, KorError> {
+        self.collect_struct_names();
+
         let mut functions: Vec<FuncDecl> = Vec::new();
+        let mut structs: Vec<StructDecl> = Vec::new();
         let mut imports: Vec<Import> = Vec::new();
         let mut encoding: Option<String> = None;
 
@@ -171,6 +199,19 @@ impl Parser {
                         .hint("Кодировка объявляется один раз на файл."));
                 }
                 encoding = Some(self.parse_encoding()?);
+                continue;
+            }
+            if token.keyword() == Some("struct") {
+                let declaration = self.parse_struct_decl()?;
+                if structs.iter().any(|s| s.name == declaration.name) {
+                    return Err(self
+                        .error(
+                            format!("Структура {} уже объявлена", declaration.name),
+                            &token,
+                        )
+                        .hint("Имя структуры должно быть уникальным в программе."));
+                }
+                structs.push(declaration);
                 continue;
             }
             if token.keyword() == Some("fc") {
@@ -232,6 +273,7 @@ impl Parser {
 
         Ok(Program {
             functions,
+            structs,
             imports,
             encoding,
         })
@@ -370,6 +412,71 @@ impl Parser {
         })
     }
 
+    fn parse_struct_decl(&mut self) -> Result<StructDecl, KorError> {
+        let start = self.current();
+        self.expect_keyword("struct")?;
+        let name_token = self.expect_ident()?;
+        let name = name_token.ident().unwrap_or("").to_string();
+        self.expect_op("{")?;
+
+        let mut fields: Vec<(String, Type)> = Vec::new();
+        loop {
+            self.skip_separators();
+            let token = self.current();
+            if token.op() == Some("}") {
+                self.advance();
+                break;
+            }
+            if matches!(token.tok, Tok::Eof) {
+                return Err(self
+                    .error("Не найдена закрывающая скобка '}' структуры", &token)
+                    .expected("}")
+                    .hint("Поля структуры пишутся внутри { }: struct Point { num:x num:y }."));
+            }
+            let (field_name, field_type) = self.parse_struct_field(&name)?;
+            if fields.iter().any(|(known, _)| *known == field_name) {
+                return Err(self
+                    .error(
+                        format!("Поле {} объявлено в структуре {} дважды", field_name, name),
+                        &token,
+                    )
+                    .variable(&field_name)
+                    .hint("Имена полей структуры должны быть разными."));
+            }
+            fields.push((field_name, field_type));
+        }
+
+        Ok(StructDecl {
+            name,
+            fields,
+            line: start.line,
+        })
+    }
+
+    /// Одно поле структуры: `num:x`, `float:y`, `bool:flag`.
+    fn parse_struct_field(&mut self, struct_name: &str) -> Result<(String, Type), KorError> {
+        let type_token = self.current();
+        let ty = self.parse_type(false)?;
+        if !matches!(ty, Type::Num | Type::Float | Type::Bool) {
+            return Err(KorError::type_error(format!(
+                "Поле структуры {} не может иметь тип {}",
+                struct_name,
+                ty.name()
+            ))
+            .at(type_token.line)
+            .in_file(&self.file)
+            .expected("num | float | bool")
+            .received(ty.name())
+            .hint("Поля структуры бывают только num, float и bool: str, list, dict, ptr и вложенные структуры не поддерживаются."));
+        }
+        self.expect_op(":")?;
+        let field_token = self.expect_ident()?;
+        Ok((
+            field_token.ident().unwrap_or("").to_string(),
+            ty,
+        ))
+    }
+
     fn parse_type(&mut self, allow_void: bool) -> Result<Type, KorError> {
         let token = self.current();
         if let Some(word) = token.keyword() {
@@ -468,6 +575,14 @@ impl Parser {
                 return Ok(ty);
             }
         }
+        // Имя пользовательской структуры — полноценный тип переменной.
+        if let Some(name) = token.ident() {
+            if self.is_struct_name(name) {
+                let ty = Type::Struct(name.to_string());
+                self.advance();
+                return Ok(ty);
+            }
+        }
         Err(self
             .error("Ожидался тип переменной", &token)
             .expected("num | float | str | bool | none | ptr | list<...> | dict<...>")
@@ -531,6 +646,12 @@ impl Parser {
             match word {
                 "const" => {
                     self.advance();
+                    // `const Point:p = ...` — константа типа структуры.
+                    if self.current().ident().is_some()
+                        && self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":")
+                    {
+                        return self.parse_named_var_decl(true);
+                    }
                     return self.parse_var_decl(true);
                 }
                 "if" => return self.parse_if(),
@@ -560,6 +681,10 @@ impl Parser {
         }
 
         if token.ident().is_some() {
+            // `Point:p = ...` — объявление переменной типа структуры.
+            if self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":") {
+                return self.parse_named_var_decl(false);
+            }
             if self.next_is_assignment() {
                 return self.parse_assign_or_index();
             }
@@ -569,7 +694,8 @@ impl Parser {
         self.parse_expr_stmt()
     }
 
-    /// Начинается ли утверждение с присваивания (`x = ...` или `p[i] = ...`).
+    /// Начинается ли утверждение с присваивания (`x = ...`, `p[i] = ...`
+    /// или `p.x = ...`).
     fn next_is_assignment(&self) -> bool {
         let next = match self.tokens.get(self.pos + 1) {
             Some(token) => token,
@@ -577,6 +703,13 @@ impl Parser {
         };
         if next.op() == Some("=") {
             return true;
+        }
+        // `p.x = ...` — запись поля структуры.
+        if next.op() == Some(".") {
+            let field = self.tokens.get(self.pos + 2);
+            let after = self.tokens.get(self.pos + 3);
+            return field.and_then(|token| token.ident()).is_some()
+                && after.and_then(|token| token.op()) == Some("=");
         }
         if next.op() != Some("[") {
             return false;
@@ -620,9 +753,41 @@ impl Parser {
         })
     }
 
+    /// `Point:p = Point(1, 2)` — переменная типа пользовательской структуры.
+    fn parse_named_var_decl(&mut self, constant: bool) -> Result<Stmt, KorError> {
+        let type_token = self.current();
+        let ty = Type::Struct(type_token.ident().unwrap_or("").to_string());
+        self.advance(); // имя структуры
+        self.expect_op(":")?;
+        let name_token = self.expect_ident()?;
+        self.expect_op("=")?;
+        let value = self.parse_expr(0)?;
+        Ok(Stmt::VarDecl {
+            ty,
+            name: name_token.ident().unwrap_or("").to_string(),
+            value,
+            constant,
+            line: type_token.line,
+        })
+    }
+
     fn parse_assign_or_index(&mut self) -> Result<Stmt, KorError> {
         let name_token = self.advance();
         let name = name_token.ident().unwrap_or("").to_string();
+
+        if self.current().op() == Some(".") {
+            self.advance();
+            let field_token = self.expect_ident()?;
+            let field = field_token.ident().unwrap_or("").to_string();
+            self.expect_op("=")?;
+            let value = self.parse_expr(0)?;
+            return Ok(Stmt::FieldAssign {
+                name,
+                field,
+                value,
+                line: name_token.line,
+            });
+        }
 
         if self.current().op() == Some("[") {
             self.advance();
@@ -951,6 +1116,25 @@ impl Parser {
             Tok::Ident(name) => {
                 self.advance();
                 if self.current().op() == Some("(") {
+                    // Имя известной структуры со скобками — конструктор.
+                    if self.is_struct_name(name) {
+                        self.expect_op("(")?;
+                        let mut args: Vec<Expr> = Vec::new();
+                        if self.current().op() != Some(")") {
+                            loop {
+                                args.push(self.parse_expr(0)?);
+                                if !self.match_op(",") {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect_op(")")?;
+                        return Ok(Expr::StructNew {
+                            name: name.clone(),
+                            args,
+                            line: token.line,
+                        });
+                    }
                     return self.parse_call(name.clone(), token.line);
                 }
                 if self.current().op() == Some("[") {
@@ -990,12 +1174,22 @@ impl Parser {
         Ok(Expr::Call { name, args, line })
     }
 
-    /// `items.append(1)`, `ages.keys().len()` — цепочка вызовов методов.
+    /// `items.append(1)`, `ages.keys().len()` — цепочка вызовов методов,
+    /// а `p.x` — чтение поля структуры.
     fn parse_postfix(&mut self, mut expr: Expr) -> Result<Expr, KorError> {
         while self.current().op() == Some(".") {
             self.advance();
-            let method_token = self.expect_ident()?;
-            let method = method_token.ident().unwrap_or("").to_string();
+            let name_token = self.expect_ident()?;
+            let name = name_token.ident().unwrap_or("").to_string();
+            if self.current().op() != Some("(") {
+                let line = expr.line();
+                expr = Expr::Field {
+                    object: Box::new(expr),
+                    field: name,
+                    line,
+                };
+                continue;
+            }
             self.expect_op("(")?;
             let mut args: Vec<Expr> = Vec::new();
             if self.current().op() != Some(")") {
@@ -1010,7 +1204,7 @@ impl Parser {
             let line = expr.line();
             expr = Expr::MethodCall {
                 receiver: Box::new(expr),
-                method,
+                method: name,
                 args,
                 line,
             };

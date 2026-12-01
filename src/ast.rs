@@ -2,13 +2,24 @@
 
 use crate::types::Type;
 
-/// Программа — объявления функций, импорты и директива кодировки.
+/// Программа — объявления структур, функций, импорты и директива кодировки.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub functions: Vec<FuncDecl>,
+    /// Объявления `struct Имя { тип:поле ... }` верхнего уровня.
+    pub structs: Vec<StructDecl>,
     pub imports: Vec<Import>,
     /// `set_encoding := utf-8` — сейчас поддерживается только UTF-8.
     pub encoding: Option<String>,
+}
+
+/// Объявление структуры: `struct Point { num:x num:y }`.
+#[derive(Debug, Clone)]
+pub struct StructDecl {
+    pub name: String,
+    /// Поля в порядке объявления: `(имя, тип)`.
+    pub fields: Vec<(String, Type)>,
+    pub line: usize,
 }
 
 /// `add: "файл.kor"` — подключить другой файл программы.
@@ -66,6 +77,13 @@ pub enum Stmt {
     IndexAssign {
         name: String,
         index: Expr,
+        value: Expr,
+        line: usize,
+    },
+    /// `p.x = 25` — запись поля структуры.
+    FieldAssign {
+        name: String,
+        field: String,
         value: Expr,
         line: usize,
     },
@@ -134,6 +152,7 @@ impl Stmt {
             Stmt::VarDecl { line, .. }
             | Stmt::Assign { line, .. }
             | Stmt::IndexAssign { line, .. }
+            | Stmt::FieldAssign { line, .. }
             | Stmt::If { line, .. }
             | Stmt::While { line, .. }
             | Stmt::For { line, .. }
@@ -231,6 +250,18 @@ pub enum Expr {
         args: Vec<Expr>,
         line: usize,
     },
+    /// `p.x` — чтение поля структуры.
+    Field {
+        object: Box<Expr>,
+        field: String,
+        line: usize,
+    },
+    /// `Point(1, 2)` — конструктор структуры.
+    StructNew {
+        name: String,
+        args: Vec<Expr>,
+        line: usize,
+    },
 }
 
 impl Expr {
@@ -250,6 +281,8 @@ impl Expr {
             | Expr::ListNew { line, .. }
             | Expr::DictNew { line, .. }
             | Expr::MethodCall { line, .. }
+            | Expr::Field { line, .. }
+            | Expr::StructNew { line, .. }
             | Expr::Input { line } => *line,
         }
     }

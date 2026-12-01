@@ -15,7 +15,7 @@ pub mod types;
 
 use std::path::{Path, PathBuf};
 
-use crate::ast::{FuncDecl, Program};
+use crate::ast::{FuncDecl, Program, StructDecl};
 use crate::errors::KorError;
 use crate::lexer::Lexer;
 use crate::parser::Parser;
@@ -44,6 +44,7 @@ pub fn compile_to_ir(source: &str, file: &str, target: Target) -> Result<String,
 /// только один раз; циклический импорт — ошибка.
 pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     let mut functions: Vec<FuncDecl> = Vec::new();
+    let mut structs: Vec<StructDecl> = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     let mut loaded: Vec<PathBuf> = Vec::new();
     let root_dir = path
@@ -58,10 +59,12 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
         &mut stack,
         &mut loaded,
         &mut functions,
+        &mut structs,
     )?;
 
     let program = Program {
         functions,
+        structs,
         imports: Vec::new(),
         encoding: None,
     };
@@ -95,6 +98,7 @@ fn load_module(
     stack: &mut Vec<PathBuf>,
     loaded: &mut Vec<PathBuf>,
     functions: &mut Vec<FuncDecl>,
+    structs: &mut Vec<StructDecl>,
 ) -> Result<(), KorError> {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if stack.contains(&canonical) {
@@ -164,11 +168,24 @@ fn load_module(
             stack,
             loaded,
             functions,
+            structs,
         )?;
     }
     stack.pop();
     loaded.push(canonical);
 
+    for declaration in program.structs {
+        if structs.iter().any(|s| s.name == declaration.name) {
+            return Err(KorError::compile(format!(
+                "Структура {} уже объявлена",
+                declaration.name
+            ))
+            .at(declaration.line)
+            .in_file(&display)
+            .hint("Имена структур общие для всех файлов: переименуй одну из них."));
+        }
+        structs.push(declaration);
+    }
     for function in program.functions {
         if functions.iter().any(|f| f.name == function.name) {
             return Err(KorError::compile(format!(

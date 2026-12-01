@@ -663,6 +663,7 @@ fn примеры_компилируются() {
         "age_check.kor",
         "functions.kor",
         "memory.kor",
+        "structs.kor",
     ] {
         let source = example(name);
         compile_ok(&source);
@@ -676,6 +677,246 @@ fn пример_калькулятора_считает() {
     assert!(stdout.contains("42"), "{}", stdout);
     assert!(stdout.contains("-2"), "{}", stdout);
     assert!(stdout.contains("440"), "{}", stdout);
+}
+
+// --- структуры ------------------------------------------------------------
+
+#[test]
+fn структуры_конструктор_и_чтение_полей() {
+    let (stdout, _, _) = run(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    Point:p = Point(1, 2)
+    print(p.x)
+    print(p.y)
+    print(p.x + p.y)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "1\n2\n3\n");
+}
+
+#[test]
+fn структуры_запись_поля_и_арифметика() {
+    let (stdout, _, _) = run(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    Point:p = Point(1, 2)
+    p.x = 5
+    p.y = p.y * 10
+    print(p.x + p.y)
+    p.x = p.x + p.y
+    print(p.x)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "25\n25\n");
+}
+
+#[test]
+fn структура_неизвестное_поле() {
+    let error = compile_error(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    Point:p = Point(1, 2)
+    print(p.z)
+}
+"#,
+    );
+    assert!(error.contains("У структуры Point нет поля z"), "{}", error);
+    assert!(error.contains("Expected: одно из полей: x, y"), "{}", error);
+    assert!(error.contains("Received: z"), "{}", error);
+    assert!(error.contains("Variable: z"), "{}", error);
+    assert!(error.contains("Ошибка типов"), "{}", error);
+}
+
+#[test]
+fn структура_неверное_число_аргументов() {
+    let error = compile_error(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    Point:p = Point(1)
+    print(p.x)
+}
+"#,
+    );
+    assert!(error.contains("Структура Point ждёт 2 аргументов"), "{}", error);
+    assert!(error.contains("Expected: 2 аргументов"), "{}", error);
+    assert!(error.contains("Received: 1 аргументов"), "{}", error);
+}
+
+#[test]
+fn структура_неверный_тип_аргумента() {
+    let error = compile_error(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    Point:p = Point(1, true)
+    print(p.x)
+}
+"#,
+    );
+    assert!(error.contains("Поле y структуры Point имеет тип num"), "{}", error);
+    assert!(error.contains("Expected: num"), "{}", error);
+    assert!(error.contains("Received: bool"), "{}", error);
+}
+
+#[test]
+fn структура_поле_неподдерживаемого_типа() {
+    let error = compile_error(
+        r#"
+struct User {
+    str:name
+}
+
+fc main() -> void {
+    print(1)
+}
+"#,
+    );
+    assert!(error.contains("Поле структуры User не может иметь тип str"), "{}", error);
+    assert!(error.contains("Expected: num | float | bool"), "{}", error);
+    assert!(error.contains("Ошибка типов"), "{}", error);
+}
+
+#[test]
+fn структура_неизвестная_структура() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    Point:p = Point(1, 2)
+    print(p.x)
+}
+"#,
+    );
+    assert!(error.contains("Неизвестная структура: Point"), "{}", error);
+    assert!(error.contains("Expected: объявленная структура"), "{}", error);
+}
+
+#[test]
+fn структура_поле_только_у_структуры() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:n = 1
+    print(n.x)
+}
+"#,
+    );
+    assert!(error.contains("У переменной n тип num, а не структура"), "{}", error);
+    assert!(error.contains("Expected: переменная типа структуры"), "{}", error);
+}
+
+#[test]
+fn структура_не_передаётся_не_возвращается_и_не_сравнивается() {
+    let passed = compile_error(
+        r#"
+struct Point {
+    num:x
+}
+
+fc show(Point:p) -> void {
+    print(p.x)
+}
+
+fc main() -> void {
+    print(1)
+}
+"#,
+    );
+    assert!(passed.contains("Структуру Point нельзя передать в функцию"), "{}", passed);
+
+    let returned = compile_error(
+        r#"
+struct Point {
+    num:x
+}
+
+fc make() -> Point {
+    return Point(1)
+}
+
+fc main() -> void {
+    print(1)
+}
+"#,
+    );
+    assert!(returned.contains("Структуру Point нельзя вернуть из функции"), "{}", returned);
+
+    let compared = compile_error(
+        r#"
+struct Point {
+    num:x
+}
+
+fc main() -> void {
+    Point:p = Point(1)
+    Point:q = Point(1)
+    print(p == q)
+}
+"#,
+    );
+    assert!(compared.contains("Нельзя сравнить Point и Point"), "{}", compared);
+    assert!(compared.contains("Структуры не сравниваются"), "{}", compared);
+
+    let in_list = compile_error(
+        r#"
+struct Point {
+    num:x
+}
+
+fc main() -> void {
+    list<Point>:items = list<Point>()
+}
+"#,
+    );
+    assert!(in_list.contains("Элементом list может быть только"), "{}", in_list);
+
+    let in_dict = compile_error(
+        r#"
+struct Point {
+    num:x
+}
+
+fc main() -> void {
+    dict<str, Point>:items = dict<str, Point>()
+}
+"#,
+    );
+    assert!(in_dict.contains("Значением словаря может быть только"), "{}", in_dict);
+}
+
+#[test]
+fn пример_структур_работает() {
+    let source = example("structs.kor");
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(stdout, "1\n2\n3\n7\n42\n9.5\ntrue\n43\n");
 }
 
 // --- контейнеры: list ----------------------------------------------------

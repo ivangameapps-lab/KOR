@@ -19,15 +19,17 @@ use crate::runtime::{runtime_module, Target};
 use crate::types::Type;
 
 /// Тип значения в IR.
-fn ir_type(ty: &Type) -> &'static str {
+fn ir_type(ty: &Type) -> String {
     match ty {
-        Type::Num | Type::U8 | Type::U16 | Type::I32 => "i64",
-        Type::Float => "double",
-        Type::Bool => "i1",
-        Type::Str | Type::Ptr | Type::PtrOf(_) | Type::None => "ptr",
+        Type::Num | Type::U8 | Type::U16 | Type::I32 => "i64".to_string(),
+        Type::Float => "double".to_string(),
+        Type::Bool => "i1".to_string(),
+        Type::Str | Type::Ptr | Type::PtrOf(_) | Type::None => "ptr".to_string(),
         // Список и словарь — указатели на структуру в куче.
-        Type::List(_) | Type::Dict(_) => "ptr",
-        Type::Void => "void",
+        Type::List(_) | Type::Dict(_) => "ptr".to_string(),
+        // Пользовательская структура — именованный тип LLVM, лежит локально.
+        Type::Struct(name) => format!("%struct.{}", name),
+        Type::Void => "void".to_string(),
     }
 }
 
@@ -90,6 +92,8 @@ pub struct Emitter<'a> {
     globals: String,
     global_counter: usize,
     functions: String,
+    /// Типы структур: имя → поля в порядке объявления.
+    structs: HashMap<String, Vec<(String, Type)>>,
     signatures: HashMap<String, Signature>,
 
     // Состояние текущей функции.
@@ -114,6 +118,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         globals: String::new(),
         global_counter: 0,
         functions: String::new(),
+        structs: HashMap::new(),
         signatures: HashMap::new(),
         body: String::new(),
         indent: 1,
@@ -149,6 +154,51 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
             .hint("Добавь функцию fc main() -> void { ... } — с неё начинается выполнение."));
     }
 
+    // Структуры: карта имя → поля. Имя структуры не должно совпадать
+    // с именем функции: иначе `Point(...)` невозможно однозначно разобрать.
+    for declaration in &program.structs {
+        if emitter.structs.contains_key(&declaration.name) {
+            return Err(KorError::compile(format!(
+                "Структура {} уже объявлена",
+                declaration.name
+            ))
+            .at(declaration.line)
+            .in_file(file)
+            .hint("Имя структуры должно быть уникальным в программе."));
+        }
+        if emitter.signatures.contains_key(&declaration.name) {
+            return Err(KorError::compile(format!(
+                "Имя структуры {} совпадает с именем функции",
+                declaration.name
+            ))
+            .at(declaration.line)
+            .in_file(file)
+            .hint("Переименуй структуру или функцию: конструктор и вызов функции пишутся одинаково."));
+        }
+        emitter
+            .structs
+            .insert(declaration.name.clone(), declaration.fields.clone());
+    }
+
+    // Объявления типов структур — до функций, которые их используют.
+    let mut struct_types = String::new();
+    for declaration in &program.structs {
+        let fields: Vec<String> = declaration
+            .fields
+            .iter()
+            .map(|(_, ty)| ir_type(ty))
+            .collect();
+        let _ = writeln!(
+            struct_types,
+            "%struct.{} = type {{ {} }}",
+            declaration.name,
+            fields.join(", ")
+        );
+    }
+    if !struct_types.is_empty() {
+        struct_types.push('\n');
+    }
+
     // Имя исходного файла — рантайм показывает его в сообщениях об ошибках.
     let mut file_bytes = file.as_bytes().to_vec();
     file_bytes.push(0);
@@ -166,12 +216,13 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.17");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.18");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
     out.push_str(&runtime_module(target));
     out.push_str(&emitter.globals);
+    out.push_str(&struct_types);
     out.push_str(&emitter.functions);
     Ok(out)
 }
@@ -223,6 +274,54 @@ impl<'a> Emitter<'a> {
                 line,
             )
             .hint("Переменная должна быть объявлена раньше, в текущей или внешней области видимости."))
+    }
+
+    /// Поля структуры по имени; неизвестная структура — понятная ошибка.
+    fn struct_fields(&self, name: &str, line: usize) -> Result<Vec<(String, Type)>, KorError> {
+        match self.structs.get(name) {
+            Some(fields) => Ok(fields.clone()),
+            None => Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!("Неизвестная структура: {}", name),
+                    line,
+                )
+                .expected("объявленная структура")
+                .received(name)
+                .hint("Структура объявляется на верхнем уровне: struct Point { num:x num:y }.")),
+        }
+    }
+
+    /// Индекс и тип поля структуры; неизвестное поле — понятная ошибка.
+    fn struct_field(
+        &self,
+        struct_name: &str,
+        field: &str,
+        line: usize,
+    ) -> Result<(usize, Type), KorError> {
+        let fields = self.struct_fields(struct_name, line)?;
+        match fields.iter().position(|(known, _)| known == field) {
+            Some(index) => Ok((index, fields[index].1.clone())),
+            None => {
+                let available: Vec<String> =
+                    fields.iter().map(|(name, _)| name.clone()).collect();
+                let expected = if available.is_empty() {
+                    "у структуры нет полей".to_string()
+                } else {
+                    format!("одно из полей: {}", available.join(", "))
+                };
+                Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("У структуры {} нет поля {}", struct_name, field),
+                        line,
+                    )
+                    .expected(expected)
+                    .received(field)
+                    .variable(field)
+                    .hint("Поле должно быть объявлено в структуре: struct Point { num:x num:y }."))
+            }
+        }
     }
 
     fn declare(
@@ -298,6 +397,33 @@ impl<'a> Emitter<'a> {
                     declaration.line,
                 )
                 .hint("Переименуй функцию: len, sort, to_str, to_num, to_float и файловые функции встроены в язык."));
+        }
+
+        // Структура — локальное значение: через границу функции она не ходит.
+        if let Type::Struct(name) = &declaration.return_type {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!("Структуру {} нельзя вернуть из функции", name),
+                    declaration.line,
+                )
+                .expected("num | float | str | bool | none | ptr | list | dict | void")
+                .received(name.clone())
+                .hint("Структура живёт только внутри функции: верни поле (например, p.x)."));
+        }
+        for parameter in &declaration.params {
+            if let Type::Struct(name) = &parameter.ty {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("Структуру {} нельзя передать в функцию", name),
+                        parameter.line,
+                    )
+                    .expected("num | float | str | bool | none | ptr | list | dict")
+                    .received(name.clone())
+                    .variable(&parameter.name)
+                    .hint("Передача структур не поддерживается: передай нужные поля по отдельности."));
+            }
         }
         if declaration.return_type != Type::Void && !block_returns_value(&declaration.body) {
             return Err(self
@@ -565,6 +691,11 @@ impl<'a> Emitter<'a> {
                 line,
             } => {
                 let ty = ty.clone();
+                // Структура должна быть объявлена: иначе alloca ссылалась бы
+                // на несуществующий тип LLVM.
+                if let Type::Struct(struct_name) = &ty {
+                    self.struct_fields(struct_name, *line)?;
+                }
                 let slot = self.declare(name, ty.clone(), *constant, *line)?;
                 let value = if let Expr::Input { .. } = value {
                     self.emit_input(ty.clone(), *line)?
@@ -865,6 +996,80 @@ impl<'a> Emitter<'a> {
                 Ok(false)
             }
 
+            Stmt::FieldAssign {
+                name,
+                field,
+                value,
+                line,
+            } => {
+                let local = self.lookup(name, *line)?;
+                if local.constant {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            format!("Переменная {} объявлена как const", name),
+                            *line,
+                        )
+                        .variable(name)
+                        .hint("Убери const при объявлении, если поле должно меняться."));
+                }
+                let struct_name = match &local.ty {
+                    Type::Struct(struct_name) => struct_name.clone(),
+                    other => {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!(
+                                    "У переменной {} тип {}, а не структура",
+                                    name,
+                                    other.name()
+                                ),
+                                *line,
+                            )
+                            .expected("переменная типа структуры")
+                            .received(other.name())
+                            .variable(name)
+                            .hint("Поле можно записать только у переменной-структуры: Point:p = Point(1, 2), p.x = 5."));
+                    }
+                };
+                let (index, field_type) = self.struct_field(&struct_name, field, *line)?;
+                let value = self.emit_expr_as(value, &field_type)?;
+                if value.ty != field_type {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!(
+                                "Поле {}.{} имеет тип {}, а присвоено {}",
+                                struct_name,
+                                field,
+                                field_type.name(),
+                                value.ty.name()
+                            ),
+                            *line,
+                        )
+                        .expected(field_type.name())
+                        .received(value.ty.name())
+                        .variable(field)
+                        .hint("Типы полей проверяются так же строго, как типы переменных."));
+                }
+                let address = self.reg();
+                self.line(&format!(
+                    "{} = getelementptr {}, ptr %{}, i32 0, i32 {}",
+                    address,
+                    ir_type(&local.ty),
+                    local.slot,
+                    index
+                ));
+                self.line(&format!(
+                    "store {} {}, ptr {}",
+                    ir_type(&field_type),
+                    value.code,
+                    address
+                ));
+                self.release_temps();
+                Ok(false)
+            }
+
             Stmt::If {
                 branches,
                 else_block,
@@ -1101,6 +1306,17 @@ impl<'a> Emitter<'a> {
                         }
                         Type::Dict(_) => {
                             self.line(&format!("call void @kor_dict_print(ptr {})", value.code))
+                        }
+                        Type::Struct(name) => {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    format!("Структуру {} нельзя напечатать целиком", name),
+                                    argument.line(),
+                                )
+                                .expected("num | float | str | bool | none | ptr | list | dict")
+                                .received(name)
+                                .hint("Напечатай поля структуры по отдельности: print(p.x)."));
                         }
                         Type::Void => {}
                     }
@@ -2311,6 +2527,70 @@ impl<'a> Emitter<'a> {
                     owned: true,
                 })
             }
+            Expr::Field {
+                object,
+                field,
+                line,
+            } => {
+                let (name, local) = match &**object {
+                    Expr::Var {
+                        name,
+                        line: var_line,
+                    } => (name.clone(), self.lookup(name, *var_line)?),
+                    _ => {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                "Поле можно прочитать только у переменной-структуры",
+                                *line,
+                            )
+                            .expected("переменная типа структуры")
+                            .received("выражение")
+                            .hint("Сначала положи структуру в переменную: Point:p = Point(1, 2), затем p.x."));
+                    }
+                };
+                let struct_name = match &local.ty {
+                    Type::Struct(struct_name) => struct_name.clone(),
+                    other => {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!(
+                                    "У переменной {} тип {}, а не структура",
+                                    name,
+                                    other.name()
+                                ),
+                                *line,
+                            )
+                            .expected("переменная типа структуры")
+                            .received(other.name())
+                            .variable(&name)
+                            .hint("Читать поле можно только у переменной-структуры: Point:p = Point(1, 2), print(p.x)."));
+                    }
+                };
+                let (index, field_type) = self.struct_field(&struct_name, field, *line)?;
+                let address = self.reg();
+                self.line(&format!(
+                    "{} = getelementptr {}, ptr %{}, i32 0, i32 {}",
+                    address,
+                    ir_type(&local.ty),
+                    local.slot,
+                    index
+                ));
+                let reg = self.reg();
+                self.line(&format!(
+                    "{} = load {}, ptr {}",
+                    reg,
+                    ir_type(&field_type),
+                    address
+                ));
+                Ok(Value {
+                    ty: field_type,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            Expr::StructNew { name, args, line } => self.emit_struct_new(name, args, *line),
             Expr::MethodCall {
                 receiver,
                 method,
@@ -2450,14 +2730,20 @@ impl<'a> Emitter<'a> {
 
             BinOp::Eq | BinOp::Ne => {
                 if !left.ty.comparable_with(&right.ty) {
-                    return Err(self
+                    let error = self
                         .error(
                             ErrorKind::Type,
                             format!("Нельзя сравнить {} и {}", left.ty.name(), right.ty.name()),
                             line,
                         )
                         .expected(left.ty.name())
-                        .received(right.ty.name()));
+                        .received(right.ty.name());
+                    let error = if left.ty.is_struct() || right.ty.is_struct() {
+                        error.hint("Структуры не сравниваются: сравни поля по отдельности (p.x == q.x).")
+                    } else {
+                        error
+                    };
+                    return Err(error);
                 }
                 let reg = self.reg();
                 match (left.ty.clone(), right.ty.clone()) {
@@ -2502,7 +2788,7 @@ impl<'a> Emitter<'a> {
 
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 if !left.ty.ordered_with(&right.ty) {
-                    return Err(self
+                    let error = self
                         .error(
                             ErrorKind::Type,
                             format!(
@@ -2513,7 +2799,13 @@ impl<'a> Emitter<'a> {
                             line,
                         )
                         .expected("num | float | str")
-                        .received(format!("{} и {}", left.ty.name(), right.ty.name())));
+                        .received(format!("{} и {}", left.ty.name(), right.ty.name()));
+                    let error = if left.ty.is_struct() || right.ty.is_struct() {
+                        error.hint("Структуры не сравниваются: сравни поля по отдельности (p.x < q.x).")
+                    } else {
+                        error
+                    };
+                    return Err(error);
                 }
                 let reg = self.reg();
                 let float_predicate = match op {
@@ -2873,7 +3165,87 @@ impl<'a> Emitter<'a> {
         result
     }
 
+    /// Конструктор структуры: `Point(1, 2)` — цепочка insertvalue от undef.
+    fn emit_struct_new(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        line: usize,
+    ) -> Result<Value, KorError> {
+        let fields = self.struct_fields(name, line)?;
+        if fields.len() != args.len() {
+            return Err(self
+                .error(
+                    ErrorKind::Compile,
+                    format!(
+                        "Структура {} ждёт {} аргументов, а передано {}",
+                        name,
+                        fields.len(),
+                        args.len()
+                    ),
+                    line,
+                )
+                .expected(format!("{} аргументов", fields.len()))
+                .received(format!("{} аргументов", args.len()))
+                .hint("Аргументы конструктора идут в порядке полей: Point(1, 2)."));
+        }
+        let struct_type = Type::Struct(name.to_string());
+        let mut code = "undef".to_string();
+        for (index, ((field_name, field_type), argument)) in
+            fields.iter().zip(args.iter()).enumerate()
+        {
+            let value = self.emit_expr_as(argument, field_type)?;
+            if value.ty != *field_type {
+                let order: Vec<String> = fields
+                    .iter()
+                    .map(|(field, ty)| format!("{}:{}", ty.name(), field))
+                    .collect();
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!(
+                            "Поле {} структуры {} имеет тип {}, а передано {}",
+                            field_name,
+                            name,
+                            field_type.name(),
+                            value.ty.name()
+                        ),
+                        argument.line(),
+                    )
+                    .expected(field_type.name())
+                    .received(value.ty.name())
+                    .variable(field_name)
+                    .hint(format!(
+                        "Порядок полей структуры {}: {}.",
+                        name,
+                        order.join(", ")
+                    )));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = insertvalue {} {}, {} {}, {}",
+                reg,
+                ir_type(&struct_type),
+                code,
+                ir_type(field_type),
+                value.code,
+                index
+            ));
+            code = reg;
+        }
+        Ok(Value {
+            ty: struct_type,
+            code,
+            owned: false,
+        })
+    }
+
     fn emit_call(&mut self, name: &str, args: &[Expr], line: usize) -> Result<Value, KorError> {
+        // Структура, объявленная в другом файле (через add:), тоже строится
+        // конструктором: парсер такого файла знает её имя, а этот — нет.
+        if self.structs.contains_key(name) {
+            return self.emit_struct_new(name, args, line);
+        }
         // Длина строки, списка или словаря.
         if name == "len" {
             if args.len() != 1 {
@@ -3981,6 +4353,17 @@ impl<'a> Emitter<'a> {
                     reg, value.code
                 )),
                 Type::List(_) | Type::Dict(_) => unreachable!("контейнеры отсеяны выше"),
+                Type::Struct(name) => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!("to_str не превращает структуру {} в строку", name),
+                            line,
+                        )
+                        .expected("num | float | str | bool | none | ptr")
+                        .received(name)
+                        .hint("Преобразуй поле: to_str(p.x)."));
+                }
                 Type::Void => {
                     return Err(self
                         .error(

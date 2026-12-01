@@ -34,6 +34,8 @@ pub enum Type {
     List(Box<Type>),
     /// Словарь «строка → значение»: `dict<str, num>`.
     Dict(Box<Type>),
+    /// Пользовательская структура: `struct Point { num:x num:y }` → `Point`.
+    Struct(String),
 }
 
 impl Type {
@@ -53,6 +55,20 @@ impl Type {
             Type::Void => "void".to_string(),
             Type::List(element) => format!("list<{}>", element.name()),
             Type::Dict(value) => format!("dict<str, {}>", value.name()),
+            Type::Struct(name) => name.clone(),
+        }
+    }
+
+    /// Является ли тип пользовательской структурой.
+    pub fn is_struct(&self) -> bool {
+        matches!(self, Type::Struct(_))
+    }
+
+    /// Имя структуры, если тип — структура.
+    pub fn struct_name(&self) -> Option<&str> {
+        match self {
+            Type::Struct(name) => Some(name.as_str()),
+            _ => None,
         }
     }
 

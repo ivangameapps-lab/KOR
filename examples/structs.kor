@@ -1,0 +1,35 @@
+// Структуры: объявление, конструктор по позиции, чтение и запись полей.
+
+struct Point {
+    num:x
+    num:y
+}
+
+struct Profile {
+    num:age
+    float:score
+    bool:active
+}
+
+fc main() -> void {
+    // Конструктор: аргументы идут в порядке полей.
+    Point:p = Point(1, 2)
+    print(p.x)              // 1
+    print(p.y)              // 2
+
+    // Поля — обычные значения: работают арифметика и печать.
+    print(p.x + p.y)        // 3
+
+    // Запись поля.
+    p.x = 5
+    print(p.x + p.y)        // 7
+
+    // Структура с полями num, float и bool.
+    Profile:user = Profile(42, 9.5, true)
+    print(user.age)         // 42
+    print(user.score)       // 9.5
+    print(user.active)      // true
+
+    user.age = user.age + 1
+    print(user.age)         // 43
+}
