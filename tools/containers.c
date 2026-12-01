@@ -784,13 +784,26 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
     char *buffer = (char *)kor_xmalloc((kor_size)total + 1, (const char *)file, line);
     long long offset = 0;
     for (long long index = 0; index < list->len; index += 1) {
-        if (index > 0) {
-            memcpy(buffer + offset, sep->data, (kor_size)sep->len);
-            offset += sep->len;
-        }
         KorStr *item = (KorStr *)list->items[index];
-        memcpy(buffer + offset, item->data, (kor_size)item->len);
-        offset += item->len;
+        if (index > 0) {
+            if (sep->len == 1) {
+                buffer[offset] = sep->data[0];
+                offset += 1;
+            } else {
+                memcpy(buffer + offset, sep->data, (kor_size)sep->len);
+                offset += sep->len;
+            }
+        }
+        if (item->len == 4) {
+            buffer[offset] = item->data[0];
+            buffer[offset + 1] = item->data[1];
+            buffer[offset + 2] = item->data[2];
+            buffer[offset + 3] = item->data[3];
+            offset += 4;
+        } else {
+            memcpy(buffer + offset, item->data, (kor_size)item->len);
+            offset += item->len;
+        }
     }
 
     void *result = kor_str_new(buffer, total);
