@@ -175,6 +175,7 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @getenv(ptr)\n\
          declare i64 @time(ptr)\n\
          declare i32 @memcmp(ptr, ptr, i64)\n\
+         declare ptr @memchr(ptr, i32, i64)\n\
          declare i32 @fputs(ptr, ptr)\n\
          declare i32 @fputc(i32, ptr)\n\
          declare ptr @memset(ptr, i32, i64)\n\

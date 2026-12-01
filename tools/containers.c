@@ -47,6 +47,8 @@ extern void exit(int code);
 
 extern void *fopen(const char *path, const char *mode);
 extern int remove(const char *path);
+extern void *memchr(const void *text, int symbol, kor_size length);
+extern int strcmp(const char *left, const char *right);
 extern void qsort(void *base, long long count, long long size,
                   int (*compare)(const void *, const void *));
 extern int rename(const char *old_path, const char *new_path);
@@ -361,10 +363,20 @@ static int kor_num_compare(const void *left, const void *right) {
     return 0;
 }
 
+static int kor_str_compare(const void *left, const void *right) {
+    KorStr *a = (KorStr *)(*(const long long *)left);
+    KorStr *b = (KorStr *)(*(const long long *)right);
+    return strcmp(a->data, b->data);
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
     if (list->kind == KOR_NUM && list->len > 1) {
         qsort(list->items, list->len, (long long)sizeof(long long), kor_num_compare);
+        return;
+    }
+    if (list->kind == KOR_STR && list->len > 1) {
+        qsort(list->items, list->len, (long long)sizeof(long long), kor_str_compare);
         return;
     }
     for (long long gap = list->len / 2; gap > 0; gap /= 2) {
@@ -663,6 +675,27 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
 
     long long start = 0;
     long long index = 0;
+
+    /* Быстрый путь для односимвольного разделителя: memchr вместо memcmp. */
+    if (sep->len == 1) {
+        while (index < text->len) {
+            void *found = memchr(text->data + index, sep->data[0], (kor_size)(text->len - index));
+            if (found == 0) {
+                break;
+            }
+            long long position = (long long)((char *)found - text->data);
+            void *part = kor_str_new(text->data + start, position - start);
+            kor_list_append(parts, (long long)(kor_size)part, file, line);
+            kor_str_release(part);
+            index = position + 1;
+            start = index;
+        }
+        void *tail = kor_str_new(text->data + start, text->len - start);
+        kor_list_append(parts, (long long)(kor_size)tail, file, line);
+        kor_str_release(tail);
+        return parts;
+    }
+
     while (index + sep->len <= text->len) {
         if (memcmp(text->data + index, sep->data, (kor_size)sep->len) == 0) {
             void *part = kor_str_new(text->data + start, index - start);
@@ -679,6 +712,36 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     kor_list_append(parts, (long long)(kor_size)tail, file, line);
     kor_str_release(tail);
     return parts;
+}
+
+long long kor_str_find_from(void *text_handle, void *needle_handle, long long start) {
+    KorStr *text = (KorStr *)text_handle;
+    KorStr *needle = (KorStr *)needle_handle;
+
+    if (start < 0) {
+        start = 0;
+    }
+    if (start > text->len) {
+        return -1;
+    }
+    if (needle->len == 0) {
+        return start;
+    }
+    if (needle->len == 1) {
+        void *found = memchr(text->data + start, needle->data[0], (kor_size)(text->len - start));
+        if (found == 0) {
+            return -1;
+        }
+        return (long long)((char *)found - text->data);
+    }
+
+    long long last = text->len - needle->len;
+    for (long long index = start; index <= last; index += 1) {
+        if (memcmp(text->data + index, needle->data, (kor_size)needle->len) == 0) {
+            return index;
+        }
+    }
+    return -1;
 }
 
 void *kor_str_lower(void *text_handle) {

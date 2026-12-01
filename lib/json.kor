@@ -1,10 +1,6 @@
-// JSON для KOR: плоские объекты вида {"ключ": "значение", ...}.
-//
-// Значения: строки, числа, true/false/null — всё хранится текстом в
-// dict<str, str>. Для чисел используй to_num(json_get(...)), для bool —
-// сравнение со "true".
-//
-// Вложенные объекты и массивы пока не поддерживаются.
+// JSON для KOR: плоские объекты {"ключ": "значение", ...}.
+// Значения: строки, числа, true/false/null — хранятся текстом в dict<str, str>.
+// Вложенные объекты и массивы не поддерживаются.
 
 /// Достаёт значение по ключу или пустую строку.
 fc json_get(dict<str, str>:data, str:key) -> str {
@@ -21,121 +17,105 @@ fc json_escape(str:text) -> str {
     while index < len(text) {
         str:symbol = str_slice(text, index, index + 1)
         if symbol == "\"" {
-            result = result + "\\\""
+            result += "\\\""
         } elif symbol == "\\" {
-            result = result + "\\\\"
+            result += "\\\\"
         } elif symbol == "\n" {
-            result = result + "\\n"
+            result += "\\n"
         } elif symbol == "\r" {
-            result = result + "\\r"
+            result += "\\r"
         } else {
-            result = result + symbol
+            result += symbol
         }
-        index = index + 1
+        index += 1
     }
     return result
 }
 
 /// Собирает плоский JSON-объект из словаря.
 fc json_build(dict<str, str>:data) -> str {
-    str:result = "{"
-    bool:first = true
+    list<str>:parts = list<str>()
+    parts.append("{")
 
+    bool:first = true
     for key in data.keys() {
         if first {
             first = false
         } else {
-            result = result + ","
+            parts.append(",")
         }
-        result = result + "\"" + json_escape(key) + "\":\"" + json_escape(data[key]) + "\""
+        parts.append("\"" + json_escape(key) + "\":\"" + json_escape(data[key]) + "\"")
     }
 
-    result = result + "}"
-    return result
+    parts.append("}")
+    return str_join(parts, "")
+}
+
+/// Пропускает пробелы и переводы строк начиная с index.
+fc json_skip(str:source, num:index) -> num {
+    num:length = len(source)
+    while index < length {
+        str:symbol = str_slice(source, index, index + 1)
+        if symbol == " " or symbol == "\t" or symbol == "\r" or symbol == "\n" {
+            index += 1
+        } else {
+            break
+        }
+    }
+    return index
 }
 
 /// Разбирает плоский JSON-объект в словарь строк.
+/// Использует str_find_from (memchr), поэтому не режет строку по символу.
 fc json_parse(str:text) -> dict<str, str> {
     dict<str, str>:result = dict<str, str>()
-    str:source = str_trim(text)
+    str:source = text
     num:length = len(source)
-    num:index = 0
 
-    while index < length {
-        if str_slice(source, index, index + 1) == "{" {
-            index = index + 1
-            break
-        }
-        index = index + 1
+    num:index = str_find_from(source, "{", 0)
+    if index < 0 {
+        return result
     }
+    index += 1
 
     while index < length {
-        while index < length {
-            str:symbol = str_slice(source, index, index + 1)
-            if symbol == " " or symbol == "," or symbol == "\n" or symbol == "\r" or symbol == "\t" {
-                index = index + 1
-            } else {
-                break
-            }
-        }
-
-        if index >= length or str_slice(source, index, index + 1) == "}" {
+        num:key_start = str_find_from(source, "\"", index)
+        if key_start < 0 {
             break
         }
-        if str_slice(source, index, index + 1) != "\"" {
+        num:key_end = str_find_from(source, "\"", key_start + 1)
+        if key_end < 0 {
             break
         }
-        index = index + 1
+        str:key = str_slice(source, key_start + 1, key_end)
+        index = key_end + 1
 
-        str:key = ""
-        while index < length and str_slice(source, index, index + 1) != "\"" {
-            if str_slice(source, index, index + 1) == "\\" {
-                index = index + 1
-            }
-            key = key + str_slice(source, index, index + 1)
-            index = index + 1
+        num:colon = str_find_from(source, ":", index)
+        if colon < 0 {
+            break
         }
-        if index < length {
-            index = index + 1
-        }
-
-        while index < length and str_slice(source, index, index + 1) != ":" {
-            index = index + 1
-        }
-        index = index + 1
-
-        while index < length {
-            str:symbol = str_slice(source, index, index + 1)
-            if symbol == " " or symbol == "\t" {
-                index = index + 1
-            } else {
-                break
-            }
-        }
+        index = json_skip(source, colon + 1)
 
         str:value = ""
         if index < length and str_slice(source, index, index + 1) == "\"" {
-            index = index + 1
-            while index < length and str_slice(source, index, index + 1) != "\"" {
-                if str_slice(source, index, index + 1) == "\\" {
-                    index = index + 1
-                }
-                value = value + str_slice(source, index, index + 1)
-                index = index + 1
+            num:value_end = str_find_from(source, "\"", index + 1)
+            if value_end < 0 {
+                break
             }
-            if index < length {
-                index = index + 1
-            }
+            value = str_slice(source, index + 1, value_end)
+            index = value_end + 1
         } else {
-            while index < length {
-                str:symbol = str_slice(source, index, index + 1)
-                if symbol == "," or symbol == "}" {
-                    break
-                }
-                value = value + symbol
-                index = index + 1
+            num:comma = str_find_from(source, ",", index)
+            num:brace = str_find_from(source, "}", index)
+            num:stop = comma
+            if brace >= 0 and (comma < 0 or brace < comma) {
+                stop = brace
             }
-            value = str_trim(value)
+            if stop < 0 {
+                stop = length
+            }
+            value = str_trim(str_slice(source, index, stop))
+            index = stop
         }
 
         result[key] = value

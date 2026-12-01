@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -4237,6 +4237,39 @@ impl<'a> Emitter<'a> {
                 ty: Type::Str,
                 code: reg,
                 owned: true,
+            });
+        }
+
+        if name == "str_find_from" {
+            if args.len() != 3 {
+                return Err(self
+                    .error(ErrorKind::Compile, "str_find_from принимает строку, подстроку и начало", line)
+                    .expected("3 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            let needle = self.emit_expr(&args[1])?;
+            let start = self.emit_expr_as(&args[2], &Type::Num)?;
+            for part in [&text, &needle] {
+                if part.ty != Type::Str {
+                    return Err(self
+                        .error(ErrorKind::Type, "str_find_from работает со строками", line)
+                        .expected("str")
+                        .received(part.ty.name()));
+                }
+                if part.owned {
+                    self.temps.push((part.code.clone(), part.ty.clone()));
+                }
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_str_find_from(ptr {}, ptr {}, i64 {})",
+                reg, text.code, needle.code, start.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
             });
         }
 
