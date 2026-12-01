@@ -1,6 +1,6 @@
 # KOR — гайд по синтаксису
 
-Короткий справочник по языку на текущий этап (версия 0.19).
+Короткий справочник по языку на текущий этап (версия 0.20).
 Полное описание правил — в [SPEC.md](SPEC.md).
 
 ---
@@ -640,6 +640,30 @@ tcp_close(server)
   длиной в байтах.
 
 Ограничения: IPv4 и имена хостов; IPv6 (AAAA) пока нет. Работает на Windows (Winsock2) и Linux (BSD-сокеты).
+
+### Два режима сети
+
+Простой — одна строка:
+
+```
+str:response = http_get("http://127.0.0.1:8080/hello")
+str:response = http_post_json("http://127.0.0.1:8080/api", "{\"a\":\"b\"}")
+```
+
+`http_get(url)` сам разбирает URL (host/port/path), `http_post_json(url, body)`
+ставит `Content-Type: application/json` и `Content-Length`.
+
+Сложный — те же сокеты, но всё вручную:
+
+```
+num:sock = tcp_connect(host, port)
+tcp_set_timeout(sock, 500)
+tcp_send(sock, request)
+str:answer = tcp_recv(sock, 65536)
+tcp_close(sock)
+```
+
+Плюс `http_fetch(host, port, path)`, если URL уже разобран.
 
 ### JSON и разбор HTTP-запроса
 

@@ -2,7 +2,7 @@
   "name": "kor-lang",
   "displayName": "KOR Language",
   "description": "Подсветка синтаксиса языка KOR и кнопка запуска",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "publisher": "kor",
   "license": "MIT",
   "engines": {

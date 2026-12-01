@@ -1,16 +1,26 @@
-// HTTP-клиент поверх TCP. Стандартный модуль KOR.
+// Сеть KOR: два режима.
+//
+// ПРОСТОЙ — одна строка на запрос:
+//     str:response = http_get("http://127.0.0.1:8080/hello")
+//     str:response = http_post_json("http://127.0.0.1:8080/api", "{\"a\":\"b\"}")
+//
+// СЛОЖНЫЙ (низкий уровень) — те же сокеты, но всё под контролем:
+//     num:sock = tcp_connect(host, port)
+//     tcp_set_timeout(sock, 500)
+//     tcp_send(sock, request)
+//     str:answer = tcp_recv(sock, 65536)
+//     tcp_close(sock)
 //
 // Подключение: add: net
-// Работает через встроенные tcp_* и строковые str_find / str_slice.
 
-/// GET-запрос. Возвращает весь ответ (заголовки и тело) или текст ошибки.
-fc http_get(str:host, num:port, str:path) -> str {
+// --- общий обмен: отправить запрос, прочитать ответ целиком -----------------
+
+fc http_exchange(str:host, num:port, str:request) -> str {
     num:socket = tcp_connect(host, port)
     if socket == 0 {
         return "ОШИБКА СЕТИ: " + tcp_error()
     }
 
-    str:request = "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"
     num:sent = tcp_send(socket, request)
     if sent < 0 {
         tcp_close(socket)
@@ -28,6 +38,61 @@ fc http_get(str:host, num:port, str:path) -> str {
     tcp_close(socket)
     return response
 }
+
+// --- простой режим ---------------------------------------------------------
+
+/// Разбирает URL вида http://host:port/path в словарь host/port/path.
+fc http_url_parts(str:url) -> dict<str, str> {
+    dict<str, str>:parts = dict<str, str>()
+
+    str:rest = url
+    if str_find(rest, "http://") == 0 {
+        rest = str_slice(rest, 7, len(rest))
+    }
+
+    num:slash = str_find(rest, "/")
+    str:hostport = rest
+    if slash >= 0 {
+        hostport = str_slice(rest, 0, slash)
+        parts["path"] = str_slice(rest, slash, len(rest))
+    } else {
+        parts["path"] = "/"
+    }
+
+    num:colon = str_find(hostport, ":")
+    if colon >= 0 {
+        parts["host"] = str_slice(hostport, 0, colon)
+        parts["port"] = str_slice(hostport, colon + 1, len(hostport))
+    } else {
+        parts["host"] = hostport
+        parts["port"] = "80"
+    }
+
+    return parts
+}
+
+/// GET по URL: http_get("http://example.com/") -> весь ответ строкой.
+fc http_get(str:url) -> str {
+    dict<str, str>:parts = http_url_parts(url)
+    return http_fetch(parts["host"], to_num(parts["port"]), parts["path"])
+}
+
+/// POST JSON по URL: тело уходит с Content-Type: application/json.
+fc http_post_json(str:url, str:json_text) -> str {
+    dict<str, str>:parts = http_url_parts(url)
+    str:request = "POST " + parts["path"] + " HTTP/1.0\r\nHost: " + parts["host"] + "\r\nContent-Type: application/json\r\nContent-Length: " + to_str(len(json_text)) + "\r\nConnection: close\r\n\r\n" + json_text
+    return http_exchange(parts["host"], to_num(parts["port"]), request)
+}
+
+// --- сложный режим: прямой HTTP-запрос по host/port/path -------------------
+
+/// GET без разбора URL: http_fetch("127.0.0.1", 8080, "/api").
+fc http_fetch(str:host, num:port, str:path) -> str {
+    str:request = "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"
+    return http_exchange(host, port, request)
+}
+
+// --- разбор ответа ---------------------------------------------------------
 
 /// Заголовки ответа без пустой строки-разделителя.
 fc http_headers(str:response) -> str {
@@ -52,6 +117,7 @@ fc http_reply(num:client, str:body) -> void {
     str:response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + to_str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
     tcp_send(client, response)
 }
+
 /// Разбирает HTTP-запрос в словарь: method, path, version, body, заголовки.
 /// Имена заголовков приводятся к нижнему регистру.
 fc http_parse_request(str:request) -> dict<str, str> {

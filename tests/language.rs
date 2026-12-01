@@ -2218,7 +2218,7 @@ fn http_клиент_разбирает_ответ() {
 
     let net = stdlib("net.kor");
     let main = format!(
-        "add: net\n\nfc main() -> void {{\n    str:response = http_get(\"127.0.0.1\", {}, \"/\")\n    print(http_headers(response))\n    print(http_body(response))\n}}\n",
+        "add: net\n\nfc main() -> void {{\n    str:response = http_fetch(\"127.0.0.1\", {}, \"/\")\n    print(http_headers(response))\n    print(http_body(response))\n}}\n",
         port
     );
     let (stdout, _, _) = run_project(
@@ -2801,4 +2801,49 @@ fc main() -> void {
         "{}",
         stderr
     );
+}
+#[test]
+fn простой_режим_сети() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("нет порта");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let mut lines = Vec::new();
+        for index in 0..2 {
+            let (mut stream, _) = listener.accept().expect("нет клиента");
+            let mut buffer = [0u8; 4096];
+            let read = stream.read(&mut buffer).expect("не прочитал");
+            let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+            lines.push(request.lines().next().unwrap_or("").to_string());
+
+            let body = format!("ok-{}", index);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).expect("не ответил");
+        }
+        lines
+    });
+
+    let net = stdlib("net.kor");
+    let main = format!(
+        "add: net\n\nfc main() -> void {{\n    str:first = http_get(\"http://127.0.0.1:{}/hello?x=1\")\n    print(http_body(first))\n\n    str:second = http_post_json(\"http://127.0.0.1:{}/api\", \"{{\\\"a\\\":\\\"b\\\"}}\")\n    print(http_body(second))\n}}\n",
+        port, port
+    );
+    let (stdout, stderr, code) = run_project(
+        &[("main.kor", main.as_str()), ("lib/net.kor", net.as_str())],
+        "main.kor",
+        "",
+    );
+    let requests = server.join().expect("сервер упал");
+
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "ok-0\nok-1\n", "{}", stderr);
+    assert!(requests[0].starts_with("GET /hello?x=1"), "{}", requests[0]);
+    assert!(requests[1].starts_with("POST /api"), "{}", requests[1]);
 }

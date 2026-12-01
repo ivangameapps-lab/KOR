@@ -14,7 +14,7 @@ fc main() -> void {
 
     print("GET http://" + host + ":" + to_str(port) + path)
 
-    str:response = http_get(host, port, path)
+    str:response = http_fetch(host, port, path)
     if str_find(response, "ОШИБКА СЕТИ") == 0 {
         print(response)
         return
