@@ -25,8 +25,13 @@
     "languages": [
       {
         "id": "kor",
-        "aliases": ["KOR", "kor"],
-        "extensions": [".kor"],
+        "aliases": [
+          "KOR",
+          "kor"
+        ],
+        "extensions": [
+          ".kor"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -76,9 +81,15 @@
         }
       ],
       "commandPalette": [
-        { "command": "kor.run" },
-        { "command": "kor.buildIr" },
-        { "command": "kor.compileExe" }
+        {
+          "command": "kor.run"
+        },
+        {
+          "command": "kor.buildIr"
+        },
+        {
+          "command": "kor.compileExe"
+        }
       ]
     },
     "configuration": {
@@ -90,6 +101,14 @@
           "description": "Путь к korc.cmd. Если пусто — берётся из корня рабочей папки."
         }
       }
-    }
-  }
+    },
+    "iconThemes": [
+      {
+        "id": "kor-file-icons",
+        "label": "KOR File Icons",
+        "path": "./fileicons/kor.json"
+      }
+    ]
+  },
+  "icon": "assets/kor.png"
 }

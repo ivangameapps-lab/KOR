@@ -1,0 +1,8 @@
+﻿{
+  "iconDefinitions": {
+    "_kor": { "iconPath": "../assets/kor.png" }
+  },
+  "fileExtensions": { "kor": "_kor" },
+  "fileNames": {},
+  "languageIds": {}
+}
