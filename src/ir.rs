@@ -19,13 +19,27 @@ use crate::runtime::{runtime_module, Target};
 use crate::types::Type;
 
 /// Тип значения в IR.
-fn ir_type(ty: Type) -> &'static str {
+fn ir_type(ty: &Type) -> &'static str {
     match ty {
         Type::Num => "i64",
         Type::Float => "double",
         Type::Bool => "i1",
         Type::Str | Type::Ptr | Type::None => "ptr",
+        // Список и словарь — указатели на структуру в куче.
+        Type::List(_) | Type::Dict(_) => "ptr",
         Type::Void => "void",
+    }
+}
+
+/// Вид элемента контейнера — то, что рантайм знает о содержимом.
+fn element_kind(ty: &Type) -> i64 {
+    match ty {
+        Type::Num => 0,
+        Type::Float => 1,
+        Type::Str => 2,
+        Type::Bool => 3,
+        Type::None => 4,
+        _ => 0,
     }
 }
 
@@ -34,13 +48,16 @@ fn ir_type(ty: Type) -> &'static str {
 struct Local {
     slot: String,
     ty: Type,
+    /// `const` — присваивание запрещено.
+    constant: bool,
 }
 
 /// Область видимости.
 struct Scope {
     vars: HashMap<String, Local>,
-    /// Слоты строковых переменных — их нужно освободить при выходе из области.
-    str_locals: Vec<String>,
+    /// Слоты переменных, которые владеют памятью (строки, списки, словари):
+    /// их нужно освободить при выходе из области.
+    ref_locals: Vec<(String, Type)>,
 }
 
 /// Значение выражения.
@@ -75,7 +92,7 @@ pub struct Emitter<'a> {
     reg_counter: usize,
     label_counter: usize,
     func_index: usize,
-    temps: Vec<String>,
+    temps: Vec<(String, Type)>,
     terminated: bool,
     current_function: String,
 }
@@ -108,9 +125,9 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
                 params: declaration
                     .params
                     .iter()
-                    .map(|p| (p.name.clone(), p.ty))
+                    .map(|p| (p.name.clone(), p.ty.clone()))
                     .collect(),
-                return_type: declaration.return_type,
+                return_type: declaration.return_type.clone(),
             },
         );
     }
@@ -138,7 +155,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.1");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.2");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -177,7 +194,7 @@ impl<'a> Emitter<'a> {
     fn slot(&mut self, ty: Type) -> String {
         self.slot_counter += 1;
         let name = format!("v{}_{}", self.func_index, self.slot_counter);
-        let ir = ir_type(ty);
+        let ir = ir_type(&ty);
         self.allocas.push(format!("  %{} = alloca {}\n", name, ir));
         name
     }
@@ -197,7 +214,13 @@ impl<'a> Emitter<'a> {
             .hint("Переменная должна быть объявлена раньше, в текущей или внешней области видимости."))
     }
 
-    fn declare(&mut self, name: &str, ty: Type, line: usize) -> Result<String, KorError> {
+    fn declare(
+        &mut self,
+        name: &str,
+        ty: Type,
+        constant: bool,
+        line: usize,
+    ) -> Result<String, KorError> {
         if self.scopes.last().expect("область видимости").vars.contains_key(name) {
             return Err(self
                 .error(
@@ -208,16 +231,17 @@ impl<'a> Emitter<'a> {
                 .variable(name)
                 .hint("Переименуй переменную или убери повторное объявление."));
         }
-        let slot = self.slot(ty);
+        let slot = self.slot(ty.clone());
         let scope = self.scopes.last_mut().expect("область видимости");
-        if ty == Type::Str {
-            scope.str_locals.push(slot.clone());
+        if ty.is_reference() {
+            scope.ref_locals.push((slot.clone(), ty.clone()));
         }
         scope.vars.insert(
             name.to_string(),
             Local {
                 slot: slot.clone(),
                 ty,
+                constant,
             },
         );
         Ok(slot)
@@ -294,7 +318,7 @@ impl<'a> Emitter<'a> {
         self.scopes.clear();
         self.scopes.push(Scope {
             vars: HashMap::new(),
-            str_locals: Vec::new(),
+            ref_locals: Vec::new(),
         });
         self.slot_counter = 0;
         self.reg_counter = 0;
@@ -312,21 +336,23 @@ impl<'a> Emitter<'a> {
         // Параметры занимают первые слоты: значение копируется в ячейку памяти.
         let mut param_slots: Vec<String> = Vec::new();
         for parameter in &declaration.params {
-            let slot = self.slot(parameter.ty);
+            let ty = parameter.ty.clone();
+            let slot = self.slot(ty.clone());
             param_slots.push(slot.clone());
             self.scopes[0].vars.insert(
                 parameter.name.clone(),
                 Local {
                     slot: slot.clone(),
-                    ty: parameter.ty,
+                    ty: ty.clone(),
+                    constant: false,
                 },
             );
-            if parameter.ty == Type::Str {
-                self.scopes[0].str_locals.push(slot.clone());
+            if ty.is_reference() {
+                self.scopes[0].ref_locals.push((slot.clone(), ty.clone()));
                 // Параметр — заимствованная ссылка: callee берёт своё владение.
                 let reg = self.reg();
                 self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-                self.line(&format!("call void @kor_str_retain(ptr {})", reg));
+                self.emit_retain(&ty, &reg);
             }
         }
 
@@ -351,7 +377,7 @@ impl<'a> Emitter<'a> {
                     Type::Bool => "false".to_string(),
                     _ => "null".to_string(),
                 };
-                self.line(&format!("ret {} {}", ir_type(declaration.return_type), zero));
+                self.line(&format!("ret {} {}", ir_type(&declaration.return_type), zero));
             }
         }
 
@@ -359,14 +385,14 @@ impl<'a> Emitter<'a> {
             .params
             .iter()
             .enumerate()
-            .map(|(index, p)| format!("{} %arg{}", ir_type(p.ty), index))
+            .map(|(index, p)| format!("{} %arg{}", ir_type(&p.ty), index))
             .collect();
 
         // Копируем аргументы в ячейки памяти.
         for (index, parameter) in declaration.params.iter().enumerate() {
             self.allocas.push(format!(
                 "  store {} %arg{}, ptr %{}\n",
-                ir_type(parameter.ty),
+                ir_type(&parameter.ty),
                 index,
                 param_slots[index]
             ));
@@ -383,7 +409,7 @@ impl<'a> Emitter<'a> {
         let return_type = if is_main {
             "i32".to_string()
         } else {
-            ir_type(declaration.return_type).to_string()
+            ir_type(&declaration.return_type).to_string()
         };
 
         let mut text = format!("define {} @{}({}) {{\n", return_type, name, params.join(", "));
@@ -405,7 +431,7 @@ impl<'a> Emitter<'a> {
     fn emit_block(&mut self, block: &Block) -> Result<bool, KorError> {
         self.scopes.push(Scope {
             vars: HashMap::new(),
-            str_locals: Vec::new(),
+            ref_locals: Vec::new(),
         });
         let mut terminated = false;
         for statement in &block.statements {
@@ -421,40 +447,60 @@ impl<'a> Emitter<'a> {
         Ok(terminated)
     }
 
-    /// Освобождает строковые переменные текущей области видимости.
+    /// Освобождает строки и контейнеры текущей области видимости.
     fn emit_scope_releases(&mut self) {
         let slots = match self.scopes.last() {
-            Some(scope) => scope.str_locals.clone(),
+            Some(scope) => scope.ref_locals.clone(),
             None => return,
         };
-        for slot in slots.iter().rev() {
+        for (slot, ty) in slots.iter().rev() {
             let reg = self.reg();
             self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-            self.line(&format!("call void @kor_str_release(ptr {})", reg));
+            self.emit_release(ty, &reg);
         }
     }
 
-    /// Освобождает строковые переменные всех областей видимости (выход из функции).
+    /// Освобождает строки и контейнеры всех областей видимости (выход из функции).
     fn emit_all_scope_releases(&mut self) {
-        let scopes: Vec<Vec<String>> = self
+        let scopes: Vec<Vec<(String, Type)>> = self
             .scopes
             .iter()
-            .map(|scope| scope.str_locals.clone())
+            .map(|scope| scope.ref_locals.clone())
             .collect();
         for slots in scopes.iter().rev() {
-            for slot in slots.iter().rev() {
+            for (slot, ty) in slots.iter().rev() {
                 let reg = self.reg();
                 self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-                self.line(&format!("call void @kor_str_release(ptr {})", reg));
+                self.emit_release(ty, &reg);
             }
         }
     }
 
-    /// Освобождает временные строки текущего утверждения.
+    /// Увеличивает счётчик ссылок значения ссылочного типа.
+    fn emit_retain(&mut self, ty: &Type, code: &str) {
+        match ty {
+            Type::Str => self.line(&format!("call void @kor_str_retain(ptr {})", code)),
+            Type::List(_) => self.line(&format!("call void @kor_list_retain(ptr {})", code)),
+            Type::Dict(_) => self.line(&format!("call void @kor_dict_retain(ptr {})", code)),
+            _ => {}
+        }
+    }
+
+    /// Уменьшает счётчик ссылок значения ссылочного типа.
+    fn emit_release(&mut self, ty: &Type, code: &str) {
+        match ty {
+            Type::Str => self.line(&format!("call void @kor_str_release(ptr {})", code)),
+            Type::List(_) => self.line(&format!("call void @kor_list_release(ptr {})", code)),
+            Type::Dict(_) => self.line(&format!("call void @kor_dict_release(ptr {})", code)),
+            _ => {}
+        }
+    }
+
+    /// Освобождает временные значения (строки, контейнеры) текущего утверждения.
     fn release_temps(&mut self) {
         let temps = std::mem::take(&mut self.temps);
-        for temp in temps {
-            self.line(&format!("call void @kor_str_release(ptr {})", temp));
+        for (code, ty) in temps {
+            self.emit_release(&ty, &code);
         }
     }
 
@@ -464,14 +510,16 @@ impl<'a> Emitter<'a> {
                 ty,
                 name,
                 value,
+                constant,
                 line,
             } => {
-                let slot = self.declare(name, *ty, *line)?;
+                let ty = ty.clone();
+                let slot = self.declare(name, ty.clone(), *constant, *line)?;
                 let value = if let Expr::Input { .. } = value {
-                    self.emit_input(*ty, *line)?
+                    self.emit_input(ty.clone(), *line)?
                 } else {
-                    let value = self.emit_expr(value)?;
-                    if value.ty != *ty {
+                    let value = self.emit_expr_as(value, &ty)?;
+                    if value.ty != ty {
                         return Err(self
                             .error(
                                 ErrorKind::Type,
@@ -490,15 +538,15 @@ impl<'a> Emitter<'a> {
                     value
                 };
 
-                if value.ty == Type::Str {
-                    self.line(&format!("call void @kor_str_retain(ptr {})", value.code));
+                if value.ty.is_reference() {
+                    self.emit_retain(&value.ty, &value.code);
                     if value.owned {
-                        self.temps.push(value.code.clone());
+                        self.temps.push((value.code.clone(), value.ty.clone()));
                     }
                 }
                 self.line(&format!(
                     "store {} {}, ptr %{}",
-                    ir_type(value.ty),
+                    ir_type(&value.ty),
                     value.code,
                     slot
                 ));
@@ -512,7 +560,17 @@ impl<'a> Emitter<'a> {
                 line,
             } => {
                 let local = self.lookup(name, *line)?;
-                let value = self.emit_expr(value)?;
+                if local.constant {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            format!("Переменная {} объявлена как const", name),
+                            *line,
+                        )
+                        .variable(name)
+                        .hint("Убери const при объявлении, если значение должно меняться."));
+                }
+                let value = self.emit_expr_as(value, &local.ty)?;
                 if value.ty != local.ty {
                     return Err(self
                         .error(
@@ -529,18 +587,18 @@ impl<'a> Emitter<'a> {
                         .variable(name)
                         .hint("В KOR типы не приводятся автоматически: num и float — разные типы."));
                 }
-                if local.ty == Type::Str {
+                if local.ty.is_reference() {
                     let old = self.reg();
                     self.line(&format!("{} = load ptr, ptr %{}", old, local.slot));
-                    self.line(&format!("call void @kor_str_release(ptr {})", old));
-                    self.line(&format!("call void @kor_str_retain(ptr {})", value.code));
+                    self.emit_release(&local.ty, &old);
+                    self.emit_retain(&value.ty, &value.code);
                     if value.owned {
-                        self.temps.push(value.code.clone());
+                        self.temps.push((value.code.clone(), value.ty.clone()));
                     }
                 }
                 self.line(&format!(
                     "store {} {}, ptr %{}",
-                    ir_type(local.ty),
+                    ir_type(&local.ty),
                     value.code,
                     local.slot
                 ));
@@ -555,55 +613,130 @@ impl<'a> Emitter<'a> {
                 line,
             } => {
                 let local = self.lookup(name, *line)?;
-                if local.ty != Type::Ptr {
-                    return Err(self
-                        .error(
-                            ErrorKind::Type,
-                            format!(
-                                "Индексация доступна только для типа ptr, а {} — {}",
-                                name,
-                                local.ty.name()
-                            ),
-                            *line,
-                        )
-                        .expected("ptr")
-                        .received(local.ty.name())
-                        .variable(name)
-                        .hint("Указатель создаётся так: ptr:data = alloc(128)"));
-                }
-                let pointer = self.reg();
-                self.line(&format!("{} = load ptr, ptr %{}", pointer, local.slot));
+                let handle = self.reg();
+                self.line(&format!("{} = load ptr, ptr %{}", handle, local.slot));
+                match local.ty.clone() {
+                    Type::Ptr => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс блока памяти должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
 
-                let index = self.emit_expr(index)?;
-                if index.ty != Type::Num {
-                    return Err(self
-                        .error(
-                            ErrorKind::Type,
-                            "Индекс блока памяти должен быть целым числом",
-                            *line,
-                        )
-                        .expected("num")
-                        .received(index.ty.name())
-                        .variable(name));
-                }
+                        let value = self.emit_expr(value)?;
+                        if value.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "В блок памяти можно записать только целое число",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(value.ty.name())
+                                .variable(name));
+                        }
 
-                let value = self.emit_expr(value)?;
-                if value.ty != Type::Num {
-                    return Err(self
-                        .error(
-                            ErrorKind::Type,
-                            "В блок памяти можно записать только целое число",
-                            *line,
-                        )
-                        .expected("num")
-                        .received(value.ty.name())
-                        .variable(name));
+                        self.line(&format!(
+                            "call void @kor_ptr_store(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                            handle, index.code, value.code, line
+                        ));
+                    }
+                    Type::List(element) => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс списка должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
+                        let value = self.emit_expr(value)?;
+                        if value.ty != *element {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    format!(
+                                        "Список {} хранит значения типа {}, а присвоено {}",
+                                        name,
+                                        element.name(),
+                                        value.ty.name()
+                                    ),
+                                    *line,
+                                )
+                                .expected(element.name())
+                                .received(value.ty.name())
+                                .variable(name));
+                        }
+                        let word = self.value_to_word(&value);
+                        self.line(&format!(
+                            "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                            handle, index.code, word, line
+                        ));
+                    }
+                    Type::Dict(element) => {
+                        let key = self.emit_expr(index)?;
+                        if key.ty != Type::Str {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Ключ словаря должен быть строкой",
+                                    *line,
+                                )
+                                .expected("str")
+                                .received(key.ty.name())
+                                .variable(name));
+                        }
+                        let value = self.emit_expr(value)?;
+                        if value.ty != *element {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    format!(
+                                        "Словарь {} хранит значения типа {}, а присвоено {}",
+                                        name,
+                                        element.name(),
+                                        value.ty.name()
+                                    ),
+                                    *line,
+                                )
+                                .expected(element.name())
+                                .received(value.ty.name())
+                                .variable(name));
+                        }
+                        let word = self.value_to_word(&value);
+                        self.line(&format!(
+                            "call void @kor_dict_set(ptr {}, ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                            handle, key.code, word, line
+                        ));
+                    }
+                    other => {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!(
+                                    "Индексировать можно ptr, list и dict, а {} — {}",
+                                    name,
+                                    other.name()
+                                ),
+                                *line,
+                            )
+                            .expected("ptr | list | dict")
+                            .received(other.name())
+                            .variable(name)
+                            .hint("Указатель создаётся так: ptr:data = alloc(128)"));
+                    }
                 }
-
-                self.line(&format!(
-                    "call void @kor_ptr_store(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
-                    pointer, index.code, value.code, line
-                ));
                 self.release_temps();
                 Ok(false)
             }
@@ -699,16 +832,23 @@ impl<'a> Emitter<'a> {
                 Ok(false)
             }
 
+            Stmt::For {
+                var,
+                iterable,
+                body,
+                line,
+            } => self.emit_for(var, iterable, body, *line),
+
             Stmt::Return { value, line } => {
                 let return_type = self
                     .signatures
                     .get(&self.current_function)
-                    .map(|s| s.return_type)
+                    .map(|s| s.return_type.clone())
                     .unwrap_or(Type::Void);
 
                 match value {
                     Some(expression) => {
-                        let value = self.emit_expr(expression)?;
+                        let value = self.emit_expr_as(expression, &return_type)?;
                         if return_type == Type::Void {
                             return Err(self
                                 .error(ErrorKind::Type, "Функция не возвращает значение", *line)
@@ -728,17 +868,17 @@ impl<'a> Emitter<'a> {
                                 .expected(return_type.name())
                                 .received(value.ty.name()));
                         }
-                        if return_type == Type::Str {
+                        if return_type.is_reference() {
                             if value.owned {
                                 // Владение переходит вызывающему — времена не освобождаем.
-                                self.temps.retain(|temp| temp != &value.code);
+                                self.temps.retain(|(code, _)| code != &value.code);
                             } else {
-                                self.line(&format!("call void @kor_str_retain(ptr {})", value.code));
+                                self.emit_retain(&return_type, &value.code);
                             }
                         }
                         self.release_temps();
                         self.emit_all_scope_releases();
-                        self.line(&format!("ret {} {}", ir_type(return_type), value.code));
+                        self.line(&format!("ret {} {}", ir_type(&return_type), value.code));
                         self.terminated = true;
                         Ok(true)
                     }
@@ -761,8 +901,8 @@ impl<'a> Emitter<'a> {
             Stmt::Print { args, .. } => {
                 for (index, argument) in args.iter().enumerate() {
                     let value = self.emit_expr(argument)?;
-                    if value.ty == Type::Str && value.owned {
-                        self.temps.push(value.code.clone());
+                    if value.ty.is_reference() && value.owned {
+                        self.temps.push((value.code.clone(), value.ty.clone()));
                     }
                     match value.ty {
                         Type::Num => {
@@ -780,6 +920,12 @@ impl<'a> Emitter<'a> {
                         Type::None => self.line("call void @kor_print_none()"),
                         Type::Ptr => {
                             self.line(&format!("call void @kor_print_ptr(ptr {})", value.code))
+                        }
+                        Type::List(_) => {
+                            self.line(&format!("call void @kor_list_print(ptr {})", value.code))
+                        }
+                        Type::Dict(_) => {
+                            self.line(&format!("call void @kor_dict_print(ptr {})", value.code))
                         }
                         Type::Void => {}
                     }
@@ -820,8 +966,8 @@ impl<'a> Emitter<'a> {
 
             Stmt::ExprStmt { expr, .. } => {
                 let value = self.emit_expr(expr)?;
-                if value.ty == Type::Str && value.owned {
-                    self.temps.push(value.code.clone());
+                if value.ty.is_reference() && value.owned {
+                    self.temps.push((value.code.clone(), value.ty.clone()));
                 }
                 self.release_temps();
                 Ok(false)
@@ -832,6 +978,7 @@ impl<'a> Emitter<'a> {
     /// Чтение значения с клавиатуры: тип определяется объявлением переменной.
     fn emit_input(&mut self, ty: Type, line: usize) -> Result<Value, KorError> {
         let reg = self.reg();
+        let owned = ty == Type::Str;
         match ty {
             Type::Num => {
                 self.line(&format!(
@@ -871,8 +1018,503 @@ impl<'a> Emitter<'a> {
         Ok(Value {
             ty,
             code: reg,
-            owned: ty == Type::Str,
+            owned,
         })
+    }
+
+    // --- контейнеры -------------------------------------------------------
+
+    /// Значение типа void (результат методов, которые ничего не возвращают).
+    fn void_value() -> Value {
+        Value {
+            ty: Type::Void,
+            code: String::new(),
+            owned: false,
+        }
+    }
+
+    /// Превращает значение в машинное слово — так контейнеры хранят элементы.
+    fn value_to_word(&mut self, value: &Value) -> String {
+        match &value.ty {
+            Type::Num => value.code.clone(),
+            Type::Float => {
+                let reg = self.reg();
+                self.line(&format!("{} = bitcast double {} to i64", reg, value.code));
+                reg
+            }
+            Type::Bool => {
+                let reg = self.reg();
+                self.line(&format!("{} = zext i1 {} to i64", reg, value.code));
+                reg
+            }
+            Type::Str => {
+                let reg = self.reg();
+                self.line(&format!("{} = ptrtoint ptr {} to i64", reg, value.code));
+                reg
+            }
+            _ => "0".to_string(),
+        }
+    }
+
+    /// Обратное преобразование: машинное слово → значение нужного типа.
+    fn word_to_value(&mut self, ty: &Type, word: &str, line: usize) -> Result<Value, KorError> {
+        match ty {
+            Type::Num => Ok(Value {
+                ty: Type::Num,
+                code: word.to_string(),
+                owned: false,
+            }),
+            Type::Float => {
+                let reg = self.reg();
+                self.line(&format!("{} = bitcast i64 {} to double", reg, word));
+                Ok(Value {
+                    ty: Type::Float,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            Type::Bool => {
+                let reg = self.reg();
+                self.line(&format!("{} = trunc i64 {} to i1", reg, word));
+                Ok(Value {
+                    ty: Type::Bool,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            Type::Str => {
+                let reg = self.reg();
+                self.line(&format!("{} = inttoptr i64 {} to ptr", reg, word));
+                Ok(Value {
+                    ty: Type::Str,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            Type::None => Ok(Value {
+                ty: Type::None,
+                code: "null".to_string(),
+                owned: false,
+            }),
+            other => Err(self.error(
+                ErrorKind::Type,
+                format!("Элемент типа {} не поддерживается", other.name()),
+                line,
+            )),
+        }
+    }
+
+    /// Генерирует выражение с учётом ожидаемого типа.
+    ///
+    /// Единственное послабление: целый литерал можно присвоить float —
+    /// `float:x = 1` работает, а `float:x = num_var` по-прежнему ошибка.
+    fn emit_expr_as(&mut self, expr: &Expr, expected: &Type) -> Result<Value, KorError> {
+        if *expected == Type::Float {
+            if let Expr::Num {
+                value,
+                unit: None, ..
+            } = expr
+            {
+                return Ok(Value {
+                    ty: Type::Float,
+                    code: format!("{:?}", *value as f64),
+                    owned: false,
+                });
+            }
+        }
+        self.emit_expr(expr)
+    }
+
+    fn check_arity(
+        &self,
+        method: &str,
+        args: &[Expr],
+        expected: usize,
+        line: usize,
+    ) -> Result<(), KorError> {
+        if args.len() != expected {
+            return Err(self
+                .error(
+                    ErrorKind::Compile,
+                    format!(
+                        "Метод {} принимает {} аргументов, а передано {}",
+                        method,
+                        expected,
+                        args.len()
+                    ),
+                    line,
+                )
+                .expected(format!("{} аргументов", expected))
+                .received(format!("{} аргументов", args.len())));
+        }
+        Ok(())
+    }
+
+    fn method_type_error(
+        &self,
+        method: &str,
+        expected: &Type,
+        received: &Type,
+        line: usize,
+    ) -> KorError {
+        self.error(
+            ErrorKind::Type,
+            format!(
+                "Метод {} ждёт {}, а получил {}",
+                method,
+                expected.name(),
+                received.name()
+            ),
+            line,
+        )
+        .expected(expected.name())
+        .received(received.name())
+    }
+
+    fn emit_method_call(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[Expr],
+        line: usize,
+    ) -> Result<Value, KorError> {
+        let value = self.emit_expr(receiver)?;
+        let handle = value.code.clone();
+        if value.owned {
+            // Временный контейнер (например, ages.keys()) живёт до конца
+            // утверждения: освободим его вместе с остальными временами.
+            self.temps.push((value.code.clone(), value.ty.clone()));
+        }
+        match value.ty.clone() {
+            Type::List(element) => self.emit_list_method(&handle, &element, method, args, line),
+            Type::Dict(element) => self.emit_dict_method(&handle, &element, method, args, line),
+            other => Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!("У типа {} нет методов", other.name()),
+                    line,
+                )
+                .expected("list | dict")
+                .received(other.name())
+                .hint("Методы есть только у list<T> и dict<str, T>.")),
+        }
+    }
+
+    fn emit_list_method(
+        &mut self,
+        handle: &str,
+        element: &Type,
+        method: &str,
+        args: &[Expr],
+        line: usize,
+    ) -> Result<Value, KorError> {
+        match method {
+            "append" => {
+                self.check_arity(method, args, 1, line)?;
+                let value = self.emit_expr_as(&args[0], element)?;
+                if value.ty != *element {
+                    return Err(self.method_type_error(method, element, &value.ty, line));
+                }
+                let word = self.value_to_word(&value);
+                self.line(&format!(
+                    "call void @kor_list_append(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, word, line
+                ));
+                Ok(Self::void_value())
+            }
+            "len" => {
+                self.check_arity(method, args, 0, line)?;
+                let reg = self.reg();
+                self.line(&format!("{} = call i64 @kor_list_len(ptr {})", reg, handle));
+                Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            "get" => {
+                self.check_arity(method, args, 1, line)?;
+                let index = self.emit_expr_as(&args[0], &Type::Num)?;
+                if index.ty != Type::Num {
+                    return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
+                }
+                let word = self.reg();
+                self.line(&format!(
+                    "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    word, handle, index.code, line
+                ));
+                self.word_to_value(element, &word, line)
+            }
+            "set" => {
+                self.check_arity(method, args, 2, line)?;
+                let index = self.emit_expr_as(&args[0], &Type::Num)?;
+                if index.ty != Type::Num {
+                    return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
+                }
+                let value = self.emit_expr_as(&args[1], element)?;
+                if value.ty != *element {
+                    return Err(self.method_type_error(method, element, &value.ty, line));
+                }
+                let word = self.value_to_word(&value);
+                self.line(&format!(
+                    "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, index.code, word, line
+                ));
+                Ok(Self::void_value())
+            }
+            "insert" => {
+                self.check_arity(method, args, 2, line)?;
+                let index = self.emit_expr_as(&args[0], &Type::Num)?;
+                if index.ty != Type::Num {
+                    return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
+                }
+                let value = self.emit_expr_as(&args[1], element)?;
+                if value.ty != *element {
+                    return Err(self.method_type_error(method, element, &value.ty, line));
+                }
+                let word = self.value_to_word(&value);
+                self.line(&format!(
+                    "call void @kor_list_insert(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, index.code, word, line
+                ));
+                Ok(Self::void_value())
+            }
+            "remove" => {
+                self.check_arity(method, args, 1, line)?;
+                let index = self.emit_expr_as(&args[0], &Type::Num)?;
+                if index.ty != Type::Num {
+                    return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
+                }
+                self.line(&format!(
+                    "call void @kor_list_remove(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, index.code, line
+                ));
+                Ok(Self::void_value())
+            }
+            "pop" => {
+                self.check_arity(method, args, 0, line)?;
+                let word = self.reg();
+                self.line(&format!(
+                    "{} = call i64 @kor_list_pop(ptr {}, ptr @.kor.file, i32 {})",
+                    word, handle, line
+                ));
+                let mut value = self.word_to_value(element, &word, line)?;
+                // pop отдаёт владение: элемент больше не принадлежит списку.
+                value.owned = element.is_reference();
+                Ok(value)
+            }
+            "clear" => {
+                self.check_arity(method, args, 0, line)?;
+                self.line(&format!("call void @kor_list_clear(ptr {})", handle));
+                Ok(Self::void_value())
+            }
+            _ => Err(self
+                .error(
+                    ErrorKind::Compile,
+                    format!("У списка нет метода {}", method),
+                    line,
+                )
+                .expected("append | len | get | set | insert | remove | pop | clear")
+                .received(method)
+                .hint("Методы списка: append(value), len(), get(i), set(i, value), insert(i, value), remove(i), pop(), clear().")),
+        }
+    }
+
+    fn emit_dict_method(
+        &mut self,
+        handle: &str,
+        element: &Type,
+        method: &str,
+        args: &[Expr],
+        line: usize,
+    ) -> Result<Value, KorError> {
+        match method {
+            "set" => {
+                self.check_arity(method, args, 2, line)?;
+                let key = self.emit_expr_as(&args[0], &Type::Str)?;
+                if key.ty != Type::Str {
+                    return Err(self.method_type_error(method, &Type::Str, &key.ty, line));
+                }
+                let value = self.emit_expr_as(&args[1], element)?;
+                if value.ty != *element {
+                    return Err(self.method_type_error(method, element, &value.ty, line));
+                }
+                let word = self.value_to_word(&value);
+                self.line(&format!(
+                    "call void @kor_dict_set(ptr {}, ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, key.code, word, line
+                ));
+                Ok(Self::void_value())
+            }
+            "get" => {
+                self.check_arity(method, args, 1, line)?;
+                let key = self.emit_expr_as(&args[0], &Type::Str)?;
+                if key.ty != Type::Str {
+                    return Err(self.method_type_error(method, &Type::Str, &key.ty, line));
+                }
+                let word = self.reg();
+                self.line(&format!(
+                    "{} = call i64 @kor_dict_get(ptr {}, ptr {}, ptr @.kor.file, i32 {})",
+                    word, handle, key.code, line
+                ));
+                self.word_to_value(element, &word, line)
+            }
+            "has" => {
+                self.check_arity(method, args, 1, line)?;
+                let key = self.emit_expr_as(&args[0], &Type::Str)?;
+                if key.ty != Type::Str {
+                    return Err(self.method_type_error(method, &Type::Str, &key.ty, line));
+                }
+                let raw = self.reg();
+                self.line(&format!(
+                    "{} = call i32 @kor_dict_has(ptr {}, ptr {})",
+                    raw, handle, key.code
+                ));
+                let reg = self.reg();
+                self.line(&format!("{} = icmp ne i32 {}, 0", reg, raw));
+                Ok(Value {
+                    ty: Type::Bool,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            "remove" => {
+                self.check_arity(method, args, 1, line)?;
+                let key = self.emit_expr_as(&args[0], &Type::Str)?;
+                if key.ty != Type::Str {
+                    return Err(self.method_type_error(method, &Type::Str, &key.ty, line));
+                }
+                self.line(&format!(
+                    "call void @kor_dict_remove(ptr {}, ptr {}, ptr @.kor.file, i32 {})",
+                    handle, key.code, line
+                ));
+                Ok(Self::void_value())
+            }
+            "len" => {
+                self.check_arity(method, args, 0, line)?;
+                let reg = self.reg();
+                self.line(&format!("{} = call i64 @kor_dict_len(ptr {})", reg, handle));
+                Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                })
+            }
+            "keys" => {
+                self.check_arity(method, args, 0, line)?;
+                let reg = self.reg();
+                self.line(&format!("{} = call ptr @kor_dict_keys(ptr {})", reg, handle));
+                Ok(Value {
+                    ty: Type::List(Box::new(Type::Str)),
+                    code: reg,
+                    owned: true,
+                })
+            }
+            _ => Err(self
+                .error(
+                    ErrorKind::Compile,
+                    format!("У словаря нет метода {}", method),
+                    line,
+                )
+                .expected("set | get | has | remove | len | keys")
+                .received(method)
+                .hint("Методы словаря: set(key, value), get(key), has(key), remove(key), len(), keys().")),
+        }
+    }
+
+    /// `for item in items { ... }` — обход списка по элементам.
+    fn emit_for(
+        &mut self,
+        var: &str,
+        iterable: &Expr,
+        body: &Block,
+        line: usize,
+    ) -> Result<bool, KorError> {
+        let value = self.emit_expr(iterable)?;
+        let element = match value.ty.clone() {
+            Type::List(element) => element,
+            other => {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("for умеет обходить list, а получен {}", other.name()),
+                        line,
+                    )
+                    .expected("list")
+                    .received(other.name())
+                    .hint("Пример: for item in items { print(item) }"))
+            }
+        };
+
+        let list_slot = self.slot(value.ty.clone());
+        self.line(&format!("store ptr {}, ptr %{}", value.code, list_slot));
+
+        let index_slot = self.slot(Type::Num);
+        self.line(&format!("store i64 0, ptr %{}", index_slot));
+
+        let cond_label = self.label("for.cond");
+        let body_label = self.label("for.body");
+        let end_label = self.label("for.end");
+
+        self.line(&format!("br label %{}", cond_label));
+        self.line(&format!("{}:", cond_label));
+        let index = self.reg();
+        self.line(&format!("{} = load i64, ptr %{}", index, index_slot));
+        let handle = self.reg();
+        self.line(&format!("{} = load ptr, ptr %{}", handle, list_slot));
+        let len = self.reg();
+        self.line(&format!("{} = call i64 @kor_list_len(ptr {})", len, handle));
+        let more = self.reg();
+        self.line(&format!("{} = icmp slt i64 {}, {}", more, index, len));
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}",
+            more, body_label, end_label
+        ));
+        self.line(&format!("{}:", body_label));
+
+        // Переменная цикла живёт в своей области: на каждой итерации она
+        // получает новое значение и освобождается в конце итерации.
+        self.scopes.push(Scope {
+            vars: HashMap::new(),
+            ref_locals: Vec::new(),
+        });
+        let item_slot = self.declare(var, (*element).clone(), false, line)?;
+        let word = self.reg();
+        self.line(&format!(
+            "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+            word, handle, index, line
+        ));
+        let item = self.word_to_value(&element, &word, line)?;
+        if element.is_reference() {
+            self.emit_retain(&element, &item.code);
+        }
+        self.line(&format!(
+            "store {} {}, ptr %{}",
+            ir_type(&element),
+            item.code,
+            item_slot
+        ));
+
+        let terminated = self.emit_block(body)?;
+        if !terminated {
+            self.emit_scope_releases();
+        }
+        self.scopes.pop();
+
+        if !terminated {
+            let next = self.reg();
+            self.line(&format!("{} = add i64 {}, 1", next, index));
+            self.line(&format!("store i64 {}, ptr %{}", next, index_slot));
+            self.line(&format!("br label %{}", cond_label));
+        }
+        self.line(&format!("{}:", end_label));
+        // Временный список (например, ages.keys()) живёт до конца цикла:
+        // освобождать его раньше нельзя, тело цикла к нему обращается.
+        if value.owned {
+            self.emit_release(&value.ty, &value.code);
+        }
+        self.terminated = false;
+        Ok(false)
     }
 
     // --- выражения --------------------------------------------------------
@@ -922,7 +1564,7 @@ impl<'a> Emitter<'a> {
                 self.line(&format!(
                     "{} = load {}, ptr %{}",
                     reg,
-                    ir_type(local.ty),
+                    ir_type(&local.ty),
                     local.slot
                 ));
                 Ok(Value {
@@ -1009,47 +1651,121 @@ impl<'a> Emitter<'a> {
             Expr::Alloc { size, unit, line } => self.emit_alloc(size, unit.as_deref(), *line),
             Expr::Index { name, index, line } => {
                 let local = self.lookup(name, *line)?;
-                if local.ty != Type::Ptr {
-                    return Err(self
+                let handle = self.reg();
+                self.line(&format!("{} = load ptr, ptr %{}", handle, local.slot));
+                match local.ty.clone() {
+                    Type::Ptr => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс блока памяти должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
+                        let reg = self.reg();
+                        self.line(&format!(
+                            "{} = call i64 @kor_ptr_load(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                            reg, handle, index.code, line
+                        ));
+                        Ok(Value {
+                            ty: Type::Num,
+                            code: reg,
+                            owned: false,
+                        })
+                    }
+                    Type::List(element) => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс списка должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
+                        let word = self.reg();
+                        self.line(&format!(
+                            "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                            word, handle, index.code, line
+                        ));
+                        self.word_to_value(&element, &word, *line)
+                    }
+                    Type::Dict(element) => {
+                        let key = self.emit_expr(index)?;
+                        if key.ty != Type::Str {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Ключ словаря должен быть строкой",
+                                    *line,
+                                )
+                                .expected("str")
+                                .received(key.ty.name())
+                                .variable(name));
+                        }
+                        let word = self.reg();
+                        self.line(&format!(
+                            "{} = call i64 @kor_dict_get(ptr {}, ptr {}, ptr @.kor.file, i32 {})",
+                            word, handle, key.code, line
+                        ));
+                        self.word_to_value(&element, &word, *line)
+                    }
+                    other => Err(self
                         .error(
                             ErrorKind::Type,
                             format!(
-                                "Индексация доступна только для типа ptr, а {} — {}",
+                                "Индексировать можно ptr, list и dict, а {} — {}",
                                 name,
-                                local.ty.name()
+                                other.name()
                             ),
                             *line,
                         )
-                        .expected("ptr")
-                        .received(local.ty.name())
+                        .expected("ptr | list | dict")
+                        .received(other.name())
                         .variable(name)
-                        .hint("Указатель создаётся так: ptr:data = alloc(128)"));
+                        .hint("Указатель создаётся так: ptr:data = alloc(128)")),
                 }
-                let pointer = self.reg();
-                self.line(&format!("{} = load ptr, ptr %{}", pointer, local.slot));
-                let index = self.emit_expr(index)?;
-                if index.ty != Type::Num {
-                    return Err(self
-                        .error(
-                            ErrorKind::Type,
-                            "Индекс блока памяти должен быть целым числом",
-                            *line,
-                        )
-                        .expected("num")
-                        .received(index.ty.name())
-                        .variable(name));
-                }
+            }
+            Expr::ListNew { element, line: _ } => {
                 let reg = self.reg();
                 self.line(&format!(
-                    "{} = call i64 @kor_ptr_load(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                    reg, pointer, index.code, line
+                    "{} = call ptr @kor_list_new(i64 {})",
+                    reg,
+                    element_kind(element)
                 ));
                 Ok(Value {
-                    ty: Type::Num,
+                    ty: Type::List(element.clone()),
                     code: reg,
-                    owned: false,
+                    owned: true,
                 })
             }
+            Expr::DictNew { value, line: _ } => {
+                let reg = self.reg();
+                self.line(&format!(
+                    "{} = call ptr @kor_dict_new(i64 {})",
+                    reg,
+                    element_kind(value)
+                ));
+                Ok(Value {
+                    ty: Type::Dict(value.clone()),
+                    code: reg,
+                    owned: true,
+                })
+            }
+            Expr::MethodCall {
+                receiver,
+                method,
+                args,
+                line,
+            } => self.emit_method_call(receiver, method, args, *line),
             Expr::Input { line } => Err(self
                 .error(
                     ErrorKind::Compile,
@@ -1182,7 +1898,7 @@ impl<'a> Emitter<'a> {
             }
 
             BinOp::Eq | BinOp::Ne => {
-                if !left.ty.comparable_with(right.ty) {
+                if !left.ty.comparable_with(&right.ty) {
                     return Err(self
                         .error(
                             ErrorKind::Type,
@@ -1193,7 +1909,7 @@ impl<'a> Emitter<'a> {
                         .received(right.ty.name()));
                 }
                 let reg = self.reg();
-                match (left.ty, right.ty) {
+                match (left.ty.clone(), right.ty.clone()) {
                     (Type::Str, Type::Str) => {
                         let cmp = self.reg();
                         self.line(&format!(
@@ -1213,7 +1929,7 @@ impl<'a> Emitter<'a> {
                         self.line(&format!("{} = fcmp oeq double {}, {}", reg, left.code, converted));
                     }
                     _ => {
-                        let ir = ir_type(left.ty);
+                        let ir = ir_type(&left.ty);
                         self.line(&format!("{} = icmp eq {} {}, {}", reg, ir, left.code, right.code));
                     }
                 }
@@ -1234,7 +1950,7 @@ impl<'a> Emitter<'a> {
             }
 
             BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
-                if !left.ty.ordered_with(right.ty) {
+                if !left.ty.ordered_with(&right.ty) {
                     return Err(self
                         .error(
                             ErrorKind::Type,
@@ -1261,7 +1977,7 @@ impl<'a> Emitter<'a> {
                     BinOp::Gt => "sgt",
                     _ => "sge",
                 };
-                match (left.ty, right.ty) {
+                match (left.ty.clone(), right.ty.clone()) {
                     (Type::Str, Type::Str) => {
                         let cmp = self.reg();
                         self.line(&format!(
@@ -1327,8 +2043,8 @@ impl<'a> Emitter<'a> {
                         .expected("num | float | str")
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
-                let result = left.ty.numeric_result(right.ty);
-                let (left_code, right_code) = self.to_common_type(left, right, result);
+                let result = left.ty.numeric_result(&right.ty);
+                let (left_code, right_code) = self.to_common_type(left, right, result.clone());
                 let reg = self.reg();
                 let (op_name, ir) = match result {
                     Type::Num => ("add", "i64"),
@@ -1357,10 +2073,10 @@ impl<'a> Emitter<'a> {
                         .expected("num | float")
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
-                let result = left.ty.numeric_result(right.ty);
-                let (left_code, right_code) = self.to_common_type(left, right, result);
+                let result = left.ty.numeric_result(&right.ty);
+                let (left_code, right_code) = self.to_common_type(left, right, result.clone());
                 let reg = self.reg();
-                let (op_name, ir) = match (op, result) {
+                let (op_name, ir) = match (op, &result) {
                     (BinOp::Sub, Type::Num) => ("sub", "i64"),
                     (BinOp::Sub, _) => ("fsub", "double"),
                     (_, Type::Num) => ("mul", "i64"),
@@ -1389,16 +2105,30 @@ impl<'a> Emitter<'a> {
                         .expected("num | float")
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
-                let left_code = self.to_double(left);
-                let right_code = self.to_double(right);
-                self.check_zero(Type::Float, &right_code, line);
-                let reg = self.reg();
-                self.line(&format!("{} = fdiv double {}, {}", reg, left_code, right_code));
-                Ok(Value {
-                    ty: Type::Float,
-                    code: reg,
-                    owned: false,
-                })
+                let result = left.ty.numeric_result(&right.ty);
+                if result == Type::Num {
+                    // Деление двух целых — целое, как в C. Float получается,
+                    // когда хотя бы один операнд float, либо явным `div`.
+                    self.check_zero(Type::Num, &right.code, line);
+                    let reg = self.reg();
+                    self.line(&format!("{} = sdiv i64 {}, {}", reg, left.code, right.code));
+                    Ok(Value {
+                        ty: Type::Num,
+                        code: reg,
+                        owned: false,
+                    })
+                } else {
+                    let left_code = self.to_double(left);
+                    let right_code = self.to_double(right);
+                    self.check_zero(Type::Float, &right_code, line);
+                    let reg = self.reg();
+                    self.line(&format!("{} = fdiv double {}, {}", reg, left_code, right_code));
+                    Ok(Value {
+                        ty: Type::Float,
+                        code: reg,
+                        owned: false,
+                    })
+                }
             }
 
             BinOp::IDiv => {
@@ -1416,7 +2146,7 @@ impl<'a> Emitter<'a> {
                         .expected("num | float")
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
-                let result = left.ty.numeric_result(right.ty);
+                let result = left.ty.numeric_result(&right.ty);
                 if result == Type::Num {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
@@ -1459,7 +2189,7 @@ impl<'a> Emitter<'a> {
                         .expected("num | float")
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
-                let result = left.ty.numeric_result(right.ty);
+                let result = left.ty.numeric_result(&right.ty);
                 if result == Type::Num {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
@@ -1586,7 +2316,18 @@ impl<'a> Emitter<'a> {
                     .expected("1 аргумент")
                     .received(format!("{} аргументов", args.len())));
             }
-            let value = self.emit_expr(&args[0])?;
+            let value = self.emit_expr_as(&args[0], &Type::Str)?;
+            if value.ty.is_container() {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        "to_str не превращает контейнер в строку",
+                        line,
+                    )
+                    .expected("num | float | str | bool | none | ptr")
+                    .received(value.ty.name())
+                    .hint("Напечатай контейнер целиком: print(items)."));
+            }
             let reg = self.reg();
             match value.ty {
                 Type::Num => self.line(&format!(
@@ -1612,6 +2353,7 @@ impl<'a> Emitter<'a> {
                     "{} = call ptr @kor_to_str_ptr(ptr {})",
                     reg, value.code
                 )),
+                Type::List(_) | Type::Dict(_) => unreachable!("контейнеры отсеяны выше"),
                 Type::Void => {
                     return Err(self
                         .error(
@@ -1664,7 +2406,7 @@ impl<'a> Emitter<'a> {
         for (argument, (parameter_name, parameter_type)) in
             args.iter().zip(signature.params.iter())
         {
-            let value = self.emit_expr(argument)?;
+            let value = self.emit_expr_as(argument, parameter_type)?;
             if value.ty != *parameter_type {
                 return Err(self
                     .error(
@@ -1688,10 +2430,10 @@ impl<'a> Emitter<'a> {
             .params
             .iter()
             .zip(codes.iter())
-            .map(|((_, ty), code)| format!("{} {}", ir_type(*ty), code))
+            .map(|((_, ty), code)| format!("{} {}", ir_type(ty), code))
             .collect();
 
-        let return_type = signature.return_type;
+        let return_type = signature.return_type.clone();
         if return_type == Type::Void {
             self.line(&format!("call void @kor_{}({})", name, arg_list.join(", ")));
             return Ok(Value {
@@ -1705,14 +2447,15 @@ impl<'a> Emitter<'a> {
         self.line(&format!(
             "{} = call {} @kor_{}({})",
             reg,
-            ir_type(return_type),
+            ir_type(&return_type),
             name,
             arg_list.join(", ")
         ));
+        let owned = return_type.is_reference();
         Ok(Value {
             ty: return_type,
             code: reg,
-            owned: return_type == Type::Str,
+            owned,
         })
     }
 

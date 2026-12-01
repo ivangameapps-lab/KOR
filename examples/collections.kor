@@ -1,0 +1,52 @@
+// Списки, словари и цикл for.
+fc main() -> void {
+    list<num>:numbers = list<num>()
+    numbers.append(10)
+    numbers.append(20)
+    numbers.append(30)
+    numbers.append(40)
+
+    print("Список:")
+    print(numbers)
+    print(numbers.len())
+
+    numbers[1] = 25
+    numbers.insert(0, 5)
+    print(numbers)
+
+    num:total = 0
+    for item in numbers {
+        total = total + item
+    }
+    print("Сумма:")
+    print(total)
+
+    print("Последний:")
+    print(numbers.pop())
+    print(numbers)
+
+    dict<str, num>:ages = dict<str, num>()
+    ages.set("Аня", 19)
+    ages.set("Борис", 22)
+    ages["Вера"] = 25
+
+    print("Словарь:")
+    print(ages)
+    print(ages.len())
+
+    if ages.has("Аня") {
+        print("Аня есть, возраст:")
+        print(ages.get("Аня"))
+    }
+
+    ages.remove("Борис")
+    print(ages)
+
+    num:sum = 0
+    for name in ages.keys() {
+        print(name)
+        sum = sum + ages.get(name)
+    }
+    print("Сумма возрастов:")
+    print(sum)
+}

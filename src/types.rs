@@ -3,7 +3,7 @@
 //! Базовые типы не параметризованы, а контейнеры — да:
 //!
 //! - `list<T>` — список элементов одного типа;
-//! - `dict<T>` — словарь: ключи всегда строки, значения одного типа.
+//! - `dict<str, T>` — словарь: ключи всегда строки, значения одного типа.
 
 /// Базовые типы KOR.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub enum Type {
     Void,
     /// Список элементов одного типа: `list<num>`.
     List(Box<Type>),
-    /// Словарь «строка → значение»: `dict<num>`.
+    /// Словарь «строка → значение»: `dict<str, num>`.
     Dict(Box<Type>),
 }
 
@@ -40,7 +40,7 @@ impl Type {
             Type::Ptr => "ptr".to_string(),
             Type::Void => "void".to_string(),
             Type::List(element) => format!("list<{}>", element.name()),
-            Type::Dict(value) => format!("dict<{}>", value.name()),
+            Type::Dict(value) => format!("dict<str, {}>", value.name()),
         }
     }
 
@@ -71,6 +71,10 @@ impl Type {
                 | (Type::Bool, Type::Bool)
                 | (Type::None, Type::None)
                 | (Type::Ptr, Type::Ptr)
+        ) || matches!(
+            (self, other),
+            (Type::List(left), Type::List(right)) | (Type::Dict(left), Type::Dict(right))
+                if left == right
         )
     }
 

@@ -65,6 +65,8 @@ pub fn link_executable(ir_path: &Path, exe_path: &Path) -> Result<(), String> {
         .arg(ir_path)
         .arg("-o")
         .arg(exe_path)
+        // KOR — язык для скорости: программы собираются с оптимизацией.
+        .arg("-O2")
         .arg("-Wno-override-module");
 
     if cfg!(windows) {

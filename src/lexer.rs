@@ -73,8 +73,8 @@ impl Token {
 /// Ключевые слова языка KOR.
 pub const KEYWORDS: &[&str] = &[
     "fc", "fn", "if", "elif", "else", "while", "for", "return", "in", "true", "false", "none",
-    "alloc", "free", "print", "and", "or", "not", "div", "num", "float", "str", "bool", "ptr",
-    "void", "list", "dict",
+    "alloc", "free", "print", "and", "or", "not", "div", "const", "num", "float", "str", "bool",
+    "ptr", "void", "list", "dict",
 ];
 
 /// Единицы измерения памяти.

@@ -65,6 +65,11 @@ fn string_constant(name: &str, text: &str) -> String {
     )
 }
 
+/// Готовый IR контейнеров (`list<T>`, `dict<T>`), сгенерированный из
+/// `tools/containers.c` скриптом `tools/gen-containers.ps1`. Модуль нейтрален
+/// к платформе: в нём нет ни заголовков, ни вариативных функций.
+const CONTAINERS: &str = include_str!("containers.ll");
+
 /// Собирает модуль рантайма.
 pub fn runtime_module(target: Target) -> String {
     let mut out = String::new();
@@ -86,12 +91,16 @@ pub fn runtime_module(target: Target) -> String {
          declare i32 @snprintf(ptr, i64, ptr, ...)\n\
          declare i32 @strcmp(ptr, ptr)\n\
          declare i64 @strlen(ptr)\n\
+         declare i32 @memcmp(ptr, ptr, i64)\n\
+         declare i32 @fputs(ptr, ptr)\n\
+         declare i32 @fputc(i32, ptr)\n\
+         declare ptr @memset(ptr, i32, i64)\n\
          declare ptr @memcpy(ptr, ptr, i64)\n\
          declare ptr @memmove(ptr, ptr, i64)\n\
          declare ptr @malloc(i64)\n\
          declare ptr @calloc(i64, i64)\n\
          declare void @free(ptr)\n\
-         declare void @exit(i32)\n\n",
+         declare void @exit(i32)\n         declare i32 @fflush(ptr)\n\n",
     );
 
     // Форматные строки.
@@ -159,6 +168,9 @@ pub fn runtime_module(target: Target) -> String {
     out.push_str(FUNCTIONS);
     out.push_str(&platform_streams(target));
     out.push_str(&platform_console(target));
+    // Контейнеры идут последними: в сгенерированном файле нет метаданных,
+    // но порядок всё равно фиксируем, чтобы не зависеть от этого.
+    out.push_str(CONTAINERS);
     out
 }
 
@@ -445,6 +457,8 @@ entry:
 define void @kor_print_newline() {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.nl)
+  %out = call ptr @kor_stdout()
+  %f = call i32 @fflush(ptr %out)
   ret void
 }
 

@@ -271,7 +271,7 @@ fc main() -> void {
 }
 "#,
     );
-    assert!(error.contains("Индексация доступна только для типа ptr"), "{}", error);
+    assert!(error.contains("Индексировать можно ptr, list и dict"), "{}", error);
 }
 
 #[test]
@@ -364,7 +364,7 @@ fc main() -> void {
 "#,
         "",
     );
-    assert_eq!(stdout, "25\n15\n100\n4.0\n4\n0\n");
+    assert_eq!(stdout, "25\n15\n100\n4\n4\n0\n");
 }
 
 #[test]
@@ -667,4 +667,313 @@ fn пример_калькулятора_считает() {
     assert!(stdout.contains("42"), "{}", stdout);
     assert!(stdout.contains("-2"), "{}", stdout);
     assert!(stdout.contains("440"), "{}", stdout);
+}
+
+// --- контейнеры: list ----------------------------------------------------
+
+#[test]
+fn список_основные_операции() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>()
+    items.append(1)
+    items.append(2)
+    items.append(3)
+    print(items)
+    print(items.len())
+    print(items[1])
+    items[1] = 20
+    items.insert(0, 0)
+    print(items)
+    items.remove(1)
+    print(items)
+    print(items.pop())
+    print(items)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[1, 2, 3]\n3\n2\n[0, 1, 20, 3]\n[0, 20, 3]\n3\n[0, 20]\n");
+}
+
+#[test]
+fn список_очистка() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>()
+    items.append(1)
+    items.append(2)
+    items.clear()
+    print(items.len())
+    print(items)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "0\n[]\n");
+}
+
+#[test]
+fn список_строк_и_цикл_for() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<str>:names = list<str>()
+    names.append("Аня")
+    names.append("Борис")
+
+    for name in names {
+        print("Привет, " + name)
+    }
+
+    print(names.len())
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "Привет, Аня\nПривет, Борис\n2\n");
+}
+
+#[test]
+fn список_float() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<float>:values = list<float>()
+    values.append(1.5)
+    values.append(2)
+    print(values)
+    num:total = 0
+    for value in values {
+        total = total + 1
+    }
+    print(total)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[1.5, 2.0]\n2\n");
+}
+
+#[test]
+fn индекс_за_границей_списка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>()
+    items.append(1)
+    print(items[5])
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("List index is out of bounds"), "{}", stderr);
+}
+
+// --- контейнеры: dict ----------------------------------------------------
+
+#[test]
+fn словарь_основные_операции() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    dict<str, num>:ages = dict<str, num>()
+    ages.set("Аня", 19)
+    ages.set("Борис", 22)
+    ages["Вера"] = 25
+
+    print(ages.len())
+    print(ages.get("Аня"))
+    print(ages["Борис"])
+    print(ages.has("Вера"))
+
+    ages.remove("Борис")
+    print(ages.len())
+    print(ages.has("Борис"))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "3\n19\n22\ntrue\n2\nfalse\n");
+}
+
+#[test]
+fn словарь_ключи_в_цикле() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    dict<str, num>:prices = dict<str, num>()
+    prices.set("хлеб", 40)
+    prices.set("молоко", 70)
+
+    num:sum = 0
+    for name in prices.keys() {
+        sum = sum + prices.get(name)
+    }
+
+    print(sum)
+    print(prices.keys().len())
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "110\n2\n");
+}
+
+#[test]
+fn отсутствующий_ключ_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    dict<str, num>:d = dict<str, num>()
+    print(d.get("нет"))
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Key not found in the dictionary"), "{}", stderr);
+}
+
+// --- контейнеры: диагностика --------------------------------------------
+
+#[test]
+fn словарь_требует_тип_ключа_и_значения() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    dict<num>:d = dict<num>()
+}
+"#,
+    );
+    assert!(error.contains("Ключом словаря может быть только str"), "{}", error);
+}
+
+#[test]
+fn конструктор_списка_в_угловых_скобках() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    list<num>:xs = list(num)
+}
+"#,
+    );
+    assert!(error.contains("угловых скобках"), "{}", error);
+}
+
+#[test]
+fn неизвестный_метод() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    list<num>:xs = list<num>()
+    xs.sum()
+}
+"#,
+    );
+    assert!(error.contains("нет метода sum"), "{}", error);
+}
+
+#[test]
+fn for_только_по_списку() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1
+    for i in x {
+        print(i)
+    }
+}
+"#,
+    );
+    assert!(error.contains("for умеет обходить list"), "{}", error);
+}
+
+#[test]
+fn элемент_списка_проверяется_по_типу() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    list<num>:xs = list<num>()
+    xs.append("текст")
+}
+"#,
+    );
+    assert!(error.contains("ждёт num"), "{}", error);
+}
+
+// --- const и литералы ----------------------------------------------------
+
+#[test]
+fn константу_нельзя_менять() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    const num:pi = 3
+    pi = 4
+}
+"#,
+    );
+    assert!(error.contains("объявлена как const"), "{}", error);
+}
+
+#[test]
+fn const_можно_читать() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    const num:answer = 42
+    print(answer + 1)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "43\n");
+}
+
+#[test]
+fn целый_литерал_подходит_для_float() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    float:x = 1
+    print(x)
+    float:y = 2.5
+    print(y)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "1.0\n2.5\n");
+}
+
+#[test]
+fn float_переменная_в_num_не_присваивается() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    float:f = 1.5
+    num:n = f
+}
+"#,
+    );
+    assert!(error.contains("нельзя присвоить"), "{}", error);
+}
+
+#[test]
+fn деление_целых_даёт_целое() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    print(7 / 2)
+    print(7.0 / 2.0)
+    print(7 div 2)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "3\n3.5\n3\n");
 }

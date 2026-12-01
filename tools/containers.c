@@ -1,0 +1,488 @@
+/* Контейнеры KOR: list<T> и dict<T>.
+ *
+ * Этот файл не участвует в сборке korc: из него генерируется src/containers.ll
+ * (см. tools/gen-containers.ps1), а готовый LLVM IR встраивается в компилятор
+ * через include_str!. Так рантайм контейнеров остаётся частью модуля программы —
+ * никаких внешних объектных файлов и никакого компилятора C во время работы korc.
+ *
+ * Файл намеренно freestanding: без include и без вариативных функций
+ * (printf/fprintf), потому что IR должен одинаково годиться и для Windows, и для
+ * Linux. Весь вывод идёт через функции KOR-рантайма (kor_print_*) и fputs/fputc.
+ *
+ * Соглашения:
+ * - элемент списка и значение словаря — одно машинное слово (i64):
+ *   num хранится как есть, float — битами double, str — адресом kor_str,
+ *   bool — 0/1, none — 0;
+ * - kind: 0 = num, 1 = float, 2 = str, 3 = bool, 4 = none;
+ * - строки внутри контейнеров считаются ссылками и освобождаются сами.
+ */
+
+typedef unsigned long long kor_size;
+
+typedef struct KorStr {
+    char *data;
+    long long len;
+    long long cap;
+    long long rc;
+} KorStr;
+
+extern void *kor_stdout(void);
+extern void *kor_stderr(void);
+extern void kor_str_retain(void *s);
+extern void kor_str_release(void *s);
+extern void kor_print_int(long long value);
+extern void kor_print_float(double value);
+extern void kor_print_str(void *value);
+
+extern void *malloc(kor_size size);
+extern void *calloc(kor_size count, kor_size size);
+extern void free(void *block);
+extern void *memcpy(void *destination, const void *source, kor_size size);
+extern void *memmove(void *destination, const void *source, kor_size size);
+extern void *memset(void *block, int value, kor_size size);
+extern int memcmp(const void *left, const void *right, kor_size size);
+extern int fputs(const char *text, void *stream);
+extern int fputc(int symbol, void *stream);
+extern void exit(int code);
+
+#define KOR_NUM 0
+#define KOR_FLOAT 1
+#define KOR_STR 2
+#define KOR_BOOL 3
+#define KOR_NONE 4
+
+/* --- общее ------------------------------------------------------------- */
+
+static void kor_put_int(void *stream, long long value) {
+    char digits[24];
+    int count = 0;
+    if (value < 0) {
+        fputc('-', stream);
+        value = -value;
+    }
+    do {
+        digits[count] = (char)('0' + (int)(value % 10));
+        value /= 10;
+        count += 1;
+    } while (value > 0);
+    while (count > 0) {
+        count -= 1;
+        fputc(digits[count], stream);
+    }
+}
+
+static void kor_fail(const char *message, const char *file, int line) {
+    void *err = kor_stderr();
+    fputs("KOR ERROR\n\nFile: ", err);
+    fputs(file, err);
+    fputs("\nLine: ", err);
+    kor_put_int(err, line);
+    fputs("\n\n", err);
+    fputs(message, err);
+    fputs("\n", err);
+    exit(1);
+}
+
+static void *kor_xmalloc(kor_size size, const char *file, int line) {
+    void *block = malloc(size);
+    if (block == 0) {
+        kor_fail("Out of memory.", file, line);
+    }
+    return block;
+}
+
+static void kor_print_word(long long value, long long kind) {
+    void *out = kor_stdout();
+    switch (kind) {
+    case KOR_NUM:
+        kor_print_int(value);
+        break;
+    case KOR_FLOAT: {
+        double number = 0.0;
+        memcpy(&number, &value, sizeof number);
+        kor_print_float(number);
+        break;
+    }
+    case KOR_STR:
+        kor_print_str((void *)(kor_size)value);
+        break;
+    case KOR_BOOL:
+        fputs(value ? "true" : "false", out);
+        break;
+    default:
+        fputs("none", out);
+        break;
+    }
+}
+
+static void kor_retain_word(long long value, long long kind) {
+    if (kind == KOR_STR) {
+        kor_str_retain((void *)(kor_size)value);
+    }
+}
+
+static void kor_release_word(long long value, long long kind) {
+    if (kind == KOR_STR) {
+        kor_str_release((void *)(kor_size)value);
+    }
+}
+
+/* --- list<T> ----------------------------------------------------------- */
+
+typedef struct KorList {
+    long long *items;
+    long long len;
+    long long cap;
+    long long rc;
+    long long kind;
+} KorList;
+
+void *kor_list_new(long long kind) {
+    KorList *list = (KorList *)kor_xmalloc(sizeof(KorList), "?", 0);
+    list->items = 0;
+    list->len = 0;
+    list->cap = 0;
+    list->rc = 1;
+    list->kind = kind;
+    return list;
+}
+
+void kor_list_retain(void *handle) {
+    KorList *list = (KorList *)handle;
+    if (list != 0) {
+        list->rc += 1;
+    }
+}
+
+static void kor_list_grow(KorList *list, long long need, const char *file, int line) {
+    long long capacity = list->cap == 0 ? 4 : list->cap;
+    while (capacity < need) {
+        capacity *= 2;
+    }
+    long long *items =
+        (long long *)kor_xmalloc((kor_size)capacity * sizeof(long long), file, line);
+    if (list->items != 0) {
+        memcpy(items, list->items, (kor_size)list->len * sizeof(long long));
+        free(list->items);
+    }
+    list->items = items;
+    list->cap = capacity;
+}
+
+void kor_list_release(void *handle) {
+    KorList *list = (KorList *)handle;
+    if (list == 0) {
+        return;
+    }
+    list->rc -= 1;
+    if (list->rc > 0) {
+        return;
+    }
+    for (long long index = 0; index < list->len; index += 1) {
+        kor_release_word(list->items[index], list->kind);
+    }
+    free(list->items);
+    free(list);
+}
+
+long long kor_list_len(void *handle) {
+    KorList *list = (KorList *)handle;
+    return list->len;
+}
+
+void kor_list_append(void *handle, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (list->len == list->cap) {
+        kor_list_grow(list, list->len + 1, (const char *)file, line);
+    }
+    kor_retain_word(value, list->kind);
+    list->items[list->len] = value;
+    list->len += 1;
+}
+
+static void kor_list_check(KorList *list, long long index, void *file, int line) {
+    if (index < 0 || index >= list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+}
+
+long long kor_list_get(void *handle, long long index, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    kor_list_check(list, index, file, line);
+    return list->items[index];
+}
+
+void kor_list_set(void *handle, long long index, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    kor_list_check(list, index, file, line);
+    kor_release_word(list->items[index], list->kind);
+    kor_retain_word(value, list->kind);
+    list->items[index] = value;
+}
+
+void kor_list_insert(void *handle, long long index, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (index < 0 || index > list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+    if (list->len == list->cap) {
+        kor_list_grow(list, list->len + 1, (const char *)file, line);
+    }
+    if (index < list->len) {
+        memmove(
+            list->items + index + 1,
+            list->items + index,
+            (kor_size)(list->len - index) * sizeof(long long));
+    }
+    kor_retain_word(value, list->kind);
+    list->items[index] = value;
+    list->len += 1;
+}
+
+void kor_list_remove(void *handle, long long index, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    kor_list_check(list, index, file, line);
+    kor_release_word(list->items[index], list->kind);
+    if (index + 1 < list->len) {
+        memmove(
+            list->items + index,
+            list->items + index + 1,
+            (kor_size)(list->len - index - 1) * sizeof(long long));
+    }
+    list->len -= 1;
+}
+
+long long kor_list_pop(void *handle, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (list->len == 0) {
+        kor_fail("Cannot pop from an empty list.", (const char *)file, line);
+    }
+    list->len -= 1;
+    /* Владение переходит вызывающему: ссылку не освобождаем. */
+    return list->items[list->len];
+}
+
+void kor_list_clear(void *handle) {
+    KorList *list = (KorList *)handle;
+    for (long long index = 0; index < list->len; index += 1) {
+        kor_release_word(list->items[index], list->kind);
+    }
+    list->len = 0;
+}
+
+void kor_list_print(void *handle) {
+    KorList *list = (KorList *)handle;
+    void *out = kor_stdout();
+    fputs("[", out);
+    for (long long index = 0; index < list->len; index += 1) {
+        if (index > 0) {
+            fputs(", ", out);
+        }
+        kor_print_word(list->items[index], list->kind);
+    }
+    fputs("]", out);
+}
+
+/* --- dict<T> ----------------------------------------------------------- */
+
+typedef struct KorDictEntry {
+    KorStr *key;
+    unsigned long long hash;
+    long long value;
+    long long state; /* 0 — пусто, 1 — занято, 2 — удалено */
+} KorDictEntry;
+
+typedef struct KorDict {
+    KorDictEntry *entries;
+    long long cap;
+    long long len;
+    long long rc;
+    long long kind;
+} KorDict;
+
+static unsigned long long kor_hash_key(KorStr *key) {
+    unsigned long long hash = 1469598103934665603ULL;
+    for (long long index = 0; index < key->len; index += 1) {
+        hash ^= (unsigned char)key->data[index];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static int kor_key_equals(KorStr *left, KorStr *right) {
+    if (left->len != right->len) {
+        return 0;
+    }
+    return memcmp(left->data, right->data, (kor_size)left->len) == 0;
+}
+
+void *kor_dict_new(long long kind) {
+    KorDict *dict = (KorDict *)kor_xmalloc(sizeof(KorDict), "?", 0);
+    dict->entries = 0;
+    dict->cap = 0;
+    dict->len = 0;
+    dict->rc = 1;
+    dict->kind = kind;
+    return dict;
+}
+
+void kor_dict_retain(void *handle) {
+    KorDict *dict = (KorDict *)handle;
+    if (dict != 0) {
+        dict->rc += 1;
+    }
+}
+
+static void kor_dict_place(KorDict *dict, KorDictEntry *entry) {
+    unsigned long long mask = (unsigned long long)dict->cap - 1;
+    unsigned long long index = entry->hash & mask;
+    while (dict->entries[index].state == 1) {
+        index = (index + 1) & mask;
+    }
+    dict->entries[index] = *entry;
+}
+
+static void kor_dict_resize(KorDict *dict, long long capacity, const char *file, int line) {
+    KorDictEntry *old = dict->entries;
+    long long old_cap = dict->cap;
+    KorDictEntry *entries = (KorDictEntry *)kor_xmalloc(
+        (kor_size)capacity * sizeof(KorDictEntry), file, line);
+    memset(entries, 0, (kor_size)capacity * sizeof(KorDictEntry));
+    dict->entries = entries;
+    dict->cap = capacity;
+    for (long long index = 0; index < old_cap; index += 1) {
+        if (old != 0 && old[index].state == 1) {
+            kor_dict_place(dict, &old[index]);
+        }
+    }
+    free(old);
+}
+
+void kor_dict_release(void *handle) {
+    KorDict *dict = (KorDict *)handle;
+    if (dict == 0) {
+        return;
+    }
+    dict->rc -= 1;
+    if (dict->rc > 0) {
+        return;
+    }
+    for (long long index = 0; index < dict->cap; index += 1) {
+        if (dict->entries[index].state == 1) {
+            kor_str_release(dict->entries[index].key);
+            kor_release_word(dict->entries[index].value, dict->kind);
+        }
+    }
+    free(dict->entries);
+    free(dict);
+}
+
+long long kor_dict_len(void *handle) {
+    KorDict *dict = (KorDict *)handle;
+    return dict->len;
+}
+
+/* Возвращает индекс занятой записи или -1. */
+static long long kor_dict_find(KorDict *dict, KorStr *key) {
+    if (dict->cap == 0) {
+        return -1;
+    }
+    unsigned long long mask = (unsigned long long)dict->cap - 1;
+    unsigned long long hash = kor_hash_key(key);
+    unsigned long long index = hash & mask;
+    while (1) {
+        KorDictEntry *entry = &dict->entries[index];
+        if (entry->state == 0) {
+            return -1;
+        }
+        if (entry->state == 1 && entry->hash == hash && kor_key_equals(entry->key, key)) {
+            return (long long)index;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+void kor_dict_set(void *handle, void *key_handle, long long value, void *file, int line) {
+    KorDict *dict = (KorDict *)handle;
+    KorStr *key = (KorStr *)key_handle;
+    if (dict->cap == 0 || (dict->len + 1) * 4 >= dict->cap * 3) {
+        long long capacity = dict->cap == 0 ? 8 : dict->cap * 2;
+        kor_dict_resize(dict, capacity, (const char *)file, line);
+    }
+    long long found = kor_dict_find(dict, key);
+    if (found >= 0) {
+        kor_release_word(dict->entries[found].value, dict->kind);
+        kor_retain_word(value, dict->kind);
+        dict->entries[found].value = value;
+        return;
+    }
+    KorDictEntry entry;
+    entry.key = key;
+    entry.hash = kor_hash_key(key);
+    entry.value = value;
+    entry.state = 1;
+    kor_str_retain(key);
+    kor_retain_word(value, dict->kind);
+    kor_dict_place(dict, &entry);
+    dict->len += 1;
+}
+
+long long kor_dict_get(void *handle, void *key, void *file, int line) {
+    KorDict *dict = (KorDict *)handle;
+    long long found = kor_dict_find(dict, (KorStr *)key);
+    if (found < 0) {
+        kor_fail("Key not found in the dictionary.", (const char *)file, line);
+    }
+    return dict->entries[found].value;
+}
+
+int kor_dict_has(void *handle, void *key) {
+    KorDict *dict = (KorDict *)handle;
+    return kor_dict_find(dict, (KorStr *)key) >= 0 ? 1 : 0;
+}
+
+void kor_dict_remove(void *handle, void *key, void *file, int line) {
+    KorDict *dict = (KorDict *)handle;
+    long long found = kor_dict_find(dict, (KorStr *)key);
+    if (found < 0) {
+        kor_fail("Key not found in the dictionary.", (const char *)file, line);
+    }
+    KorDictEntry *entry = &dict->entries[found];
+    kor_str_release(entry->key);
+    kor_release_word(entry->value, dict->kind);
+    entry->state = 2;
+    entry->key = 0;
+    entry->value = 0;
+    dict->len -= 1;
+}
+
+void *kor_dict_keys(void *handle) {
+    KorDict *dict = (KorDict *)handle;
+    void *keys = kor_list_new(KOR_STR);
+    for (long long index = 0; index < dict->cap; index += 1) {
+        if (dict->entries[index].state == 1) {
+            kor_list_append(keys, (long long)(kor_size)dict->entries[index].key, "?", 0);
+        }
+    }
+    return keys;
+}
+
+void kor_dict_print(void *handle) {
+    KorDict *dict = (KorDict *)handle;
+    void *out = kor_stdout();
+    fputs("{", out);
+    long long printed = 0;
+    for (long long index = 0; index < dict->cap; index += 1) {
+        if (dict->entries[index].state != 1) {
+            continue;
+        }
+        if (printed > 0) {
+            fputs(", ", out);
+        }
+        printed += 1;
+        kor_print_str(dict->entries[index].key);
+        fputs(": ", out);
+        kor_print_word(dict->entries[index].value, dict->kind);
+    }
+    fputs("}", out);
+}

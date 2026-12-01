@@ -6,10 +6,12 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#numbers" },
+    { "include": "#containers" },
     { "include": "#types" },
     { "include": "#constants" },
     { "include": "#keywords" },
     { "include": "#declarations" },
+    { "include": "#methods" },
     { "include": "#calls" },
     { "include": "#operators" }
   ],
@@ -45,11 +47,21 @@
         }
       ]
     },
+    "containers": {
+      "patterns": [
+        {
+          "match": "\\b(list|dict)\\s*<[^>\\n]*>",
+          "captures": {
+            "1": { "name": "support.type.kor" }
+          }
+        }
+      ]
+    },
     "types": {
       "patterns": [
         {
           "name": "support.type.kor",
-          "match": "\\b(num|float|str|bool|none|ptr|void)\\b"
+          "match": "\\b(num|float|str|bool|none|ptr|void|list|dict)\\b"
         }
       ]
     },
@@ -65,7 +77,7 @@
       "patterns": [
         {
           "name": "keyword.control.kor",
-          "match": "\\b(fc|fn|if|elif|else|while|return|in)\\b"
+          "match": "\\b(fc|fn|if|elif|else|while|for|return|in|const)\\b"
         },
         {
           "name": "keyword.operator.kor",
@@ -83,10 +95,20 @@
           }
         },
         {
-          "match": "\\b(num|float|str|bool|none|ptr)\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b((?:list|dict)\\s*<[^>\\n]*>|num|float|str|bool|none|ptr)\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "support.type.kor" },
             "2": { "name": "variable.other.kor" }
+          }
+        }
+      ]
+    },
+    "methods": {
+      "patterns": [
+        {
+          "match": "\\.\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.kor" }
           }
         }
       ]

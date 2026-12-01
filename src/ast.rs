@@ -36,11 +36,13 @@ pub struct Block {
 /// Утверждение.
 #[derive(Debug, Clone)]
 pub enum Stmt {
-    /// `num:age = 18`
+    /// `num:age = 18` или `const num:age = 18`
     VarDecl {
         ty: Type,
         name: String,
         value: Expr,
+        /// `const` — значение нельзя менять после объявления.
+        constant: bool,
         line: usize,
     },
     /// `age = 19`
@@ -187,7 +189,7 @@ pub enum Expr {
     },
     /// `items.append(1)` — вызов метода контейнера.
     MethodCall {
-        receiver: String,
+        receiver: Box<Expr>,
         method: String,
         args: Vec<Expr>,
         line: usize,

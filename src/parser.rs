@@ -14,7 +14,7 @@
 use crate::ast::{BinOp, Block, Expr, FuncDecl, Param, Program, Stmt, UnOp};
 use crate::errors::KorError;
 use crate::lexer::{Token, Tok, UNITS};
-use crate::types::{from_keyword, is_type_keyword, Type};
+use crate::types::{from_keyword, is_container_keyword, is_type_keyword, Type};
 
 /// Приоритеты бинарных операторов (больше — крепче связывает).
 fn precedence(op: &str) -> Option<u8> {
@@ -242,11 +242,73 @@ impl Parser {
                 if !allow_void {
                     return Err(self
                         .error("Тип void можно использовать только как тип возвращаемого значения", &token)
-                        .expected("num | float | str | bool | none | ptr")
+                        .expected("num | float | str | bool | none | ptr | list<...> | dict<...>")
                         .received("void"));
                 }
                 self.advance();
                 return Ok(Type::Void);
+            }
+            if is_container_keyword(word) {
+                let container = word.to_string();
+                self.advance();
+                if self.current().op() != Some("<") {
+                    return Err(self
+                        .error(
+                            format!("После {} ожидается <тип элемента>", container),
+                            &self.current(),
+                        )
+                        .expected(if container == "dict" {
+                            "dict<str, num>".to_string()
+                        } else {
+                            "list<num>".to_string()
+                        })
+                        .received(self.current().describe())
+                        .hint(if container == "dict" {
+                            "Ключи словаря всегда строки: dict<str, num>."
+                        } else {
+                            "Пример: list<num>."
+                        }));
+                }
+                self.advance();
+                let first = self.parse_type(false)?;
+                if container == "dict" {
+                    if first != Type::Str {
+                        return Err(self
+                            .error(
+                                "Ключом словаря может быть только str",
+                                &self.current(),
+                            )
+                            .expected("str")
+                            .received(first.name())
+                            .hint("Словарь объявляется так: dict<str, num>."));
+                    }
+                    self.expect_op(",")?;
+                    let value = self.parse_type(false)?;
+                    if !value.is_scalar_element() {
+                        return Err(self
+                            .error(
+                                "Значением словаря может быть только num | float | str | bool | none",
+                                &self.current(),
+                            )
+                            .expected("num | float | str | bool | none")
+                            .received(value.name())
+                            .hint("Вложенные контейнеры пока не поддерживаются."));
+                    }
+                    self.expect_op(">")?;
+                    return Ok(Type::Dict(Box::new(value)));
+                }
+                if !first.is_scalar_element() {
+                    return Err(self
+                        .error(
+                            "Элементом list может быть только num | float | str | bool | none",
+                            &self.current(),
+                        )
+                        .expected("num | float | str | bool | none")
+                        .received(first.name())
+                        .hint("Вложенные контейнеры пока не поддерживаются."));
+                }
+                self.expect_op(">")?;
+                return Ok(Type::List(Box::new(first)));
             }
             if is_type_keyword(word) {
                 let ty = from_keyword(word).unwrap();
@@ -256,7 +318,7 @@ impl Parser {
         }
         Err(self
             .error("Ожидался тип переменной", &token)
-            .expected("num | float | str | bool | none | ptr")
+            .expected("num | float | str | bool | none | ptr | list<...> | dict<...>")
             .received(token.describe()))
     }
 
@@ -312,11 +374,16 @@ impl Parser {
 
         if let Some(word) = token.keyword() {
             if is_type_keyword(word) {
-                return self.parse_var_decl();
+                return self.parse_var_decl(false);
             }
             match word {
+                "const" => {
+                    self.advance();
+                    return self.parse_var_decl(true);
+                }
                 "if" => return self.parse_if(),
                 "while" => return self.parse_while(),
+                "for" => return self.parse_for(),
                 "return" => return self.parse_return(),
                 "print" => return self.parse_print(),
                 "free" => return self.parse_free(),
@@ -374,9 +441,9 @@ impl Parser {
         false
     }
 
-    fn parse_var_decl(&mut self) -> Result<Stmt, KorError> {
-        let type_token = self.advance();
-        let ty = from_keyword(type_token.keyword().unwrap_or("")).unwrap();
+    fn parse_var_decl(&mut self, constant: bool) -> Result<Stmt, KorError> {
+        let type_token = self.current();
+        let ty = self.parse_type(false)?;
         self.expect_op(":")?;
         let name_token = self.expect_ident()?;
         self.expect_op("=")?;
@@ -385,6 +452,7 @@ impl Parser {
             ty,
             name: name_token.ident().unwrap_or("").to_string(),
             value,
+            constant,
             line: type_token.line,
         })
     }
@@ -458,6 +526,29 @@ impl Parser {
         })
     }
 
+    /// `for item in items { ... }` — обход списка по элементам.
+    fn parse_for(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("for")?;
+        let name_token = self.expect_ident()?;
+        if self.current().keyword() != Some("in") {
+            return Err(self
+                .error("После переменной цикла ожидается in", &self.current())
+                .expected("in")
+                .received(self.current().describe())
+                .hint("Пример: for item in items { print(item) }"));
+        }
+        self.advance();
+        let iterable = self.parse_expr(0)?;
+        let body = self.parse_block()?;
+        Ok(Stmt::For {
+            var: name_token.ident().unwrap_or("").to_string(),
+            iterable: Box::new(iterable),
+            body,
+            line: start.line,
+        })
+    }
+
     fn parse_return(&mut self) -> Result<Stmt, KorError> {
         let start = self.current();
         self.expect_keyword("return")?;
@@ -524,7 +615,8 @@ impl Parser {
     // --- выражения --------------------------------------------------------
 
     fn parse_expr(&mut self, min_precedence: u8) -> Result<Expr, KorError> {
-        let mut left = self.parse_prefix()?;
+        let left = self.parse_prefix()?;
+        let mut left = self.parse_postfix(left)?;
 
         loop {
             let token = self.current();
@@ -628,6 +720,7 @@ impl Parser {
                     })
                 }
                 "alloc" => self.parse_alloc(),
+                "list" | "dict" => self.parse_container_new(word),
                 _ => Err(self
                     .error("Неожиданный элемент выражения", &token)
                     .expected("значение")
@@ -695,6 +788,114 @@ impl Parser {
         }
         self.expect_op(")")?;
         Ok(Expr::Call { name, args, line })
+    }
+
+    /// `items.append(1)`, `ages.keys().len()` — цепочка вызовов методов.
+    fn parse_postfix(&mut self, mut expr: Expr) -> Result<Expr, KorError> {
+        while self.current().op() == Some(".") {
+            self.advance();
+            let method_token = self.expect_ident()?;
+            let method = method_token.ident().unwrap_or("").to_string();
+            self.expect_op("(")?;
+            let mut args: Vec<Expr> = Vec::new();
+            if self.current().op() != Some(")") {
+                loop {
+                    args.push(self.parse_expr(0)?);
+                    if !self.match_op(",") {
+                        break;
+                    }
+                }
+            }
+            self.expect_op(")")?;
+            let line = expr.line();
+            expr = Expr::MethodCall {
+                receiver: Box::new(expr),
+                method,
+                args,
+                line,
+            };
+        }
+        Ok(expr)
+    }
+
+    /// `list<num>()` — пустой список, `dict<str, num>()` — пустой словарь.
+    fn parse_container_new(&mut self, container: &str) -> Result<Expr, KorError> {
+        let start = self.current();
+        self.expect_keyword(container)?;
+        if self.current().op() != Some("<") {
+            return Err(self
+                .error(
+                    format!("{} требует тип элемента в угловых скобках", container),
+                    &self.current(),
+                )
+                .expected(if container == "dict" {
+                    "dict<str, num>()".to_string()
+                } else {
+                    "list<num>()".to_string()
+                })
+                .received(self.current().describe())
+                .hint(format!(
+                    "Пример: {}:items = {}{}",
+                    if container == "dict" {
+                        "dict<str, num>".to_string()
+                    } else {
+                        "list<num>".to_string()
+                    },
+                    container,
+                    if container == "dict" {
+                        "<str, num>()"
+                    } else {
+                        "<num>()"
+                    }
+                )));
+        }
+        self.advance();
+        let first = self.parse_type(false)?;
+        if container == "dict" {
+            if first != Type::Str {
+                return Err(self
+                    .error("Ключом словаря может быть только str", &self.current())
+                    .expected("str")
+                    .received(first.name())
+                    .hint("Словарь создаётся так: dict<str, num>()."));
+            }
+            self.expect_op(",")?;
+            let value = self.parse_type(false)?;
+            if !value.is_scalar_element() {
+                return Err(self
+                    .error(
+                        "Значением словаря может быть только num | float | str | bool | none",
+                        &self.current(),
+                    )
+                    .expected("num | float | str | bool | none")
+                    .received(value.name())
+                    .hint("Вложенные контейнеры пока не поддерживаются."));
+            }
+            self.expect_op(">")?;
+            self.expect_op("(")?;
+            self.expect_op(")")?;
+            return Ok(Expr::DictNew {
+                value: Box::new(value),
+                line: start.line,
+            });
+        }
+        if !first.is_scalar_element() {
+            return Err(self
+                .error(
+                    "Элементом list может быть только num | float | str | bool | none",
+                    &self.current(),
+                )
+                .expected("num | float | str | bool | none")
+                .received(first.name())
+                .hint("Вложенные контейнеры пока не поддерживаются."));
+        }
+        self.expect_op(">")?;
+        self.expect_op("(")?;
+        self.expect_op(")")?;
+        Ok(Expr::ListNew {
+            element: Box::new(first),
+            line: start.line,
+        })
     }
 
     /// `alloc(128)` или `alloc(4 KB)`.
