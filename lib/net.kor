@@ -52,3 +52,46 @@ fc http_reply(num:client, str:body) -> void {
     str:response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + to_str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
     tcp_send(client, response)
 }
+/// Разбирает HTTP-запрос в словарь: method, path, version, body, заголовки.
+/// Имена заголовков приводятся к нижнему регистру.
+fc http_parse_request(str:request) -> dict<str, str> {
+    dict<str, str>:info = dict<str, str>()
+
+    list<str>:parts = str_split(request, "\r\n\r\n")
+    str:head = parts[0]
+    if len(parts) > 1 {
+        info["body"] = parts[1]
+    } else {
+        info["body"] = ""
+    }
+
+    list<str>:lines = str_split(head, "\r\n")
+    if len(lines) == 0 {
+        return info
+    }
+
+    list<str>:request_line = str_split(lines[0], " ")
+    if len(request_line) > 0 {
+        info["method"] = request_line[0]
+    }
+    if len(request_line) > 1 {
+        info["path"] = request_line[1]
+    }
+    if len(request_line) > 2 {
+        info["version"] = request_line[2]
+    }
+
+    num:index = 1
+    while index < len(lines) {
+        str:line = lines[index]
+        num:colon = str_find(line, ":")
+        if colon > 0 {
+            str:key = str_lower(str_trim(str_slice(line, 0, colon)))
+            str:value = str_trim(str_slice(line, colon + 1, len(line)))
+            info[key] = value
+        }
+        index = index + 1
+    }
+
+    return info
+}

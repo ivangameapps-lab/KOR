@@ -1,6 +1,6 @@
 # KOR — гайд по синтаксису
 
-Короткий справочник по языку на текущий этап (версия 0.18).
+Короткий справочник по языку на текущий этап (версия 0.19).
 Полное описание правил — в [SPEC.md](SPEC.md).
 
 ---
@@ -414,6 +414,14 @@ print(str_slice(text, 6, 11))    // world
 `str_slice` не падает на границах: индексы обрезаются по длине, срез может
 быть пустым.
 
+Ещё строковые функции:
+
+```
+str_split("a,b,c", ",")   // list<str>: ["a", "b", "c"]
+str_lower("ABC")          // "abc" (только латиница)
+str_trim("  hi  ")        // "hi"
+```
+
 ## 9. Ручная память
 
 Два вида указателей: байтовый `ptr` — с проверками, типизированный `ptr<T>` —
@@ -632,6 +640,28 @@ tcp_close(server)
   длиной в байтах.
 
 Ограничения: IPv4 и имена хостов; IPv6 (AAAA) пока нет. Работает на Windows (Winsock2) и Linux (BSD-сокеты).
+
+### JSON и разбор HTTP-запроса
+
+```
+add: json
+add: net
+
+dict<str, str>:data = dict<str, str>()
+data["url"] = "https://example.com"
+str:encoded = json_build(data)          // {"url":"https://example.com"}
+
+dict<str, str>:info = http_parse_request(request)
+print(info["method"])                   // GET
+print(info["path"])                     // /
+print(info["content-type"])             // заголовки в нижнем регистре
+print(info["body"])
+
+dict<str, str>:parsed = json_parse(info["body"])
+print(json_get(parsed, "url"))          // "" если ключа нет
+```
+
+Плоский JSON: строки, числа, `true/false/null` — всё текстом в `dict<str, str>`.
 
 Поверх этого в стандартной библиотеке есть `lib/net.kor` — HTTP-клиент:
 

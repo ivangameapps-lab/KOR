@@ -1,0 +1,145 @@
+// JSON для KOR: плоские объекты вида {"ключ": "значение", ...}.
+//
+// Значения: строки, числа, true/false/null — всё хранится текстом в
+// dict<str, str>. Для чисел используй to_num(json_get(...)), для bool —
+// сравнение со "true".
+//
+// Вложенные объекты и массивы пока не поддерживаются.
+
+/// Достаёт значение по ключу или пустую строку.
+fc json_get(dict<str, str>:data, str:key) -> str {
+    if data.has(key) {
+        return data[key]
+    }
+    return ""
+}
+
+/// Экранирует строку для JSON.
+fc json_escape(str:text) -> str {
+    str:result = ""
+    num:index = 0
+    while index < len(text) {
+        str:symbol = str_slice(text, index, index + 1)
+        if symbol == "\"" {
+            result = result + "\\\""
+        } elif symbol == "\\" {
+            result = result + "\\\\"
+        } elif symbol == "\n" {
+            result = result + "\\n"
+        } elif symbol == "\r" {
+            result = result + "\\r"
+        } else {
+            result = result + symbol
+        }
+        index = index + 1
+    }
+    return result
+}
+
+/// Собирает плоский JSON-объект из словаря.
+fc json_build(dict<str, str>:data) -> str {
+    str:result = "{"
+    bool:first = true
+
+    for key in data.keys() {
+        if first {
+            first = false
+        } else {
+            result = result + ","
+        }
+        result = result + "\"" + json_escape(key) + "\":\"" + json_escape(data[key]) + "\""
+    }
+
+    result = result + "}"
+    return result
+}
+
+/// Разбирает плоский JSON-объект в словарь строк.
+fc json_parse(str:text) -> dict<str, str> {
+    dict<str, str>:result = dict<str, str>()
+    str:source = str_trim(text)
+    num:length = len(source)
+    num:index = 0
+
+    while index < length {
+        if str_slice(source, index, index + 1) == "{" {
+            index = index + 1
+            break
+        }
+        index = index + 1
+    }
+
+    while index < length {
+        while index < length {
+            str:symbol = str_slice(source, index, index + 1)
+            if symbol == " " or symbol == "," or symbol == "\n" or symbol == "\r" or symbol == "\t" {
+                index = index + 1
+            } else {
+                break
+            }
+        }
+
+        if index >= length or str_slice(source, index, index + 1) == "}" {
+            break
+        }
+        if str_slice(source, index, index + 1) != "\"" {
+            break
+        }
+        index = index + 1
+
+        str:key = ""
+        while index < length and str_slice(source, index, index + 1) != "\"" {
+            if str_slice(source, index, index + 1) == "\\" {
+                index = index + 1
+            }
+            key = key + str_slice(source, index, index + 1)
+            index = index + 1
+        }
+        if index < length {
+            index = index + 1
+        }
+
+        while index < length and str_slice(source, index, index + 1) != ":" {
+            index = index + 1
+        }
+        index = index + 1
+
+        while index < length {
+            str:symbol = str_slice(source, index, index + 1)
+            if symbol == " " or symbol == "\t" {
+                index = index + 1
+            } else {
+                break
+            }
+        }
+
+        str:value = ""
+        if index < length and str_slice(source, index, index + 1) == "\"" {
+            index = index + 1
+            while index < length and str_slice(source, index, index + 1) != "\"" {
+                if str_slice(source, index, index + 1) == "\\" {
+                    index = index + 1
+                }
+                value = value + str_slice(source, index, index + 1)
+                index = index + 1
+            }
+            if index < length {
+                index = index + 1
+            }
+        } else {
+            while index < length {
+                str:symbol = str_slice(source, index, index + 1)
+                if symbol == "," or symbol == "}" {
+                    break
+                }
+                value = value + symbol
+                index = index + 1
+            }
+            value = str_trim(value)
+        }
+
+        result[key] = value
+    }
+
+    return result
+}

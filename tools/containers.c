@@ -584,6 +584,79 @@ void *kor_str_slice(void *text_handle, long long start, long long end) {
     return kor_str_new(text->data + start, end - start);
 }
 
+/* --- строки: split, lower, trim ------------------------------------------ */
+
+void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
+    KorStr *text = (KorStr *)text_handle;
+    KorStr *sep = (KorStr *)sep_handle;
+    void *parts = kor_list_new(2, 0);
+
+    if (sep->len == 0) {
+        kor_str_release(parts);
+        return kor_list_new(2, 0);
+    }
+
+    long long start = 0;
+    long long index = 0;
+    while (index + sep->len <= text->len) {
+        if (memcmp(text->data + index, sep->data, (kor_size)sep->len) == 0) {
+            void *part = kor_str_new(text->data + start, index - start);
+            kor_list_append(parts, (long long)(kor_size)part, file, line);
+            kor_str_release(part);
+            index += sep->len;
+            start = index;
+        } else {
+            index += 1;
+        }
+    }
+
+    void *tail = kor_str_new(text->data + start, text->len - start);
+    kor_list_append(parts, (long long)(kor_size)tail, file, line);
+    kor_str_release(tail);
+    return parts;
+}
+
+void *kor_str_lower(void *text_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    char *buffer = (char *)malloc((kor_size)text->len + 1);
+    if (buffer == 0) {
+        return kor_str_new("", 0);
+    }
+    for (long long index = 0; index < text->len; index += 1) {
+        char symbol = text->data[index];
+        if (symbol >= 'A' && symbol <= 'Z') {
+            symbol = (char)(symbol + 32);
+        }
+        buffer[index] = symbol;
+    }
+    void *result = kor_str_new(buffer, text->len);
+    free(buffer);
+    return result;
+}
+
+void *kor_str_trim(void *text_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    long long start = 0;
+    long long end = text->len;
+    while (start < end) {
+        char symbol = text->data[start];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') {
+            start += 1;
+        } else {
+            break;
+        }
+    }
+    while (end > start) {
+        char symbol = text->data[end - 1];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    return kor_str_new(text->data + start, end - start);
+}
+
 /* --- файлы ---------------------------------------------------------------- */
 
 /* Читает файл целиком в строку KOR. */

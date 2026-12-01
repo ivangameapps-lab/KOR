@@ -1,0 +1,27 @@
+﻿add: json
+add: net
+
+fc main() -> void {
+    // JSON: сборка и разбор
+    dict<str, str>:payload = dict<str, str>()
+    payload["url"] = "https://example.com/a?b=1"
+    payload["code"] = "abc123"
+    str:encoded = json_build(payload)
+    print("собрано: " + encoded)
+
+    dict<str, str>:parsed = json_parse(encoded)
+    print("url: " + json_get(parsed, "url"))
+    print("code: " + json_get(parsed, "code"))
+    print("нет ключа: [" + json_get(parsed, "nope") + "]")
+
+    // HTTP-запрос
+    str:request = "POST /shorten HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 38\r\n\r\n{\"url\": \"https://example.com/a?b=1\"}"
+    dict<str, str>:info = http_parse_request(request)
+    print("метод: " + info["method"])
+    print("путь: " + info["path"])
+    print("тип: " + info["content-type"])
+    print("тело: " + info["body"])
+
+    dict<str, str>:body = json_parse(info["body"])
+    print("url из тела: " + json_get(body, "url"))
+}

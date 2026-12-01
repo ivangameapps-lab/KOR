@@ -468,6 +468,27 @@ entry:
   ret i64 %len
 }
 
+; Сравнение содержимого двух строк (а не указателей на структуры).
+define i1 @kor_str_eq(ptr %a, ptr %b) {
+entry:
+  %alen_p = getelementptr %kor_str, ptr %a, i32 0, i32 1
+  %alen = load i64, ptr %alen_p
+  %blen_p = getelementptr %kor_str, ptr %b, i32 0, i32 1
+  %blen = load i64, ptr %blen_p
+  %same_len = icmp eq i64 %alen, %blen
+  br i1 %same_len, label %check, label %different
+check:
+  %adata_p = getelementptr %kor_str, ptr %a, i32 0, i32 0
+  %adata = load ptr, ptr %adata_p
+  %bdata_p = getelementptr %kor_str, ptr %b, i32 0, i32 0
+  %bdata = load ptr, ptr %bdata_p
+  %cmp = call i32 @memcmp(ptr %adata, ptr %bdata, i64 %alen)
+  %equal = icmp eq i32 %cmp, 0
+  ret i1 %equal
+different:
+  ret i1 false
+}
+
 ; --- счётчик ссылок ---
 define void @kor_str_retain(ptr %s) {
 entry:

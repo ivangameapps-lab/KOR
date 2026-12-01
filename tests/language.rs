@@ -2719,3 +2719,86 @@ fn ошибка_вне_try_по_прежнему_фатальна() {
     assert!(stderr.contains("KOR ERROR"), "{}", stderr);
     assert!(stderr.contains("Cannot open file"), "{}", stderr);
 }
+// --- строки, логика, JSON, HTTP -----------------------------------------
+
+#[test]
+fn строки_сравниваются_по_содержимому() {
+    let (stdout, stderr, _) = run(
+        "fc main() -> void {\n    print(str_slice(\"abc\", 0, 1) == \"a\")\n    print(str_slice(\"abc\", 0, 1) != \"a\")\n    print(\"a\" == \"b\")\n    str:x = \"hello\"\n    str:y = str_trim(\"  hello  \")\n    print(x == y)\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "true\nfalse\nfalse\ntrue\n", "{}", stderr);
+}
+
+#[test]
+fn логические_операторы() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    print(true and true)\n    print(true and false)\n    print(false and true)\n    print(false or true)\n    print(true or false)\n    print(false or false)\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "true\nfalse\nfalse\ntrue\ntrue\nfalse\n");
+}
+
+#[test]
+fn json_сборка_и_разбор() {
+    let source = r#"add: json
+
+fc main() -> void {
+    dict<str, str>:data = dict<str, str>()
+    data["url"] = "https://example.com/a?b=1"
+    data["code"] = "abc123"
+
+    str:encoded = json_build(data)
+    dict<str, str>:parsed = json_parse(encoded)
+
+    print(json_get(parsed, "url"))
+    print(json_get(parsed, "code"))
+    print("[" + json_get(parsed, "nope") + "]")
+}
+"#;
+    let json = stdlib("json.kor");
+    let (stdout, stderr, code) = run_project(
+        &[("main.kor", source), ("lib/json.kor", json.as_str())],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "https://example.com/a?b=1\nabc123\n[]\n", "{}", stderr);
+}
+
+#[test]
+fn http_запрос_разбирается() {
+    let source = r#"add: json
+add: net
+
+fc main() -> void {
+    str:request = "POST /shorten HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n\r\n{\"url\": \"https://example.com/a?b=1\"}"
+    dict<str, str>:info = http_parse_request(request)
+
+    print(info["method"])
+    print(info["path"])
+    print(info["content-type"])
+
+    dict<str, str>:body = json_parse(info["body"])
+    print(json_get(body, "url"))
+}
+"#;
+    let net = stdlib("net.kor");
+    let json = stdlib("json.kor");
+    let (stdout, stderr, code) = run_project(
+        &[
+            ("main.kor", source),
+            ("lib/net.kor", net.as_str()),
+            ("lib/json.kor", json.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "POST\n/shorten\napplication/json\nhttps://example.com/a?b=1\n",
+        "{}",
+        stderr
+    );
+}

@@ -216,7 +216,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.18");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.19");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -2653,9 +2653,10 @@ impl<'a> Emitter<'a> {
 
         match op {
             BinOp::And => {
+                let false_label = self.label("logic.false");
                 self.line(&format!(
                     "br i1 {}, label %{}, label %{}",
-                    left_value.code, rhs_label, end_label
+                    left_value.code, rhs_label, false_label
                 ));
                 self.line(&format!("{}:", rhs_label));
                 let right_value = self.emit_expr(right)?;
@@ -2674,8 +2675,10 @@ impl<'a> Emitter<'a> {
                 }
                 self.line(&format!("store i1 {}, ptr %{}", right_value.code, result_slot));
                 self.line(&format!("br label %{}", end_label));
-                self.line(&format!("{}:", end_label));
+                self.line(&format!("{}:", false_label));
                 self.line(&format!("store i1 false, ptr %{}", result_slot));
+                self.line(&format!("br label %{}", end_label));
+                self.line(&format!("{}:", end_label));
             }
             _ => {
                 self.line(&format!(
@@ -2748,12 +2751,10 @@ impl<'a> Emitter<'a> {
                 let reg = self.reg();
                 match (left.ty.clone(), right.ty.clone()) {
                     (Type::Str, Type::Str) => {
-                        let cmp = self.reg();
                         self.line(&format!(
-                            "{} = call i32 @strcmp(ptr {}, ptr {})",
-                            cmp, left.code, right.code
+                            "{} = call i1 @kor_str_eq(ptr {}, ptr {})",
+                            reg, left.code, right.code
                         ));
-                        self.line(&format!("{} = icmp eq i32 {}, 0", reg, cmp));
                     }
                     (Type::Num, Type::Float) => {
                         let converted = self.reg();
@@ -4040,6 +4041,73 @@ impl<'a> Emitter<'a> {
                 ty: Type::Num,
                 code: reg,
                 owned: false,
+            });
+        }
+
+        // Строки: разделение, регистр, обрезка пробелов.
+        if name == "str_split" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(ErrorKind::Compile, "str_split принимает строку и разделитель", line)
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            let separator = self.emit_expr(&args[1])?;
+            for part in [&text, &separator] {
+                if part.ty != Type::Str {
+                    return Err(self
+                        .error(ErrorKind::Type, "str_split работает со строками", line)
+                        .expected("str")
+                        .received(part.ty.name()));
+                }
+                if part.owned {
+                    self.temps.push((part.code.clone(), part.ty.clone()));
+                }
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_str_split(ptr {}, ptr {}, ptr @.kor.file, i32 {})",
+                reg, text.code, separator.code, line
+            ));
+            return Ok(Value {
+                ty: Type::List(Box::new(Type::Str)),
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "str_lower" || name == "str_trim" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает строку", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Нужна строка", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let reg = self.reg();
+            if name == "str_lower" {
+                self.line(&format!("{} = call ptr @kor_str_lower(ptr {})", reg, text.code));
+            } else {
+                self.line(&format!("{} = call ptr @kor_str_trim(ptr {})", reg, text.code));
+            }
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
             });
         }
 
