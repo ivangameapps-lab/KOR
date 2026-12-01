@@ -4630,7 +4630,7 @@ impl<'a> Emitter<'a> {
             let reg = self.reg();
             match value.ty {
                 Type::Num | Type::U8 | Type::U16 | Type::I32 => self.line(&format!(
-                    "{} = call ptr @kor_to_str_int(i64 {})",
+                    "{} = call ptr @kor_int_to_str(i64 {})",
                     reg, value.code
                 )),
                 Type::Float => self.line(&format!(

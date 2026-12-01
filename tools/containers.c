@@ -179,6 +179,17 @@ void kor_list_retain(void *handle) {
     }
 }
 
+static void kor_list_grow(KorList *list, long long need, const char *file, int line);
+
+static void kor_list_push_owned(void *list_handle, void *value) {
+    KorList *list = (KorList *)list_handle;
+    if (list->len == list->cap) {
+        kor_list_grow(list, list->len + 1, "kor_runtime", 0);
+    }
+    list->items[list->len] = (long long)(kor_size)value;
+    list->len += 1;
+}
+
 static void kor_list_grow(KorList *list, long long need, const char *file, int line) {
     long long capacity = list->cap == 0 ? 4 : list->cap;
     while (capacity < need) {
@@ -614,6 +625,39 @@ void *kor_str_slice(void *text_handle, long long start, long long end) {
     return kor_str_new(text->data + start, end - start);
 }
 
+/* Быстрое целое -> строка, без snprintf. */
+void *kor_int_to_str(long long value) {
+    char buffer[24];
+    int length = 0;
+    unsigned long long magnitude;
+
+    if (value < 0) {
+        magnitude = (unsigned long long)(-(value + 1)) + 1;
+    } else {
+        magnitude = (unsigned long long)value;
+    }
+
+    if (magnitude == 0) {
+        buffer[length] = '0';
+        length += 1;
+    }
+    while (magnitude > 0) {
+        buffer[length] = (char)('0' + (int)(magnitude % 10));
+        length += 1;
+        magnitude /= 10;
+    }
+    if (value < 0) {
+        buffer[length] = '-';
+        length += 1;
+    }
+
+    char text[24];
+    for (int index = 0; index < length; index += 1) {
+        text[index] = buffer[length - 1 - index];
+    }
+    return kor_str_new(text, length);
+}
+
 /* --- строки: join и repeat ----------------------------------------------- */
 
 void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
@@ -666,7 +710,8 @@ void *kor_str_repeat(void *text_handle, long long times, void *file, int line) {
 void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *sep = (KorStr *)sep_handle;
-    void *parts = kor_list_new(2, 0);
+    long long estimate = text->len / (sep->len > 0 ? sep->len : 1) + 1;
+    void *parts = kor_list_new(2, estimate);
 
     if (sep->len == 0) {
         kor_str_release(parts);
@@ -685,22 +730,19 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
             }
             long long position = (long long)((char *)found - text->data);
             void *part = kor_str_new(text->data + start, position - start);
-            kor_list_append(parts, (long long)(kor_size)part, file, line);
-            kor_str_release(part);
+            kor_list_push_owned(parts, part);
             index = position + 1;
             start = index;
         }
         void *tail = kor_str_new(text->data + start, text->len - start);
-        kor_list_append(parts, (long long)(kor_size)tail, file, line);
-        kor_str_release(tail);
+        kor_list_push_owned(parts, tail);
         return parts;
     }
 
     while (index + sep->len <= text->len) {
         if (memcmp(text->data + index, sep->data, (kor_size)sep->len) == 0) {
             void *part = kor_str_new(text->data + start, index - start);
-            kor_list_append(parts, (long long)(kor_size)part, file, line);
-            kor_str_release(part);
+            kor_list_push_owned(parts, part);
             index += sep->len;
             start = index;
         } else {
@@ -709,8 +751,7 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     }
 
     void *tail = kor_str_new(text->data + start, text->len - start);
-    kor_list_append(parts, (long long)(kor_size)tail, file, line);
-    kor_str_release(tail);
+    kor_list_push_owned(parts, tail);
     return parts;
 }
 
