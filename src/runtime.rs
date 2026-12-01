@@ -843,6 +843,47 @@ entry:
   ret ptr %s
 }
 
+; --- строка в число ---
+define i64 @kor_to_num(ptr %s, ptr %file, i32 %line) {
+entry:
+  %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
+  %data = load ptr, ptr %dp
+  %endp = alloca ptr
+  %value = call i64 @strtoll(ptr %data, ptr %endp, i32 10)
+  %end = load ptr, ptr %endp
+  %parsed = icmp ne ptr %end, %data
+  %rest = call i1 @kor_only_space(ptr %end)
+  %ok = and i1 %parsed, %rest
+  br i1 %ok, label %good, label %bad
+good:
+  ret i64 %value
+bad:
+  %err = call ptr @kor_stderr()
+  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.int, ptr %file, i32 %line, ptr %data)
+  call void @exit(i32 1)
+  ret i64 0
+}
+
+define double @kor_to_float(ptr %s, ptr %file, i32 %line) {
+entry:
+  %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
+  %data = load ptr, ptr %dp
+  %endp = alloca ptr
+  %value = call double @strtod(ptr %data, ptr %endp)
+  %end = load ptr, ptr %endp
+  %parsed = icmp ne ptr %end, %data
+  %rest = call i1 @kor_only_space(ptr %end)
+  %ok = and i1 %parsed, %rest
+  br i1 %ok, label %good, label %bad
+good:
+  ret double %value
+bad:
+  %err = call ptr @kor_stderr()
+  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.float, ptr %file, i32 %line, ptr %data)
+  call void @exit(i32 1)
+  ret double 0.0
+}
+
 define void @kor_div_zero(ptr %file, i32 %line) {
 entry:
   %err = call ptr @kor_stderr()

@@ -1173,7 +1173,7 @@ fn пример_сортировки_работает() {
     let (stdout, _, _) = run_project(
         &[("main.kor", main.as_str()), ("lib/io.kor", io.as_str())],
         "main.kor",
-        "3\n9\n2\n5\n",
+        "9\n2\n5\n\n",
     );
     assert!(stdout.contains("Введено:\n[9, 2, 5]\n"), "{}", stdout);
     assert!(stdout.contains("По возрастанию:\n[2, 5, 9]\n"), "{}", stdout);
@@ -1342,4 +1342,65 @@ fc main() -> void {
 "#,
     );
     assert!(error.contains("Запас памяти списка"), "{}", error);
+}
+// --- ввод в цикле и преобразования --------------------------------------
+
+#[test]
+fn in_можно_в_присваивании() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:value = 1
+    value = in
+    print(value + 1)
+}
+"#,
+        "41\n",
+    );
+    assert_eq!(stdout, "42\n");
+}
+
+#[test]
+fn числа_вводятся_по_одному() {
+    let io = stdlib("io.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: io\n\nfc main() -> void {\n    list<num>:numbers = read_numbers()\n    sort(numbers)\n    print(numbers)\n}\n",
+            ),
+            ("lib/io.kor", io.as_str()),
+        ],
+        "main.kor",
+        "7\n-2\n15\n0\n3\n\n",
+    );
+    assert!(stdout.contains("[-2, 0, 3, 7, 15]\n"), "{}", stdout);
+}
+
+#[test]
+fn преобразование_строки_в_число() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    print(to_num("42") + 1)
+    print(to_float("2.5") + 0.5)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "43\n3.0\n");
+}
+
+#[test]
+fn плохое_число_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    print(to_num("сорок два"))
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Expected: num"), "{}", stderr);
 }

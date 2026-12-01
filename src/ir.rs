@@ -155,7 +155,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.4");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.4.1");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -276,14 +276,17 @@ impl<'a> Emitter<'a> {
     // --- функции ----------------------------------------------------------
 
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
-        if matches!(declaration.name.as_str(), "len" | "sort" | "to_str") {
+        if matches!(
+            declaration.name.as_str(),
+            "len" | "sort" | "to_str" | "to_num" | "to_float"
+        ) {
             return Err(self
                 .error(
                     ErrorKind::Compile,
                     format!("Имя {} занято встроенной функцией", declaration.name),
                     declaration.line,
                 )
-                .hint("Переименуй функцию: len, sort и to_str встроены в язык."));
+                .hint("Переименуй функцию: len, sort, to_str, to_num и to_float встроены в язык."));
         }
         if declaration.return_type != Type::Void && !block_returns_value(&declaration.body) {
             return Err(self
@@ -580,7 +583,13 @@ impl<'a> Emitter<'a> {
                         .variable(name)
                         .hint("Убери const при объявлении, если значение должно меняться."));
                 }
-                let value = self.emit_expr_as(value, &local.ty)?;
+                // `x = in` — читаем значение того же типа, что у переменной:
+                // так удобно набирать данные в цикле.
+                let value = if let Expr::Input { .. } = value {
+                    self.emit_input(local.ty.clone(), *line)?
+                } else {
+                    self.emit_expr_as(value, &local.ty)?
+                };
                 if value.ty != local.ty {
                     return Err(self
                         .error(
@@ -2426,6 +2435,55 @@ impl<'a> Emitter<'a> {
                 self.temps.push((value.code.clone(), value.ty.clone()));
             }
             return Ok(Self::void_value());
+        }
+
+        // Строка в число.
+        if name == "to_num" || name == "to_float" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает ровно один аргумент", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let value = self.emit_expr(&args[0])?;
+            if value.ty != Type::Str {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("{} принимает str, а получила {}", name, value.ty.name()),
+                        line,
+                    )
+                    .expected("str")
+                    .received(value.ty.name()));
+            }
+            if value.owned {
+                self.temps.push((value.code.clone(), value.ty.clone()));
+            }
+            let reg = self.reg();
+            if name == "to_num" {
+                self.line(&format!(
+                    "{} = call i64 @kor_to_num(ptr {}, ptr @.kor.file, i32 {})",
+                    reg, value.code, line
+                ));
+                return Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                });
+            }
+            self.line(&format!(
+                "{} = call double @kor_to_float(ptr {}, ptr @.kor.file, i32 {})",
+                reg, value.code, line
+            ));
+            return Ok(Value {
+                ty: Type::Float,
+                code: reg,
+                owned: false,
+            });
         }
 
         // Встроенное преобразование в строку.

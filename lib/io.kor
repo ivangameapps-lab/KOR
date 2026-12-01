@@ -14,6 +14,19 @@ fc read_number(num:index) -> num {
     return value
 }
 
+/// Читает числа по одному, пока не введут пустую строку.
+fc read_numbers() -> list<num> {
+    print("Вводи числа по одному, пустая строка — конец:")
+
+    list<num>:numbers = list<num>()
+    str:line = in
+    while len(line) > 0 {
+        numbers.append(to_num(line))
+        line = in
+    }
+    return numbers
+}
+
 fc read_text() -> str {
     str:text = in
     return text

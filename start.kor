@@ -5,7 +5,7 @@
 // В VS Code: Ctrl+Shift+B (или кнопка ▶) — соберёт и запустит этот файл.
 //
 // Модули стандартной библиотеки подключаются одной строкой:
-//   add: io      — read_count(), read_number(i), read_text()
+//   add: io      — read_numbers(), read_count(), read_number(i), read_text()
 //   add: math    — abs, min, max, clamp, gcd, pow_int
 //   add: sort    — sort_desc(items), is_sorted(items)
 // Раскомментируй нужное:
@@ -31,7 +31,13 @@ fc main() -> void {
     print("По возрастанию:")
     print(numbers)
 
-    // Ввод с клавиатуры — раскомментируй и введи число:
-    // num:age = in
+    // Ввод с клавиатуры — раскомментируй:
+    // str:text = in
+    // num:age = to_num(text)
     // print("Тебе " + to_str(age))
+
+    // Числа по одному, Enter после каждого, пустая строка — конец:
+    // list<num>:typed = read_numbers()
+    // sort(typed)
+    // print(typed)
 }

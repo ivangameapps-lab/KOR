@@ -1,32 +1,26 @@
-// Пользователь вводит числа — они складываются в список и сортируются.
+// Пользователь вводит числа по одному и жмёт Enter,
+// пустая строка — конец ввода.
 //
 // Запуск:
 //   korc run examples/sorted_input.kor
 //
-// Модуль io — из стандартной библиотеки проекта (lib/io.kor),
-// поэтому достаточно короткого add: io.
+// Модуль io — из стандартной библиотеки проекта (lib/io.kor).
 add: io
 
 fc main() -> void {
-    num:count = read_count()
-
-    // Память под 1024 элемента выделяется сразу — как в list<num>().
-    list<num>:numbers = list<num>(1024)
-    num:i = 0
-    while i < count {
-        numbers.append(read_number(i + 1))
-        i = i + 1
-    }
+    list<num>:numbers = read_numbers()
 
     print("Введено:")
     print(numbers)
 
-    // Встроенная сортировка: на месте, в памяти этого же списка.
+    // Сортировка на месте, в памяти этого же списка.
     sort(numbers)
 
     print("По возрастанию:")
     print(numbers)
 
-    print("Минимум: " + to_str(numbers[0]))
-    print("Максимум: " + to_str(numbers[count - 1]))
+    if numbers.len() > 0 {
+        print("Минимум: " + to_str(numbers[0]))
+        print("Максимум: " + to_str(numbers[numbers.len() - 1]))
+    }
 }
