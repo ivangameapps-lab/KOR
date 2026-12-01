@@ -184,6 +184,7 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @calloc(i64, i64)\n\
          declare void @free(ptr)\n\
          declare i32 @remove(ptr)\n\
+         declare void @qsort(ptr, i64, i64, ptr)\n\
          declare i32 @rename(ptr, ptr)\n\
          declare void @exit(i32)\n         declare i32 @fflush(ptr)\n         declare ptr @fopen(ptr, ptr)\n         declare i64 @fread(ptr, i64, i64, ptr)\n         declare i32 @fclose(ptr)\n\n",
     );

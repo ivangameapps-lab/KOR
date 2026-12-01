@@ -47,6 +47,8 @@ extern void exit(int code);
 
 extern void *fopen(const char *path, const char *mode);
 extern int remove(const char *path);
+extern void qsort(void *base, long long count, long long size,
+                  int (*compare)(const void *, const void *));
 extern int rename(const char *old_path, const char *new_path);
 extern kor_size fread(void *buffer, kor_size size, kor_size count, void *stream);
 extern kor_size fwrite(const void *buffer, kor_size size, kor_size count, void *stream);
@@ -347,8 +349,24 @@ static int kor_word_compare(long long left, long long right, long long kind) {
 
 /* Сортировка Шелла прямо в блоке списка: без единого дополнительного
    выделения памяти, кроме локальных переменных на стеке. */
+static int kor_num_compare(const void *left, const void *right) {
+    long long a = *(const long long *)left;
+    long long b = *(const long long *)right;
+    if (a < b) {
+        return -1;
+    }
+    if (a > b) {
+        return 1;
+    }
+    return 0;
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
+    if (list->kind == KOR_NUM && list->len > 1) {
+        qsort(list->items, list->len, (long long)sizeof(long long), kor_num_compare);
+        return;
+    }
     for (long long gap = list->len / 2; gap > 0; gap /= 2) {
         for (long long index = gap; index < list->len; index += 1) {
             long long value = list->items[index];
