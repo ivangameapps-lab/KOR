@@ -1,0 +1,94 @@
+// Файловый менеджер на KOR: командная строка, без GUI.
+//
+//   korc run examples/fileman.kor                    — справка
+//   korc run examples/fileman.kor -- ls              — список файлов
+//   korc run examples/fileman.kor -- cat README.md   — показать файл
+//   korc run examples/fileman.kor -- size README.md  — размер
+//   korc run examples/fileman.kor -- rm old.txt      — удалить
+//   korc run examples/fileman.kor -- mv a.txt b.txt  — переименовать
+
+/// Список имён в текущем каталоге.
+fc dir_entries() -> list<str> {
+    str:raw = run_capture("cmd /c dir /b")
+    list<str>:result = list<str>()
+
+    for line in str_split(raw, "\n") {
+        str:name = str_trim(line)
+        if len(name) > 0 {
+            result.append(name)
+        }
+    }
+
+    return result
+}
+
+fc usage() -> void {
+    print("KOR file manager")
+    print("  ls              — список файлов")
+    print("  cat <файл>      — показать содержимое")
+    print("  size <файл>     — размер в байтах")
+    print("  rm <файл>       — удалить")
+    print("  mv <a> <b>      — переименовать")
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+
+    if len(arguments) == 0 {
+        usage()
+        return
+    }
+
+    str:command = arguments[0]
+
+    if command == "ls" {
+        list<str>:entries = dir_entries()
+        print("файлов: " + to_str(len(entries)))
+        for name in entries {
+            print("  " + name)
+        }
+    } elif command == "cat" {
+        if len(arguments) < 2 {
+            print("нужно имя файла: cat <файл>")
+            return
+        }
+        try {
+            print(read_file(arguments[1]))
+        } except {
+            print("не удалось прочитать: " + arguments[1])
+        }
+    } elif command == "size" {
+        if len(arguments) < 2 {
+            print("нужно имя файла: size <файл>")
+            return
+        }
+        try {
+            print(to_str(file_size(arguments[1])) + " байт")
+        } except {
+            print("не удалось прочитать: " + arguments[1])
+        }
+    } elif command == "rm" {
+        if len(arguments) < 2 {
+            print("нужно имя файла: rm <файл>")
+            return
+        }
+        if remove_file(arguments[1]) {
+            print("удалён: " + arguments[1])
+        } else {
+            print("не удалился: " + arguments[1])
+        }
+    } elif command == "mv" {
+        if len(arguments) < 3 {
+            print("нужны два имени: mv <откуда> <куда>")
+            return
+        }
+        if rename_file(arguments[1], arguments[2]) {
+            print("переименован: " + arguments[1] + " -> " + arguments[2])
+        } else {
+            print("не переименовался: " + arguments[1])
+        }
+    } else {
+        print("неизвестная команда: " + command)
+        usage()
+    }
+}
