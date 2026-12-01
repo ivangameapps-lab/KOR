@@ -262,6 +262,8 @@ fn platform_streams(target: Target) -> String {
              declare i32 @closesocket(i64)\n\
              declare i16 @htons(i16)\n\
              declare i32 @inet_pton(i32, ptr, ptr)\n\
+             declare i32 @getaddrinfo(ptr, ptr, ptr, ptr)\n\
+             declare void @freeaddrinfo(ptr)\n\
              declare i32 @setsockopt(i64, i32, i32, ptr, i32)\n\
              declare i32 @htonl(i32)\n\
              declare i32 @bind(i64, ptr, i32)\n\

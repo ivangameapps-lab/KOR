@@ -2132,3 +2132,38 @@ fc main() -> void {{
     assert!(response.contains("HTTP/1.1 200 OK"), "{}", response);
     assert!(response.contains("<h1>KOR</h1>"), "{}", response);
 }
+#[test]
+fn tcp_по_имени_хоста() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("не удалось открыть порт");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("нет соединения");
+        let mut buffer = [0u8; 3];
+        stream.read_exact(&mut buffer).expect("сервер не прочитал");
+        stream.write_all(&buffer).expect("сервер не ответил");
+        buffer
+    });
+
+    let source = format!(
+        "fc main() -> void {{\n    num:sock = tcp_connect(\"localhost\", {})\n    if sock == 0 {{\n        print(\"нет соединения\")\n        return\n    }}\n    tcp_send(sock, \"dns\")\n    print(tcp_recv(sock, 16))\n    tcp_close(sock)\n}}\n",
+        port
+    );
+    let (stdout, _, _) = run(&source, "");
+    let received = server.join().expect("сервер упал");
+    assert_eq!(&received, b"dns");
+    assert!(stdout.contains("dns"), "{}", stdout);
+}
+
+#[test]
+fn tcp_ошибка_dns() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    num:sock = tcp_connect(\"no-such-host.invalid\", 80)\n    if sock == 0 {\n        print(\"fail: \" + tcp_error())\n    }\n}\n",
+        "",
+    );
+    assert!(stdout.contains("fail:"), "{}", stdout);
+    assert!(stdout.contains("DNS lookup failed"), "{}", stdout);
+}

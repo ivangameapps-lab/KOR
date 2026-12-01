@@ -7,6 +7,7 @@
 %struct.sockaddr_in = type { i16, i16, %struct.in_addr, [8 x i8] }
 %struct.in_addr = type { %union.anon }
 %union.anon = type { i32 }
+%struct.addrinfo = type { i32, i32, i32, i32, i64, ptr, ptr, ptr }
 
 @kor_net_started = internal unnamed_addr global i1 false, align 4
 @kor_tcp_recv.buffer = internal global [65536 x i8] zeroinitializer, align 16
@@ -16,78 +17,114 @@
 define dso_local range(i64 0, -1) i64 @kor_tcp_connect(ptr noundef readonly captures(none) %0, i64 noundef %1) local_unnamed_addr {
   %3 = alloca %struct.WSAData, align 8
   %4 = alloca %struct.sockaddr_in, align 4
-  %5 = load i1, ptr @kor_net_started, align 4
-  br i1 %5, label %12, label %6
+  %5 = alloca %struct.addrinfo, align 8
+  %6 = alloca ptr, align 8
+  %7 = load i1, ptr @kor_net_started, align 4
+  br i1 %7, label %14, label %8
 
-6:                                                ; preds = %2
+8:                                                ; preds = %2
   call void @llvm.lifetime.start.p0(ptr nonnull %3)
-  %7 = call i32 @WSAStartup(i16 noundef 514, ptr noundef nonnull %3)
-  %8 = icmp eq i32 %7, 0
-  br i1 %8, label %11, label %9
+  %9 = call i32 @WSAStartup(i16 noundef 514, ptr noundef nonnull %3)
+  %10 = icmp eq i32 %9, 0
+  br i1 %10, label %13, label %11
 
-9:                                                ; preds = %6
-  %10 = call i32 @WSAGetLastError()
+11:                                               ; preds = %8
+  %12 = call i32 @WSAGetLastError()
   store <16 x i8> <i8 87, i8 83, i8 65, i8 83, i8 116, i8 97, i8 114, i8 116, i8 117, i8 112, i8 32, i8 102, i8 97, i8 105, i8 108, i8 101>, ptr @kor_net_error, align 16
   store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
   store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 17), align 1
   call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  br label %35
+  br label %53
 
-11:                                               ; preds = %6
+13:                                               ; preds = %8
   store i1 true, ptr @kor_net_started, align 4
   call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  br label %12
+  br label %14
 
-12:                                               ; preds = %11, %2
+14:                                               ; preds = %13, %2
   call void @llvm.lifetime.start.p0(ptr nonnull %4)
-  %13 = getelementptr inbounds nuw i8, ptr %4, i64 4
-  call void @llvm.memset.p0.i64(ptr noundef nonnull align 4 dereferenceable(12) %13, i8 0, i64 12, i1 false)
+  %15 = getelementptr inbounds nuw i8, ptr %4, i64 4
+  call void @llvm.memset.p0.i64(ptr noundef nonnull align 4 dereferenceable(12) %15, i8 0, i64 12, i1 false)
   store i16 2, ptr %4, align 4
-  %14 = trunc i64 %1 to i16
-  %15 = call i16 @htons(i16 noundef %14)
-  %16 = getelementptr inbounds nuw i8, ptr %4, i64 2
-  store i16 %15, ptr %16, align 2
-  %17 = getelementptr inbounds nuw i8, ptr %4, i64 4
-  %18 = load ptr, ptr %0, align 8
-  %19 = call i32 @inet_pton(i32 noundef 2, ptr noundef %18, ptr noundef nonnull %17)
-  %20 = icmp eq i32 %19, 1
-  br i1 %20, label %22, label %21
+  %16 = trunc i64 %1 to i16
+  %17 = call i16 @htons(i16 noundef %16)
+  %18 = getelementptr inbounds nuw i8, ptr %4, i64 2
+  store i16 %17, ptr %18, align 2
+  %19 = getelementptr inbounds nuw i8, ptr %4, i64 4
+  %20 = load ptr, ptr %0, align 8
+  %21 = call i32 @inet_pton(i32 noundef 2, ptr noundef %20, ptr noundef nonnull %19)
+  %22 = icmp eq i32 %21, 1
+  br i1 %22, label %40, label %23
 
-21:                                               ; preds = %12
-  store <16 x i8> <i8 98, i8 97, i8 100, i8 32, i8 73, i8 80, i8 118, i8 52, i8 32, i8 97, i8 100, i8 100, i8 114, i8 101, i8 115, i8 115>, ptr @kor_net_error, align 16
-  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
-  br label %33
-
-22:                                               ; preds = %12
-  %23 = call i64 @socket(i32 noundef 2, i32 noundef 1, i32 noundef 6)
-  %24 = icmp eq i64 %23, -1
-  br i1 %24, label %25, label %27
-
-25:                                               ; preds = %22
-  %26 = call i32 @WSAGetLastError()
-  store <16 x i8> <i8 115, i8 111, i8 99, i8 107, i8 101, i8 116, i8 40, i8 41, i8 32, i8 102, i8 97, i8 105, i8 108, i8 101, i8 100, i8 0>, ptr @kor_net_error, align 16
-  br label %33
-
-27:                                               ; preds = %22
-  %28 = call i32 @connect(i64 noundef %23, ptr noundef nonnull %4, i32 noundef 16)
+23:                                               ; preds = %14
+  call void @llvm.lifetime.start.p0(ptr nonnull %5)
+  call void @llvm.lifetime.start.p0(ptr nonnull %6)
+  store ptr null, ptr %6, align 8
+  call void @llvm.memset.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %5, i8 0, i64 48, i1 false)
+  %24 = getelementptr inbounds nuw i8, ptr %5, i64 4
+  store i32 2, ptr %24, align 4
+  %25 = getelementptr inbounds nuw i8, ptr %5, i64 8
+  store i32 1, ptr %25, align 8
+  %26 = getelementptr inbounds nuw i8, ptr %5, i64 12
+  store i32 6, ptr %26, align 4
+  %27 = load ptr, ptr %0, align 8
+  %28 = call i32 @getaddrinfo(ptr noundef %27, ptr noundef null, ptr noundef nonnull %5, ptr noundef nonnull %6)
   %29 = icmp eq i32 %28, 0
-  br i1 %29, label %33, label %30
+  %30 = load ptr, ptr %6, align 8
+  %31 = icmp ne ptr %30, null
+  %32 = select i1 %29, i1 %31, i1 false
+  br i1 %32, label %35, label %33
 
-30:                                               ; preds = %27
-  %31 = call i32 @WSAGetLastError()
+33:                                               ; preds = %23
+  %34 = call i32 @WSAGetLastError()
+  store <16 x i8> <i8 68, i8 78, i8 83, i8 32, i8 108, i8 111, i8 111, i8 107, i8 117, i8 112, i8 32, i8 102, i8 97, i8 105, i8 108, i8 101>, ptr @kor_net_error, align 16
+  store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
+  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 17), align 1
+  call void @llvm.lifetime.end.p0(ptr nonnull %6)
+  call void @llvm.lifetime.end.p0(ptr nonnull %5)
+  br label %51
+
+35:                                               ; preds = %23
+  %36 = getelementptr inbounds nuw i8, ptr %30, i64 32
+  %37 = load ptr, ptr %36, align 8
+  %38 = getelementptr inbounds nuw i8, ptr %37, i64 4
+  %39 = load i32, ptr %38, align 4
+  store i32 %39, ptr %19, align 4
+  call void @freeaddrinfo(ptr noundef nonnull %30)
+  call void @llvm.lifetime.end.p0(ptr nonnull %6)
+  call void @llvm.lifetime.end.p0(ptr nonnull %5)
+  br label %40
+
+40:                                               ; preds = %35, %14
+  %41 = call i64 @socket(i32 noundef 2, i32 noundef 1, i32 noundef 6)
+  %42 = icmp eq i64 %41, -1
+  br i1 %42, label %43, label %45
+
+43:                                               ; preds = %40
+  %44 = call i32 @WSAGetLastError()
+  store <16 x i8> <i8 115, i8 111, i8 99, i8 107, i8 101, i8 116, i8 40, i8 41, i8 32, i8 102, i8 97, i8 105, i8 108, i8 101, i8 100, i8 0>, ptr @kor_net_error, align 16
+  br label %51
+
+45:                                               ; preds = %40
+  %46 = call i32 @connect(i64 noundef %41, ptr noundef nonnull %4, i32 noundef 16)
+  %47 = icmp eq i32 %46, 0
+  br i1 %47, label %51, label %48
+
+48:                                               ; preds = %45
+  %49 = call i32 @WSAGetLastError()
   store <16 x i8> <i8 99, i8 111, i8 110, i8 110, i8 101, i8 99, i8 116, i8 40, i8 41, i8 32, i8 102, i8 97, i8 105, i8 108, i8 101, i8 100>, ptr @kor_net_error, align 16
   store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
-  %32 = call i32 @closesocket(i64 noundef %23)
-  br label %33
+  %50 = call i32 @closesocket(i64 noundef %41)
+  br label %51
 
-33:                                               ; preds = %25, %30, %27, %21
-  %34 = phi i64 [ 0, %21 ], [ 0, %25 ], [ 0, %30 ], [ %23, %27 ]
+51:                                               ; preds = %33, %43, %48, %45
+  %52 = phi i64 [ 0, %33 ], [ 0, %43 ], [ 0, %48 ], [ %41, %45 ]
   call void @llvm.lifetime.end.p0(ptr nonnull %4)
-  br label %35
+  br label %53
 
-35:                                               ; preds = %9, %33
-  %36 = phi i64 [ %34, %33 ], [ 0, %9 ]
-  ret i64 %36
+53:                                               ; preds = %11, %51
+  %54 = phi i64 [ %52, %51 ], [ 0, %11 ]
+  ret i64 %54
 }
 
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
@@ -97,6 +134,8 @@ define dso_local range(i64 0, -1) i64 @kor_tcp_connect(ptr noundef readonly capt
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 
 ; Function Attrs: mustprogress nocallback nofree nounwind willreturn memory(argmem: write)
+
+
 
 
 

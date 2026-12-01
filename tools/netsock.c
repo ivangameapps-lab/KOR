@@ -51,9 +51,22 @@ long long kor_tcp_connect(void *host_handle, long long port) {
     memset(&address, 0, sizeof address);
     address.sin_family = AF_INET;
     address.sin_port = htons((unsigned short)port);
+
+    /* Сначала пробуем IP, иначе разрешаем имя через DNS. */
     if (inet_pton(AF_INET, host->data, &address.sin_addr) != 1) {
-        kor_net_set_error("bad IPv4 address", 0);
-        return 0;
+        struct addrinfo hints;
+        struct addrinfo *result = 0;
+        memset(&hints, 0, sizeof hints);
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_protocol = IPPROTO_TCP;
+        if (getaddrinfo(host->data, 0, &hints, &result) != 0 || result == 0) {
+            kor_net_set_error("DNS lookup failed", WSAGetLastError());
+            return 0;
+        }
+        struct sockaddr_in *resolved = (struct sockaddr_in *)result->ai_addr;
+        address.sin_addr = resolved->sin_addr;
+        freeaddrinfo(result);
     }
 
     SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
