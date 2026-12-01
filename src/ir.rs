@@ -216,7 +216,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.21");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.22");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -4161,6 +4161,82 @@ impl<'a> Emitter<'a> {
                 ty: Type::Num,
                 code: reg,
                 owned: false,
+            });
+        }
+
+        // Строки: join и repeat — быстрая сборка больших текстов.
+        if name == "str_join" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(ErrorKind::Compile, "str_join принимает список строк и разделитель", line)
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let items = self.emit_expr(&args[0])?;
+            if items.ty != Type::List(Box::new(Type::Str)) {
+                return Err(self
+                    .error(ErrorKind::Type, "str_join ждёт list<str>", line)
+                    .expected("list<str>")
+                    .received(items.ty.name()));
+            }
+            let separator = self.emit_expr(&args[1])?;
+            if separator.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Разделитель — строка", line)
+                    .expected("str")
+                    .received(separator.ty.name()));
+            }
+            if items.owned {
+                self.temps.push((items.code.clone(), items.ty.clone()));
+            }
+            if separator.owned {
+                self.temps.push((separator.code.clone(), separator.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_str_join(ptr {}, ptr {}, ptr @.kor.file, i32 {})",
+                reg, items.code, separator.code, line
+            ));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "str_repeat" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(ErrorKind::Compile, "str_repeat принимает строку и число повторов", line)
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            let times = self.emit_expr_as(&args[1], &Type::Num)?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "str_repeat работает со строкой", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            if times.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Число повторов — целое", line)
+                    .expected("num")
+                    .received(times.ty.name()));
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_str_repeat(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                reg, text.code, times.code, line
+            ));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
             });
         }
 

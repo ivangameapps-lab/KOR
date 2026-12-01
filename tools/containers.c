@@ -584,6 +584,53 @@ void *kor_str_slice(void *text_handle, long long start, long long end) {
     return kor_str_new(text->data + start, end - start);
 }
 
+/* --- строки: join и repeat ----------------------------------------------- */
+
+void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
+    KorList *list = (KorList *)list_handle;
+    KorStr *sep = (KorStr *)sep_handle;
+
+    long long total = 0;
+    for (long long index = 0; index < list->len; index += 1) {
+        KorStr *item = (KorStr *)list->items[index];
+        total += item->len;
+        if (index > 0) {
+            total += sep->len;
+        }
+    }
+
+    char *buffer = (char *)kor_xmalloc((kor_size)total + 1, (const char *)file, line);
+    long long offset = 0;
+    for (long long index = 0; index < list->len; index += 1) {
+        if (index > 0) {
+            memcpy(buffer + offset, sep->data, (kor_size)sep->len);
+            offset += sep->len;
+        }
+        KorStr *item = (KorStr *)list->items[index];
+        memcpy(buffer + offset, item->data, (kor_size)item->len);
+        offset += item->len;
+    }
+
+    void *result = kor_str_new(buffer, total);
+    free(buffer);
+    return result;
+}
+
+void *kor_str_repeat(void *text_handle, long long times, void *file, int line) {
+    KorStr *text = (KorStr *)text_handle;
+    if (times < 0) {
+        times = 0;
+    }
+    long long total = text->len * times;
+    char *buffer = (char *)kor_xmalloc((kor_size)total + 1, (const char *)file, line);
+    for (long long index = 0; index < times; index += 1) {
+        memcpy(buffer + index * text->len, text->data, (kor_size)text->len);
+    }
+    void *result = kor_str_new(buffer, total);
+    free(buffer);
+    return result;
+}
+
 /* --- строки: split, lower, trim ------------------------------------------ */
 
 void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {

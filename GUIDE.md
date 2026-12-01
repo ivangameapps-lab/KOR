@@ -419,7 +419,7 @@ print(str_slice(text, 6, 11))    // world
 ```
 str_split("a,b,c", ",")   // list<str>: ["a", "b", "c"]
 str_lower("ABC")          // "abc" (только латиница)
-str_trim("  hi  ")        // "hi"
+str_trim("  hi  ")        // "hi"`r`nstr_join(parts, ", ")     // list<str> -> одна строка`r`nstr_repeat("ab", 3)       // "ababab"
 ```
 
 ## 9. Ручная память

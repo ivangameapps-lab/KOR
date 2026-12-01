@@ -2874,3 +2874,17 @@ fn байтовый_api_сокетов() {
     assert_eq!(read, 2);
     assert_eq!(stdout, "true\ntrue\n2/2/80\n", "{}", stderr);
 }
+#[test]
+fn строки_join_и_repeat() {
+    let (stdout, stderr, code) = run(
+        "fc main() -> void {\n    list<str>:parts = list<str>()\n    parts.append(\"a\")\n    parts.append(\"b\")\n    parts.append(\"c\")\n    print(str_join(parts, \", \"))\n    print(str_repeat(\"ab\", 3))\n\n    list<str>:html = list<str>()\n    html.append(\"<ul>\")\n    for item in str_split(\"one,two\", \",\") {\n        html.append(\"<li>\" + item + \"</li>\")\n    }\n    html.append(\"</ul>\")\n    print(str_join(html, \"\"))\n}\n",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "a, b, c\nababab\n<ul><li>one</li><li>two</li></ul>\n",
+        "{}",
+        stderr
+    );
+}

@@ -118,7 +118,7 @@ str_find(s, "ll")          // 2, или -1
 str_slice(s, 0, 4)         // "hell"
 str_split("a,b", ",")      // list<str> ["a", "b"]
 str_lower("ABC")           // "abc"
-str_trim("  hi  ")         // "hi"
+str_trim("  hi  ")         // "hi"`r`nstr_join(parts, ", ")      // собрать список строк в одну`r`nstr_repeat("ab", 3)        // "ababab"
 
 to_str(42)                 // "42"
 to_num("42")               // 42
