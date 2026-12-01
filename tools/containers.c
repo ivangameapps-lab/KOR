@@ -432,6 +432,55 @@ static void kor_merge_str(long long *items, long long *buffer, long long left, l
     }
 }
 
+static void kor_merge_range(long long *items, long long *buffer, long long left, long long middle, long long right) {
+    long long i = left;
+    long long j = middle;
+    long long k = left;
+    while (i < middle && j < right) {
+        KorStr *a = (KorStr *)items[i];
+        KorStr *b = (KorStr *)items[j];
+        if (strcmp(a->data, b->data) <= 0) {
+            buffer[k] = items[i];
+            i += 1;
+        } else {
+            buffer[k] = items[j];
+            j += 1;
+        }
+        k += 1;
+    }
+    while (i < middle) {
+        buffer[k] = items[i];
+        i += 1;
+        k += 1;
+    }
+    while (j < right) {
+        buffer[k] = items[j];
+        j += 1;
+        k += 1;
+    }
+    for (long long m = left; m < right; m += 1) {
+        items[m] = buffer[m];
+    }
+}
+
+static void kor_sort_str_bottom_up(long long *items, long long *buffer, long long len) {
+    for (long long width = 1; width < len; width *= 2) {
+        for (long long left = 0; left < len; left += width * 2) {
+            long long middle = left + width;
+            if (middle > len) {
+                middle = len;
+            }
+            long long right = left + width * 2;
+            if (right > len) {
+                right = len;
+            }
+            if (middle < right) {
+                kor_merge_range(items, buffer, left, middle, right);
+            }
+        }
+    }
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
     if (list->kind == KOR_NUM && list->len > 1) {
