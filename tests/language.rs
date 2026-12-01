@@ -1731,3 +1731,57 @@ fc main() -> void {
     );
     assert_eq!(stdout, "77\n");
 }
+// --- файлы ----------------------------------------------------------------
+
+fn temp_file_path(name: &str) -> String {
+    let path = std::env::temp_dir().join(format!("kor_{}_{}.txt", name, std::process::id()));
+    path.to_string_lossy().replace('\\', "/")
+}
+
+#[test]
+fn файл_запись_и_чтение() {
+    let path = temp_file_path("rw");
+    let source = format!(
+        "fc main() -> void {{\n    str:path = \"{}\"\n    write_file(path, \"привет\")\n    str:text = read_file(path)\n    print(text)\n    print(len(text))\n}}\n",
+        path
+    );
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(stdout, "привет\n12\n");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn файл_дописывание() {
+    let path = temp_file_path("append");
+    let source = format!(
+        "fc main() -> void {{\n    str:path = \"{}\"\n    write_file(path, \"a\")\n    append_file(path, \"b\")\n    print(read_file(path))\n}}\n",
+        path
+    );
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(stdout, "ab\n");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn файл_существование() {
+    let path = temp_file_path("exists");
+    let source = format!(
+        "fc main() -> void {{\n    str:path = \"{}\"\n    print(file_exists(path))\n    write_file(path, \"x\")\n    print(file_exists(path))\n}}\n",
+        path
+    );
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(stdout, "false\ntrue\n");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn чтение_отсутствующего_файла_ошибка() {
+    let path = temp_file_path("missing");
+    let source = format!(
+        "fc main() -> void {{\n    print(read_file(\"{}\"))\n}}\n",
+        path
+    );
+    let (_, stderr, code) = run(&source, "");
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Cannot open file for reading"), "{}", stderr);
+}

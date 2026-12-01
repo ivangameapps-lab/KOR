@@ -45,6 +45,12 @@ extern int fputs(const char *text, void *stream);
 extern int fputc(int symbol, void *stream);
 extern void exit(int code);
 
+extern void *fopen(const char *path, const char *mode);
+extern kor_size fread(void *buffer, kor_size size, kor_size count, void *stream);
+extern kor_size fwrite(const void *buffer, kor_size size, kor_size count, void *stream);
+extern int fclose(void *stream);
+extern void *kor_str_new(void *data, long long len);
+
 #define KOR_NUM 0
 #define KOR_FLOAT 1
 #define KOR_STR 2
@@ -529,6 +535,68 @@ void *kor_dict_keys(void *handle) {
         }
     }
     return keys;
+}
+
+/* --- файлы ---------------------------------------------------------------- */
+
+/* Читает файл целиком в строку KOR. */
+void *kor_file_read(void *path_handle, void *file, int line) {
+    KorStr *path = (KorStr *)path_handle;
+    void *stream = fopen(path->data, "rb");
+    if (stream == 0) {
+        kor_fail("Cannot open file for reading.", (const char *)file, line);
+    }
+
+    long long capacity = 4096;
+    long long length = 0;
+    char *buffer = (char *)kor_xmalloc((kor_size)capacity + 1, (const char *)file, line);
+    while (1) {
+        if (length == capacity) {
+            long long bigger = capacity * 2;
+            char *next = (char *)kor_xmalloc((kor_size)bigger + 1, (const char *)file, line);
+            memcpy(next, buffer, (kor_size)length);
+            free(buffer);
+            buffer = next;
+            capacity = bigger;
+        }
+        kor_size got = fread(buffer + length, 1, (kor_size)(capacity - length), stream);
+        if (got == 0) {
+            break;
+        }
+        length += (long long)got;
+    }
+    fclose(stream);
+
+    buffer[length] = 0;
+    void *text = kor_str_new(buffer, length);
+    free(buffer);
+    return text;
+}
+
+/* Пишет текст в файл: append != 0 — дописать в конец. */
+void kor_file_write(void *path_handle, void *text_handle, long long append, void *file, int line) {
+    KorStr *path = (KorStr *)path_handle;
+    KorStr *text = (KorStr *)text_handle;
+    void *stream = fopen(path->data, append ? "ab" : "wb");
+    if (stream == 0) {
+        kor_fail("Cannot open file for writing.", (const char *)file, line);
+    }
+    kor_size written = fwrite(text->data, 1, (kor_size)text->len, stream);
+    int closed = fclose(stream);
+    if (written != (kor_size)text->len || closed != 0) {
+        kor_fail("Cannot write file.", (const char *)file, line);
+    }
+}
+
+/* Есть ли файл: 1 — есть, 0 — нет. */
+long long kor_file_exists(void *path_handle) {
+    KorStr *path = (KorStr *)path_handle;
+    void *stream = fopen(path->data, "rb");
+    if (stream == 0) {
+        return 0;
+    }
+    fclose(stream);
+    return 1;
 }
 
 void kor_dict_print(void *handle) {

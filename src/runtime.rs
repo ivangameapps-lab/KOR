@@ -86,7 +86,7 @@ pub fn runtime_module(target: Target) -> String {
          declare i32 @sscanf(ptr, ptr, ...)\n\
          declare i64 @strtoll(ptr, ptr, i32)\n\
          declare double @strtod(ptr, ptr)\n\
-         declare i32 @fwrite(ptr, i32, i64, ptr)\n\
+         declare i64 @fwrite(ptr, i64, i64, ptr)\n\
          declare ptr @fgets(ptr, i32, ptr)\n\
          declare i32 @snprintf(ptr, i64, ptr, ...)\n\
          declare i32 @strcmp(ptr, ptr)\n\
@@ -100,7 +100,7 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @malloc(i64)\n\
          declare ptr @calloc(i64, i64)\n\
          declare void @free(ptr)\n\
-         declare void @exit(i32)\n         declare i32 @fflush(ptr)\n\n",
+         declare void @exit(i32)\n         declare i32 @fflush(ptr)\n         declare ptr @fopen(ptr, ptr)\n         declare i64 @fread(ptr, i64, i64, ptr)\n         declare i32 @fclose(ptr)\n\n",
     );
 
     // Форматные строки.
@@ -446,7 +446,7 @@ entry:
   %lp = getelementptr %kor_str, ptr %s, i32 0, i32 1
   %len = load i64, ptr %lp
   %out = call ptr @kor_stdout()
-  %r = call i64 @fwrite(ptr %data, i32 1, i64 %len, ptr %out)
+  %r = call i64 @fwrite(ptr %data, i64 1, i64 %len, ptr %out)
   ret void
 }
 

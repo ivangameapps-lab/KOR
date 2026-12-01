@@ -1,0 +1,18 @@
+// Файлы: запись, дописывание, проверка, чтение.
+//
+// Запуск: korc run examples/file_io.kor
+fc main() -> void {
+    str:path = "notes.txt"
+
+    write_file(path, "первая строка\n")
+    append_file(path, "вторая строка\n")
+
+    if file_exists(path) {
+        print("Файл есть, содержимое:")
+        print(read_file(path))
+    } else {
+        print("Файл не создался")
+    }
+
+    print("Размер в байтах: " + to_str(len(read_file(path))))
+}

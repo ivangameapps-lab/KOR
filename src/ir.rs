@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.6");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.7");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "read_file" | "write_file" | "append_file" | "file_exists"
         ) {
             return Err(self
                 .error(
@@ -297,7 +297,7 @@ impl<'a> Emitter<'a> {
                     format!("Имя {} занято встроенной функцией", declaration.name),
                     declaration.line,
                 )
-                .hint("Переименуй функцию: len, sort, to_str, to_num и to_float встроены в язык."));
+                .hint("Переименуй функцию: len, sort, to_str, to_num, to_float и файловые функции встроены в язык."));
         }
         if declaration.return_type != Type::Void && !block_returns_value(&declaration.body) {
             return Err(self
@@ -2741,6 +2741,96 @@ impl<'a> Emitter<'a> {
                 code: reg,
                 owned: false,
             });
+        }
+
+        // Файлы: read_file, write_file, append_file, file_exists.
+        if name == "read_file" || name == "file_exists" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает один аргумент — путь", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let path = self.emit_expr(&args[0])?;
+            if path.ty != Type::Str {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("{} принимает путь строкой", name),
+                        line,
+                    )
+                    .expected("str")
+                    .received(path.ty.name()));
+            }
+            if path.owned {
+                self.temps.push((path.code.clone(), path.ty.clone()));
+            }
+            let reg = self.reg();
+            if name == "read_file" {
+                self.line(&format!(
+                    "{} = call ptr @kor_file_read(ptr {}, ptr @.kor.file, i32 {})",
+                    reg, path.code, line
+                ));
+                return Ok(Value {
+                    ty: Type::Str,
+                    code: reg,
+                    owned: true,
+                });
+            }
+            self.line(&format!(
+                "{} = call i64 @kor_file_exists(ptr {})",
+                reg, path.code
+            ));
+            let flag = self.reg();
+            self.line(&format!("{} = icmp ne i64 {}, 0", flag, reg));
+            return Ok(Value {
+                ty: Type::Bool,
+                code: flag,
+                owned: false,
+            });
+        }
+
+        if name == "write_file" || name == "append_file" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает путь и текст", name),
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let path = self.emit_expr(&args[0])?;
+            if path.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Путь должен быть строкой", line)
+                    .expected("str")
+                    .received(path.ty.name()));
+            }
+            let text = self.emit_expr(&args[1])?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Текст должен быть строкой", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            if path.owned {
+                self.temps.push((path.code.clone(), path.ty.clone()));
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let append = if name == "append_file" { "1" } else { "0" };
+            self.line(&format!(
+                "call void @kor_file_write(ptr {}, ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                path.code, text.code, append, line
+            ));
+            return Ok(Self::void_value());
         }
 
         // Встроенное преобразование в строку.
