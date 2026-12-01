@@ -536,6 +536,7 @@ impl Parser {
                 "if" => return self.parse_if(),
                 "while" => return self.parse_while(),
                 "for" => return self.parse_for(),
+                "try" => return self.parse_try(),
                 "break" => {
                     let start = self.current();
                     self.expect_keyword("break")?;
@@ -672,6 +673,19 @@ impl Parser {
         Ok(Stmt::If {
             branches,
             else_block,
+            line: start.line,
+        })
+    }
+
+    fn parse_try(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("try")?;
+        let body = self.parse_block()?;
+        self.expect_keyword("except")?;
+        let except_body = self.parse_block()?;
+        Ok(Stmt::Try {
+            body,
+            except_body,
             line: start.line,
         })
     }

@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.16.1");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.17");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -441,6 +441,8 @@ impl<'a> Emitter<'a> {
 
         let mut text = format!("define {} @{}({}) {{\n", return_type, name, params.join(", "));
         text.push_str("entry:\n");
+        text.push_str("  store i32 0, ptr @kor_try_depth\n");
+        text.push_str("  store i32 0, ptr @kor_err_flag\n");
         if is_main {
             text.push_str("  store i32 %argc, ptr @kor_argc\n");
             text.push_str("  store ptr %argv, ptr @kor_argv\n");
@@ -1111,6 +1113,12 @@ impl<'a> Emitter<'a> {
                 Ok(false)
             }
 
+            Stmt::Try {
+                body,
+                except_body,
+                ..
+            } => self.emit_try(body, except_body),
+
             Stmt::Free { name, line } => {
                 let local = self.lookup(name, *line)?;
                 if !local.ty.is_pointer() {
@@ -1700,6 +1708,75 @@ impl<'a> Emitter<'a> {
     }
 
     /// `for item in items { ... }` — обход списка по элементам.
+    /// `try { ... } except { ... }`: ошибки рантайма внутри try ведут в except.
+    fn emit_try(&mut self, body: &Block, except_body: &Block) -> Result<bool, KorError> {
+        let except_label = self.label("kor_try_except");
+        let end_label = self.label("kor_try_end");
+
+        let depth = self.reg();
+        self.line(&format!("{} = load i32, ptr @kor_try_depth", depth));
+        let deeper = self.reg();
+        self.line(&format!("{} = add i32 {}, 1", deeper, depth));
+        self.line(&format!("store i32 {}, ptr @kor_try_depth", deeper));
+        self.line("store i32 0, ptr @kor_err_flag");
+
+        self.scopes.push(Scope {
+            vars: HashMap::new(),
+            ref_locals: Vec::new(),
+        });
+
+        let mut terminated = false;
+        for statement in &body.statements {
+            if terminated {
+                break;
+            }
+            terminated = self.emit_statement(statement)?;
+            if terminated {
+                break;
+            }
+
+            let flag = self.reg();
+            self.line(&format!("{} = load i32, ptr @kor_err_flag", flag));
+            let failed = self.reg();
+            self.line(&format!("{} = icmp ne i32 {}, 0", failed, flag));
+            let next_label = self.label("kor_try_next");
+            self.line(&format!(
+                "br i1 {}, label %{}, label %{}",
+                failed, except_label, next_label
+            ));
+            self.line(&format!("{}:", next_label));
+        }
+
+        if !terminated {
+            self.emit_scope_releases();
+        }
+        self.scopes.pop();
+
+        if !terminated {
+            let stop = self.reg();
+            self.line(&format!("{} = load i32, ptr @kor_try_depth", stop));
+            let stopped = self.reg();
+            self.line(&format!("{} = sub i32 {}, 1", stopped, stop));
+            self.line(&format!("store i32 {}, ptr @kor_try_depth", stopped));
+            self.line(&format!("br label %{}", end_label));
+
+            self.line(&format!("{}:", except_label));
+            let caught = self.reg();
+            self.line(&format!("{} = load i32, ptr @kor_try_depth", caught));
+            let cleared = self.reg();
+            self.line(&format!("{} = sub i32 {}, 1", cleared, caught));
+            self.line(&format!("store i32 {}, ptr @kor_try_depth", cleared));
+            self.line("store i32 0, ptr @kor_err_flag");
+            let except_terminated = self.emit_block(except_body)?;
+            if !except_terminated {
+                self.line(&format!("br label %{}", end_label));
+            }
+            self.line(&format!("{}:", end_label));
+        }
+
+        Ok(terminated)
+    }
+
     fn emit_for(
         &mut self,
         var: &str,

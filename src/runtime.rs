@@ -158,7 +158,8 @@ pub fn runtime_module(target: Target) -> String {
     out.push_str("@kor_blocks = internal global [1024 x %kor_block] zeroinitializer\n");
     out.push_str("@kor_block_count = internal global i64 0\n");
     out.push_str("@kor_argc = global i32 0\n");
-    out.push_str("@kor_argv = global ptr null\n\n");
+    out.push_str("@kor_argv = global ptr null\n");
+
 
     out.push_str(
         "declare i32 @printf(ptr, ...)\n\

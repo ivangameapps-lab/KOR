@@ -2438,3 +2438,43 @@ fn таймаут_сокета() {
     assert_eq!(lines[2], "true", "{} / {}", stdout, stderr);
     assert_eq!(lines[3], "true", "{} / {}", stdout, stderr);
 }
+// --- try / except --------------------------------------------------------
+
+#[test]
+fn try_ловит_ошибку_файла() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    try {
+        str:text = read_file("нет_такого_файла_12345.txt")
+        print("не должно: " + text)
+    } except {
+        print("поймал")
+    }
+
+    try {
+        print("норма")
+    } except {
+        print("не должно")
+    }
+
+    print("после")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "поймал\nнорма\nпосле\n");
+}
+
+#[test]
+fn ошибка_вне_try_по_прежнему_фатальна() {
+    let (stdout, stderr, code) = run(
+        "fc main() -> void {\n    str:text = read_file(\"нет_такого_файла_12345.txt\")\n    print(text)\n}\n",
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stdout.is_empty(), "{}", stdout);
+    assert!(stderr.contains("KOR ERROR"), "{}", stderr);
+    assert!(stderr.contains("Cannot open file"), "{}", stderr);
+}

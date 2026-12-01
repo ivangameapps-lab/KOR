@@ -162,6 +162,7 @@
 | Пул задач и await | реализовано |
 | Subprocess (run_capture/run_status) | реализовано |
 | CLI: args/env/clock/now/exit | реализовано |
+| try/except (файловые ошибки) | реализовано |
 | Сеть: TCP-клиент и сервер, DNS | реализовано (Windows и Linux) |
 | Потоки | реализовано (Windows и Linux) |
 | `async`/`await` | не реализовано (план) |

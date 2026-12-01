@@ -110,6 +110,12 @@ pub enum Stmt {
         args: Vec<Expr>,
         line: usize,
     },
+    /// `try { } except { }`
+    Try {
+        body: Block,
+        except_body: Block,
+        line: usize,
+    },
     /// `free data`
     Free {
         name: String,
@@ -136,6 +142,7 @@ impl Stmt {
             | Stmt::Continue { line }
             | Stmt::Return { line, .. }
             | Stmt::Print { line, .. }
+            | Stmt::Try { line, .. }
             | Stmt::Free { line, .. }
             | Stmt::ExprStmt { line, .. } => *line,
         }

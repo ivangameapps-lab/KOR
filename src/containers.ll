@@ -5,6 +5,8 @@
 
 %struct.KorDictEntry = type { ptr, i64, i64, i64 }
 
+@kor_try_depth = dso_local local_unnamed_addr global i32 0, align 4
+@kor_err_flag = dso_local local_unnamed_addr global i32 0, align 4
 @.kor.containers.str = private unnamed_addr constant [2 x i8] c"?\00", align 1
 @.kor.containers.str.1 = private unnamed_addr constant [29 x i8] c"List index is out of bounds.\00", align 1
 @.kor.containers.str.2 = private unnamed_addr constant [31 x i8] c"Cannot pop from an empty list.\00", align 1
@@ -14,21 +16,22 @@
 @.kor.containers.str.6 = private unnamed_addr constant [33 x i8] c"Key not found in the dictionary.\00", align 1
 @.kor.containers.str.7 = private unnamed_addr constant [3 x i8] c"rb\00", align 1
 @.kor.containers.str.8 = private unnamed_addr constant [30 x i8] c"Cannot open file for reading.\00", align 1
-@.kor.containers.str.9 = private unnamed_addr constant [3 x i8] c"ab\00", align 1
-@.kor.containers.str.10 = private unnamed_addr constant [3 x i8] c"wb\00", align 1
-@.kor.containers.str.11 = private unnamed_addr constant [30 x i8] c"Cannot open file for writing.\00", align 1
-@.kor.containers.str.12 = private unnamed_addr constant [19 x i8] c"Cannot write file.\00", align 1
-@.kor.containers.str.13 = private unnamed_addr constant [2 x i8] c"{\00", align 1
-@.kor.containers.str.14 = private unnamed_addr constant [3 x i8] c": \00", align 1
-@.kor.containers.str.15 = private unnamed_addr constant [2 x i8] c"}\00", align 1
-@.kor.containers.str.16 = private unnamed_addr constant [15 x i8] c"Out of memory.\00", align 1
-@.kor.containers.str.17 = private unnamed_addr constant [18 x i8] c"KOR ERROR\0A\0AFile: \00", align 1
-@.kor.containers.str.18 = private unnamed_addr constant [8 x i8] c"\0ALine: \00", align 1
-@.kor.containers.str.19 = private unnamed_addr constant [3 x i8] c"\0A\0A\00", align 1
-@.kor.containers.str.20 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
-@.kor.containers.str.21 = private unnamed_addr constant [5 x i8] c"true\00", align 1
-@.kor.containers.str.22 = private unnamed_addr constant [6 x i8] c"false\00", align 1
-@.kor.containers.str.23 = private unnamed_addr constant [5 x i8] c"none\00", align 1
+@.kor.containers.str.9 = private unnamed_addr constant [1 x i8] zeroinitializer, align 1
+@.kor.containers.str.10 = private unnamed_addr constant [3 x i8] c"ab\00", align 1
+@.kor.containers.str.11 = private unnamed_addr constant [3 x i8] c"wb\00", align 1
+@.kor.containers.str.12 = private unnamed_addr constant [30 x i8] c"Cannot open file for writing.\00", align 1
+@.kor.containers.str.13 = private unnamed_addr constant [19 x i8] c"Cannot write file.\00", align 1
+@.kor.containers.str.14 = private unnamed_addr constant [2 x i8] c"{\00", align 1
+@.kor.containers.str.15 = private unnamed_addr constant [3 x i8] c": \00", align 1
+@.kor.containers.str.16 = private unnamed_addr constant [2 x i8] c"}\00", align 1
+@.kor.containers.str.17 = private unnamed_addr constant [15 x i8] c"Out of memory.\00", align 1
+@.kor.containers.str.18 = private unnamed_addr constant [18 x i8] c"KOR ERROR\0A\0AFile: \00", align 1
+@.kor.containers.str.19 = private unnamed_addr constant [8 x i8] c"\0ALine: \00", align 1
+@.kor.containers.str.20 = private unnamed_addr constant [3 x i8] c"\0A\0A\00", align 1
+@.kor.containers.str.21 = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@.kor.containers.str.22 = private unnamed_addr constant [5 x i8] c"true\00", align 1
+@.kor.containers.str.23 = private unnamed_addr constant [6 x i8] c"false\00", align 1
+@.kor.containers.str.24 = private unnamed_addr constant [5 x i8] c"none\00", align 1
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_list_new(i64 noundef %0, i64 noundef %1) local_unnamed_addr #0 {
@@ -37,7 +40,7 @@ define dso_local ptr @kor_list_new(i64 noundef %0, i64 noundef %1) local_unnamed
   br i1 %4, label %5, label %6
 
 5:                                                ; preds = %2
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
   br label %6
 
 6:                                                ; preds = %2, %5
@@ -60,7 +63,7 @@ define dso_local ptr @kor_list_new(i64 noundef %0, i64 noundef %1) local_unnamed
   br i1 %15, label %16, label %17
 
 16:                                               ; preds = %12
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
   br label %17
 
 17:                                               ; preds = %12, %16
@@ -184,7 +187,7 @@ define dso_local void @kor_list_append(ptr noundef captures(none) %0, i64 nounde
   br i1 %20, label %21, label %22
 
 21:                                               ; preds = %17
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %2, i32 noundef %3) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %2, i32 noundef %3) #9
   br label %22
 
 22:                                               ; preds = %21, %17
@@ -335,7 +338,7 @@ define dso_local void @kor_list_insert(ptr noundef captures(none) %0, i64 nounde
   br i1 %30, label %31, label %32
 
 31:                                               ; preds = %27
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %3, i32 noundef %4) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %3, i32 noundef %4) #9
   br label %32
 
 32:                                               ; preds = %31, %27
@@ -394,56 +397,68 @@ define dso_local void @kor_list_insert(ptr noundef captures(none) %0, i64 nounde
 ; Function Attrs: nounwind
 define internal fastcc void @kor_fail(ptr noundef %0, ptr noundef %1, i32 noundef %2) unnamed_addr #0 {
   %4 = alloca [24 x i8], align 16
-  %5 = tail call ptr @kor_stderr() #8
-  %6 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %5) #8
-  %7 = tail call i32 @fputs(ptr noundef %1, ptr noundef %5) #8
-  %8 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.18, ptr noundef %5) #8
-  %9 = sext i32 %2 to i64
+  %5 = load i32, ptr @kor_try_depth, align 4
+  %6 = icmp sgt i32 %5, 0
+  br i1 %6, label %7, label %8
+
+7:                                                ; preds = %3
+  store i32 1, ptr @kor_err_flag, align 4
+  br label %45
+
+8:                                                ; preds = %3
+  %9 = tail call ptr @kor_stderr() #8
+  %10 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.18, ptr noundef %9) #8
+  %11 = tail call i32 @fputs(ptr noundef %1, ptr noundef %9) #8
+  %12 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.19, ptr noundef %9) #8
+  %13 = sext i32 %2 to i64
   call void @llvm.lifetime.start.p0(ptr nonnull %4) #10
-  %10 = icmp slt i32 %2, 0
-  br i1 %10, label %11, label %14
+  %14 = icmp slt i32 %2, 0
+  br i1 %14, label %15, label %18
 
-11:                                               ; preds = %3
-  %12 = tail call i32 @fputc(i32 noundef 45, ptr noundef %5) #8
-  %13 = sub nsw i64 0, %9
-  br label %14
+15:                                               ; preds = %8
+  %16 = tail call i32 @fputc(i32 noundef 45, ptr noundef %9) #8
+  %17 = sub nsw i64 0, %13
+  br label %18
 
-14:                                               ; preds = %11, %3
-  %15 = phi i64 [ %9, %3 ], [ %13, %11 ]
-  br label %16
+18:                                               ; preds = %15, %8
+  %19 = phi i64 [ %13, %8 ], [ %17, %15 ]
+  br label %20
 
-16:                                               ; preds = %14, %16
-  %17 = phi i64 [ %27, %16 ], [ 1, %14 ]
-  %18 = phi i64 [ %25, %16 ], [ 0, %14 ]
-  %19 = phi i64 [ %24, %16 ], [ %15, %14 ]
-  %20 = urem i64 %19, 10
-  %21 = trunc nuw nsw i64 %20 to i8
-  %22 = or disjoint i8 %21, 48
-  %23 = getelementptr inbounds nuw i8, ptr %4, i64 %18
-  store i8 %22, ptr %23, align 1
-  %24 = udiv i64 %19, 10
-  %25 = add nuw nsw i64 %18, 1
-  %26 = icmp samesign ult i64 %19, 10
-  %27 = add nuw i64 %17, 1
-  br i1 %26, label %28, label %16
+20:                                               ; preds = %18, %20
+  %21 = phi i64 [ %31, %20 ], [ 1, %18 ]
+  %22 = phi i64 [ %29, %20 ], [ 0, %18 ]
+  %23 = phi i64 [ %28, %20 ], [ %19, %18 ]
+  %24 = urem i64 %23, 10
+  %25 = trunc nuw nsw i64 %24 to i8
+  %26 = or disjoint i8 %25, 48
+  %27 = getelementptr inbounds nuw i8, ptr %4, i64 %22
+  store i8 %26, ptr %27, align 1
+  %28 = udiv i64 %23, 10
+  %29 = add nuw nsw i64 %22, 1
+  %30 = icmp samesign ult i64 %23, 10
+  %31 = add nuw i64 %21, 1
+  br i1 %30, label %32, label %20
 
-28:                                               ; preds = %16, %28
-  %29 = phi i64 [ %30, %28 ], [ %17, %16 ]
-  %30 = add nsw i64 %29, -1
-  %31 = getelementptr inbounds nuw i8, ptr %4, i64 %30
-  %32 = load i8, ptr %31, align 1
-  %33 = sext i8 %32 to i32
-  %34 = tail call i32 @fputc(i32 noundef %33, ptr noundef %5) #8
-  %35 = trunc nuw i64 %29 to i32
-  %36 = icmp sgt i32 %35, 1
-  br i1 %36, label %28, label %37
+32:                                               ; preds = %20, %32
+  %33 = phi i64 [ %34, %32 ], [ %21, %20 ]
+  %34 = add nsw i64 %33, -1
+  %35 = getelementptr inbounds nuw i8, ptr %4, i64 %34
+  %36 = load i8, ptr %35, align 1
+  %37 = sext i8 %36 to i32
+  %38 = tail call i32 @fputc(i32 noundef %37, ptr noundef %9) #8
+  %39 = trunc nuw i64 %33 to i32
+  %40 = icmp sgt i32 %39, 1
+  br i1 %40, label %32, label %41
 
-37:                                               ; preds = %28
+41:                                               ; preds = %32
   call void @llvm.lifetime.end.p0(ptr nonnull %4) #10
-  %38 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.19, ptr noundef %5) #8
-  %39 = tail call i32 @fputs(ptr noundef %0, ptr noundef %5) #8
-  %40 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.20, ptr noundef %5) #8
+  %42 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.20, ptr noundef %9) #8
+  %43 = tail call i32 @fputs(ptr noundef %0, ptr noundef %9) #8
+  %44 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.21, ptr noundef %9) #8
   tail call void @exit(i32 noundef 1) #8
+  br label %45
+
+45:                                               ; preds = %41, %7
   ret void
 }
 
@@ -634,12 +649,12 @@ define internal fastcc void @kor_print_word(i64 noundef %0, i64 noundef %1) unna
 
 12:                                               ; preds = %2
   %13 = icmp eq i64 %0, 0
-  %14 = select i1 %13, ptr @.kor.containers.str.22, ptr @.kor.containers.str.21
+  %14 = select i1 %13, ptr @.kor.containers.str.23, ptr @.kor.containers.str.22
   %15 = tail call i32 @fputs(ptr noundef nonnull %14, ptr noundef %5) #8
   br label %18
 
 16:                                               ; preds = %2
-  %17 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.23, ptr noundef %5) #8
+  %17 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.24, ptr noundef %5) #8
   br label %18
 
 18:                                               ; preds = %16, %12, %10, %7, %6
@@ -811,7 +826,7 @@ define dso_local ptr @kor_dict_new(i64 noundef %0) local_unnamed_addr #0 {
   br i1 %3, label %4, label %5
 
 4:                                                ; preds = %1
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
   br label %5
 
 5:                                                ; preds = %1, %4
@@ -941,7 +956,7 @@ define dso_local void @kor_dict_set(ptr noundef captures(none) %0, ptr noundef %
   br i1 %22, label %23, label %24
 
 23:                                               ; preds = %16
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %3, i32 noundef %4) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %3, i32 noundef %4) #9
   br label %24
 
 24:                                               ; preds = %23, %16
@@ -1710,7 +1725,7 @@ define dso_local ptr @kor_dict_keys(ptr noundef readonly captures(none) %0) loca
   br i1 %3, label %4, label %5
 
 4:                                                ; preds = %1
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
   br label %5
 
 5:                                                ; preds = %1, %4
@@ -1815,64 +1830,74 @@ define dso_local ptr @kor_file_read(ptr noundef readonly captures(none) %0, ptr 
   %4 = load ptr, ptr %0, align 8
   %5 = tail call ptr @fopen(ptr noundef %4, ptr noundef nonnull @.kor.containers.str.7) #8
   %6 = icmp eq ptr %5, null
-  br i1 %6, label %7, label %8
+  br i1 %6, label %7, label %12
 
 7:                                                ; preds = %3
   tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.8, ptr noundef %1, i32 noundef %2) #9
-  br label %8
+  %8 = load i32, ptr @kor_err_flag, align 4
+  %9 = icmp eq i32 %8, 0
+  br i1 %9, label %12, label %10
 
-8:                                                ; preds = %7, %3
-  %9 = tail call ptr @malloc(i64 noundef 4097) #8
-  %10 = icmp eq ptr %9, null
-  br i1 %10, label %11, label %12
+10:                                               ; preds = %7
+  %11 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.9, i64 noundef 0) #8
+  br label %42
 
-11:                                               ; preds = %8
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %1, i32 noundef %2) #9
-  br label %12
+12:                                               ; preds = %7, %3
+  %13 = tail call ptr @malloc(i64 noundef 4097) #8
+  %14 = icmp eq ptr %13, null
+  br i1 %14, label %15, label %16
 
-12:                                               ; preds = %8, %11
-  br label %13
+15:                                               ; preds = %12
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %1, i32 noundef %2) #9
+  br label %16
 
-13:                                               ; preds = %12, %26
-  %14 = phi ptr [ %27, %26 ], [ %9, %12 ]
-  %15 = phi i64 [ %33, %26 ], [ 0, %12 ]
-  %16 = phi i64 [ %28, %26 ], [ 4096, %12 ]
-  %17 = icmp eq i64 %15, %16
-  br i1 %17, label %18, label %26
+16:                                               ; preds = %12, %15
+  br label %17
 
-18:                                               ; preds = %13
-  %19 = shl nsw i64 %15, 1
-  %20 = or disjoint i64 %19, 1
-  %21 = tail call ptr @malloc(i64 noundef %20) #8
-  %22 = icmp eq ptr %21, null
-  br i1 %22, label %23, label %24
+17:                                               ; preds = %16, %30
+  %18 = phi ptr [ %31, %30 ], [ %13, %16 ]
+  %19 = phi i64 [ %37, %30 ], [ 0, %16 ]
+  %20 = phi i64 [ %32, %30 ], [ 4096, %16 ]
+  %21 = icmp eq i64 %19, %20
+  br i1 %21, label %22, label %30
 
-23:                                               ; preds = %18
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %1, i32 noundef %2) #9
-  br label %24
+22:                                               ; preds = %17
+  %23 = shl nsw i64 %19, 1
+  %24 = or disjoint i64 %23, 1
+  %25 = tail call ptr @malloc(i64 noundef %24) #8
+  %26 = icmp eq ptr %25, null
+  br i1 %26, label %27, label %28
 
-24:                                               ; preds = %18, %23
-  %25 = tail call ptr @memcpy(ptr noundef %21, ptr noundef %14, i64 noundef %15) #8
-  tail call void @free(ptr noundef %14) #8
-  br label %26
+27:                                               ; preds = %22
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %1, i32 noundef %2) #9
+  br label %28
 
-26:                                               ; preds = %24, %13
-  %27 = phi ptr [ %21, %24 ], [ %14, %13 ]
-  %28 = phi i64 [ %19, %24 ], [ %16, %13 ]
-  %29 = getelementptr inbounds i8, ptr %27, i64 %15
-  %30 = sub nsw i64 %28, %15
-  %31 = tail call i64 @fread(ptr noundef %29, i64 noundef 1, i64 noundef %30, ptr noundef %5) #8
-  %32 = icmp eq i64 %31, 0
-  %33 = add nsw i64 %31, %15
-  br i1 %32, label %34, label %13
+28:                                               ; preds = %22, %27
+  %29 = tail call ptr @memcpy(ptr noundef %25, ptr noundef %18, i64 noundef %19) #8
+  tail call void @free(ptr noundef %18) #8
+  br label %30
 
-34:                                               ; preds = %26
-  %35 = tail call i32 @fclose(ptr noundef %5) #8
-  %36 = getelementptr inbounds i8, ptr %27, i64 %33
-  store i8 0, ptr %36, align 1
-  %37 = tail call ptr @kor_str_new(ptr noundef %27, i64 noundef %33) #8
-  tail call void @free(ptr noundef %27) #8
-  ret ptr %37
+30:                                               ; preds = %28, %17
+  %31 = phi ptr [ %25, %28 ], [ %18, %17 ]
+  %32 = phi i64 [ %23, %28 ], [ %20, %17 ]
+  %33 = getelementptr inbounds i8, ptr %31, i64 %19
+  %34 = sub nsw i64 %32, %19
+  %35 = tail call i64 @fread(ptr noundef %33, i64 noundef 1, i64 noundef %34, ptr noundef %5) #8
+  %36 = icmp eq i64 %35, 0
+  %37 = add nsw i64 %35, %19
+  br i1 %36, label %38, label %17
+
+38:                                               ; preds = %30
+  %39 = tail call i32 @fclose(ptr noundef %5) #8
+  %40 = getelementptr inbounds i8, ptr %31, i64 %37
+  store i8 0, ptr %40, align 1
+  %41 = tail call ptr @kor_str_new(ptr noundef %31, i64 noundef %37) #8
+  tail call void @free(ptr noundef %31) #8
+  br label %42
+
+42:                                               ; preds = %38, %10
+  %43 = phi ptr [ %11, %10 ], [ %41, %38 ]
+  ret ptr %43
 }
 
 
@@ -1883,32 +1908,34 @@ define dso_local ptr @kor_file_read(ptr noundef readonly captures(none) %0, ptr 
 define dso_local void @kor_file_write(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #0 {
   %6 = load ptr, ptr %0, align 8
   %7 = icmp eq i64 %2, 0
-  %8 = select i1 %7, ptr @.kor.containers.str.10, ptr @.kor.containers.str.9
+  %8 = select i1 %7, ptr @.kor.containers.str.11, ptr @.kor.containers.str.10
   %9 = tail call ptr @fopen(ptr noundef %6, ptr noundef nonnull %8) #8
   %10 = icmp eq ptr %9, null
-  br i1 %10, label %11, label %12
+  br i1 %10, label %11, label %14
 
 11:                                               ; preds = %5
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.11, ptr noundef %3, i32 noundef %4) #9
-  br label %12
-
-12:                                               ; preds = %11, %5
-  %13 = load ptr, ptr %1, align 8
-  %14 = getelementptr inbounds nuw i8, ptr %1, i64 8
-  %15 = load i64, ptr %14, align 8
-  %16 = tail call i64 @fwrite(ptr noundef %13, i64 noundef 1, i64 noundef %15, ptr noundef %9) #8
-  %17 = tail call i32 @fclose(ptr noundef %9) #8
-  %18 = load i64, ptr %14, align 8
-  %19 = icmp ne i64 %16, %18
-  %20 = icmp ne i32 %17, 0
-  %21 = select i1 %19, i1 true, i1 %20
-  br i1 %21, label %22, label %23
-
-22:                                               ; preds = %12
   tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.12, ptr noundef %3, i32 noundef %4) #9
-  br label %23
+  %12 = load i32, ptr @kor_err_flag, align 4
+  %13 = icmp eq i32 %12, 0
+  br i1 %13, label %14, label %25
 
-23:                                               ; preds = %12, %22
+14:                                               ; preds = %11, %5
+  %15 = load ptr, ptr %1, align 8
+  %16 = getelementptr inbounds nuw i8, ptr %1, i64 8
+  %17 = load i64, ptr %16, align 8
+  %18 = tail call i64 @fwrite(ptr noundef %15, i64 noundef 1, i64 noundef %17, ptr noundef %9) #8
+  %19 = tail call i32 @fclose(ptr noundef %9) #8
+  %20 = load i64, ptr %16, align 8
+  %21 = icmp ne i64 %18, %20
+  %22 = icmp ne i32 %19, 0
+  %23 = select i1 %21, i1 true, i1 %22
+  br i1 %23, label %24, label %25
+
+24:                                               ; preds = %14
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.13, ptr noundef %3, i32 noundef %4) #9
+  br label %25
+
+25:                                               ; preds = %24, %14, %11
   ret void
 }
 
@@ -1919,27 +1946,33 @@ define dso_local i64 @kor_file_size(ptr noundef readonly captures(none) %0, ptr 
   %5 = load ptr, ptr %0, align 8
   %6 = tail call ptr @fopen(ptr noundef %5, ptr noundef nonnull @.kor.containers.str.7) #8
   %7 = icmp eq ptr %6, null
-  br i1 %7, label %8, label %9
+  br i1 %7, label %8, label %11
 
 8:                                                ; preds = %3
   tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.8, ptr noundef %1, i32 noundef %2) #9
-  br label %9
+  %9 = load i32, ptr @kor_err_flag, align 4
+  %10 = icmp eq i32 %9, 0
+  br i1 %10, label %11, label %19
 
-9:                                                ; preds = %8, %3
+11:                                               ; preds = %8, %3
   call void @llvm.lifetime.start.p0(ptr nonnull %4) #10
-  br label %10
+  br label %12
 
-10:                                               ; preds = %10, %9
-  %11 = phi i64 [ 0, %9 ], [ %14, %10 ]
-  %12 = call i64 @fread(ptr noundef nonnull %4, i64 noundef 1, i64 noundef 4096, ptr noundef %6) #8
-  %13 = icmp eq i64 %12, 0
-  %14 = add nsw i64 %12, %11
-  br i1 %13, label %15, label %10
+12:                                               ; preds = %12, %11
+  %13 = phi i64 [ 0, %11 ], [ %16, %12 ]
+  %14 = call i64 @fread(ptr noundef nonnull %4, i64 noundef 1, i64 noundef 4096, ptr noundef %6) #8
+  %15 = icmp eq i64 %14, 0
+  %16 = add nsw i64 %14, %13
+  br i1 %15, label %17, label %12
 
-15:                                               ; preds = %10
-  %16 = call i32 @fclose(ptr noundef %6) #8
+17:                                               ; preds = %12
+  %18 = call i32 @fclose(ptr noundef %6) #8
   call void @llvm.lifetime.end.p0(ptr nonnull %4) #10
-  ret i64 %14
+  br label %19
+
+19:                                               ; preds = %8, %17
+  %20 = phi i64 [ %16, %17 ], [ 0, %8 ]
+  ret i64 %20
 }
 
 ; Function Attrs: nounwind
@@ -1968,138 +2001,148 @@ define dso_local ptr @kor_file_read_lines(ptr noundef readonly captures(none) %0
   %4 = load ptr, ptr %0, align 8
   %5 = tail call ptr @fopen(ptr noundef %4, ptr noundef nonnull @.kor.containers.str.7) #8
   %6 = icmp eq ptr %5, null
-  br i1 %6, label %7, label %8
+  br i1 %6, label %7, label %12
 
 7:                                                ; preds = %3
   tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.8, ptr noundef %1, i32 noundef %2) #9
-  br label %8
+  %8 = load i32, ptr @kor_err_flag, align 4
+  %9 = icmp eq i32 %8, 0
+  br i1 %9, label %12, label %10
 
-8:                                                ; preds = %7, %3
-  %9 = tail call ptr @malloc(i64 noundef 4097) #8
-  %10 = icmp eq ptr %9, null
-  br i1 %10, label %11, label %12
+10:                                               ; preds = %7
+  %11 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.9, i64 noundef 0) #8
+  br label %85
 
-11:                                               ; preds = %8
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %1, i32 noundef %2) #9
-  br label %12
+12:                                               ; preds = %7, %3
+  %13 = tail call ptr @malloc(i64 noundef 4097) #8
+  %14 = icmp eq ptr %13, null
+  br i1 %14, label %15, label %16
 
-12:                                               ; preds = %8, %11
-  br label %13
+15:                                               ; preds = %12
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %1, i32 noundef %2) #9
+  br label %16
 
-13:                                               ; preds = %12, %26
-  %14 = phi ptr [ %27, %26 ], [ %9, %12 ]
-  %15 = phi i64 [ %33, %26 ], [ 0, %12 ]
-  %16 = phi i64 [ %28, %26 ], [ 4096, %12 ]
-  %17 = icmp eq i64 %15, %16
-  br i1 %17, label %18, label %26
+16:                                               ; preds = %12, %15
+  br label %17
 
-18:                                               ; preds = %13
-  %19 = shl nsw i64 %15, 1
-  %20 = or disjoint i64 %19, 1
-  %21 = tail call ptr @malloc(i64 noundef %20) #8
-  %22 = icmp eq ptr %21, null
-  br i1 %22, label %23, label %24
+17:                                               ; preds = %16, %30
+  %18 = phi ptr [ %31, %30 ], [ %13, %16 ]
+  %19 = phi i64 [ %37, %30 ], [ 0, %16 ]
+  %20 = phi i64 [ %32, %30 ], [ 4096, %16 ]
+  %21 = icmp eq i64 %19, %20
+  br i1 %21, label %22, label %30
 
-23:                                               ; preds = %18
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %1, i32 noundef %2) #9
-  br label %24
+22:                                               ; preds = %17
+  %23 = shl nsw i64 %19, 1
+  %24 = or disjoint i64 %23, 1
+  %25 = tail call ptr @malloc(i64 noundef %24) #8
+  %26 = icmp eq ptr %25, null
+  br i1 %26, label %27, label %28
 
-24:                                               ; preds = %18, %23
-  %25 = tail call ptr @memcpy(ptr noundef %21, ptr noundef %14, i64 noundef %15) #8
-  tail call void @free(ptr noundef %14) #8
-  br label %26
+27:                                               ; preds = %22
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef %1, i32 noundef %2) #9
+  br label %28
 
-26:                                               ; preds = %24, %13
-  %27 = phi ptr [ %21, %24 ], [ %14, %13 ]
-  %28 = phi i64 [ %19, %24 ], [ %16, %13 ]
-  %29 = getelementptr inbounds i8, ptr %27, i64 %15
-  %30 = sub nsw i64 %28, %15
-  %31 = tail call i64 @fread(ptr noundef %29, i64 noundef 1, i64 noundef %30, ptr noundef %5) #8
-  %32 = icmp eq i64 %31, 0
-  %33 = add i64 %31, %15
-  br i1 %32, label %34, label %13
+28:                                               ; preds = %22, %27
+  %29 = tail call ptr @memcpy(ptr noundef %25, ptr noundef %18, i64 noundef %19) #8
+  tail call void @free(ptr noundef %18) #8
+  br label %30
 
-34:                                               ; preds = %26
-  %35 = tail call i32 @fclose(ptr noundef %5) #8
-  %36 = tail call ptr @malloc(i64 noundef 40) #8
-  %37 = icmp eq ptr %36, null
-  br i1 %37, label %38, label %39
+30:                                               ; preds = %28, %17
+  %31 = phi ptr [ %25, %28 ], [ %18, %17 ]
+  %32 = phi i64 [ %23, %28 ], [ %20, %17 ]
+  %33 = getelementptr inbounds i8, ptr %31, i64 %19
+  %34 = sub nsw i64 %32, %19
+  %35 = tail call i64 @fread(ptr noundef %33, i64 noundef 1, i64 noundef %34, ptr noundef %5) #8
+  %36 = icmp eq i64 %35, 0
+  %37 = add i64 %35, %19
+  br i1 %36, label %38, label %17
 
-38:                                               ; preds = %34
-  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.16, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
-  br label %39
+38:                                               ; preds = %30
+  %39 = tail call i32 @fclose(ptr noundef %5) #8
+  %40 = tail call ptr @malloc(i64 noundef 40) #8
+  %41 = icmp eq ptr %40, null
+  br i1 %41, label %42, label %43
 
-39:                                               ; preds = %34, %38
-  store ptr null, ptr %36, align 8
-  %40 = getelementptr inbounds nuw i8, ptr %36, i64 8
-  store i64 0, ptr %40, align 8
-  %41 = getelementptr inbounds nuw i8, ptr %36, i64 16
-  store i64 0, ptr %41, align 8
-  %42 = getelementptr inbounds nuw i8, ptr %36, i64 24
-  store i64 1, ptr %42, align 8
-  %43 = getelementptr inbounds nuw i8, ptr %36, i64 32
-  store i64 2, ptr %43, align 8
-  %44 = icmp sgt i64 %33, 0
-  br i1 %44, label %48, label %45
+42:                                               ; preds = %38
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.17, ptr noundef nonnull @.kor.containers.str, i32 noundef 0) #9
+  br label %43
 
-45:                                               ; preds = %71, %39
-  %46 = phi i64 [ 0, %39 ], [ %73, %71 ]
-  %47 = icmp slt i64 %46, %33
-  br i1 %47, label %75, label %80
+43:                                               ; preds = %38, %42
+  store ptr null, ptr %40, align 8
+  %44 = getelementptr inbounds nuw i8, ptr %40, i64 8
+  store i64 0, ptr %44, align 8
+  %45 = getelementptr inbounds nuw i8, ptr %40, i64 16
+  store i64 0, ptr %45, align 8
+  %46 = getelementptr inbounds nuw i8, ptr %40, i64 24
+  store i64 1, ptr %46, align 8
+  %47 = getelementptr inbounds nuw i8, ptr %40, i64 32
+  store i64 2, ptr %47, align 8
+  %48 = icmp sgt i64 %37, 0
+  br i1 %48, label %52, label %49
 
-48:                                               ; preds = %39, %71
-  %49 = phi i64 [ %72, %71 ], [ 0, %39 ]
-  %50 = phi i64 [ %73, %71 ], [ 0, %39 ]
-  %51 = getelementptr inbounds nuw i8, ptr %27, i64 %49
-  %52 = load i8, ptr %51, align 1
-  %53 = icmp eq i8 %52, 10
-  br i1 %53, label %56, label %54
+49:                                               ; preds = %75, %43
+  %50 = phi i64 [ 0, %43 ], [ %77, %75 ]
+  %51 = icmp slt i64 %50, %37
+  br i1 %51, label %79, label %84
 
-54:                                               ; preds = %48
-  %55 = add nuw nsw i64 %49, 1
-  br label %71
+52:                                               ; preds = %43, %75
+  %53 = phi i64 [ %76, %75 ], [ 0, %43 ]
+  %54 = phi i64 [ %77, %75 ], [ 0, %43 ]
+  %55 = getelementptr inbounds nuw i8, ptr %31, i64 %53
+  %56 = load i8, ptr %55, align 1
+  %57 = icmp eq i8 %56, 10
+  br i1 %57, label %60, label %58
 
-56:                                               ; preds = %48
-  %57 = icmp sgt i64 %49, %50
-  br i1 %57, label %58, label %64
+58:                                               ; preds = %52
+  %59 = add nuw nsw i64 %53, 1
+  br label %75
 
-58:                                               ; preds = %56
-  %59 = add nsw i64 %49, -1
-  %60 = getelementptr inbounds i8, ptr %27, i64 %59
-  %61 = load i8, ptr %60, align 1
-  %62 = icmp eq i8 %61, 13
-  %63 = select i1 %62, i64 %59, i64 %49
-  br label %64
+60:                                               ; preds = %52
+  %61 = icmp sgt i64 %53, %54
+  br i1 %61, label %62, label %68
 
-64:                                               ; preds = %58, %56
-  %65 = phi i64 [ %49, %56 ], [ %63, %58 ]
-  %66 = getelementptr inbounds i8, ptr %27, i64 %50
-  %67 = sub nsw i64 %65, %50
-  %68 = tail call ptr @kor_str_new(ptr noundef %66, i64 noundef %67) #8
-  %69 = ptrtoint ptr %68 to i64
-  tail call void @kor_list_append(ptr noundef nonnull %36, i64 noundef %69, ptr noundef %1, i32 noundef %2) #9
-  tail call void @kor_str_release(ptr noundef %68) #8
-  %70 = add nuw nsw i64 %49, 1
-  br label %71
+62:                                               ; preds = %60
+  %63 = add nsw i64 %53, -1
+  %64 = getelementptr inbounds i8, ptr %31, i64 %63
+  %65 = load i8, ptr %64, align 1
+  %66 = icmp eq i8 %65, 13
+  %67 = select i1 %66, i64 %63, i64 %53
+  br label %68
 
-71:                                               ; preds = %54, %64
-  %72 = phi i64 [ %55, %54 ], [ %70, %64 ]
-  %73 = phi i64 [ %50, %54 ], [ %70, %64 ]
-  %74 = icmp eq i64 %72, %33
-  br i1 %74, label %45, label %48
+68:                                               ; preds = %62, %60
+  %69 = phi i64 [ %53, %60 ], [ %67, %62 ]
+  %70 = getelementptr inbounds i8, ptr %31, i64 %54
+  %71 = sub nsw i64 %69, %54
+  %72 = tail call ptr @kor_str_new(ptr noundef %70, i64 noundef %71) #8
+  %73 = ptrtoint ptr %72 to i64
+  tail call void @kor_list_append(ptr noundef nonnull %40, i64 noundef %73, ptr noundef %1, i32 noundef %2) #9
+  tail call void @kor_str_release(ptr noundef %72) #8
+  %74 = add nuw nsw i64 %53, 1
+  br label %75
 
-75:                                               ; preds = %45
-  %76 = getelementptr inbounds i8, ptr %27, i64 %46
-  %77 = sub nsw i64 %33, %46
-  %78 = tail call ptr @kor_str_new(ptr noundef %76, i64 noundef %77) #8
-  %79 = ptrtoint ptr %78 to i64
-  tail call void @kor_list_append(ptr noundef nonnull %36, i64 noundef %79, ptr noundef %1, i32 noundef %2) #9
-  tail call void @kor_str_release(ptr noundef %78) #8
-  br label %80
+75:                                               ; preds = %58, %68
+  %76 = phi i64 [ %59, %58 ], [ %74, %68 ]
+  %77 = phi i64 [ %54, %58 ], [ %74, %68 ]
+  %78 = icmp eq i64 %76, %37
+  br i1 %78, label %49, label %52
 
-80:                                               ; preds = %75, %45
-  tail call void @free(ptr noundef %27) #8
-  ret ptr %36
+79:                                               ; preds = %49
+  %80 = getelementptr inbounds i8, ptr %31, i64 %50
+  %81 = sub nsw i64 %37, %50
+  %82 = tail call ptr @kor_str_new(ptr noundef %80, i64 noundef %81) #8
+  %83 = ptrtoint ptr %82 to i64
+  tail call void @kor_list_append(ptr noundef nonnull %40, i64 noundef %83, ptr noundef %1, i32 noundef %2) #9
+  tail call void @kor_str_release(ptr noundef %82) #8
+  br label %84
+
+84:                                               ; preds = %79, %49
+  tail call void @free(ptr noundef %31) #8
+  br label %85
+
+85:                                               ; preds = %84, %10
+  %86 = phi ptr [ %11, %10 ], [ %40, %84 ]
+  ret ptr %86
 }
 
 ; Function Attrs: nounwind
@@ -2121,7 +2164,7 @@ define dso_local range(i64 0, 2) i64 @kor_file_exists(ptr noundef readonly captu
 ; Function Attrs: nounwind
 define dso_local void @kor_dict_print(ptr noundef readonly captures(none) %0) local_unnamed_addr #0 {
   %2 = tail call ptr @kor_stdout() #8
-  %3 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.13, ptr noundef %2) #8
+  %3 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.14, ptr noundef %2) #8
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %5 = load i64, ptr %4, align 8
   %6 = icmp sgt i64 %5, 0
@@ -2132,7 +2175,7 @@ define dso_local void @kor_dict_print(ptr noundef readonly captures(none) %0) lo
   br label %11
 
 9:                                                ; preds = %37, %1
-  %10 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.15, ptr noundef %2) #8
+  %10 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.16, ptr noundef %2) #8
   ret void
 
 11:                                               ; preds = %7, %37
@@ -2161,7 +2204,7 @@ define dso_local void @kor_dict_print(ptr noundef readonly captures(none) %0) lo
   %28 = getelementptr inbounds nuw %struct.KorDictEntry, ptr %26, i64 %13
   %29 = load ptr, ptr %28, align 8
   tail call void @kor_print_str(ptr noundef %29) #8
-  %30 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.14, ptr noundef %2) #8
+  %30 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.15, ptr noundef %2) #8
   %31 = load ptr, ptr %0, align 8
   %32 = getelementptr inbounds nuw %struct.KorDictEntry, ptr %31, i64 %13
   %33 = getelementptr inbounds nuw i8, ptr %32, i64 16

@@ -79,7 +79,15 @@ static void kor_put_int(void *stream, long long value) {
     }
 }
 
+/* Глубина try: если > 0, kor_fail не убивает процесс, а выставляет флаг. */
+int kor_try_depth = 0;
+int kor_err_flag = 0;
+
 static void kor_fail(const char *message, const char *file, int line) {
+    if (kor_try_depth > 0) {
+        kor_err_flag = 1;
+        return;
+    }
     void *err = kor_stderr();
     fputs("KOR ERROR\n\nFile: ", err);
     fputs(file, err);
@@ -584,6 +592,9 @@ void *kor_file_read(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
+        if (kor_err_flag) {
+            return kor_str_new("", 0);
+        }
     }
 
     long long capacity = 4096;
@@ -619,6 +630,9 @@ void kor_file_write(void *path_handle, void *text_handle, long long append, void
     void *stream = fopen(path->data, append ? "ab" : "wb");
     if (stream == 0) {
         kor_fail("Cannot open file for writing.", (const char *)file, line);
+        if (kor_err_flag) {
+            return;
+        }
     }
     kor_size written = fwrite(text->data, 1, (kor_size)text->len, stream);
     int closed = fclose(stream);
@@ -633,6 +647,9 @@ long long kor_file_size(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
+        if (kor_err_flag) {
+            return 0;
+        }
     }
 
     long long total = 0;
@@ -667,6 +684,9 @@ void *kor_file_read_lines(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
+        if (kor_err_flag) {
+            return kor_str_new("", 0);
+        }
     }
 
     long long capacity = 4096;
