@@ -283,6 +283,65 @@ void kor_list_print(void *handle) {
     fputs("]", out);
 }
 
+/* Сравнение двух элементов одного вида. */
+static int kor_word_compare(long long left, long long right, long long kind) {
+    switch (kind) {
+    case KOR_NUM:
+        if (left < right) {
+            return -1;
+        }
+        return left > right ? 1 : 0;
+    case KOR_FLOAT: {
+        double a = 0.0;
+        double b = 0.0;
+        memcpy(&a, &left, sizeof a);
+        memcpy(&b, &right, sizeof b);
+        if (a < b) {
+            return -1;
+        }
+        return a > b ? 1 : 0;
+    }
+    case KOR_STR: {
+        KorStr *a = (KorStr *)(kor_size)left;
+        KorStr *b = (KorStr *)(kor_size)right;
+        long long shortest = a->len < b->len ? a->len : b->len;
+        int order = memcmp(a->data, b->data, (kor_size)shortest);
+        if (order != 0) {
+            return order < 0 ? -1 : 1;
+        }
+        if (a->len == b->len) {
+            return 0;
+        }
+        return a->len < b->len ? -1 : 1;
+    }
+    case KOR_BOOL:
+        if (left < right) {
+            return -1;
+        }
+        return left > right ? 1 : 0;
+    default:
+        return 0;
+    }
+}
+
+/* Сортировка Шелла прямо в блоке списка: без единого дополнительного
+   выделения памяти, кроме локальных переменных на стеке. */
+void kor_list_sort(void *handle) {
+    KorList *list = (KorList *)handle;
+    for (long long gap = list->len / 2; gap > 0; gap /= 2) {
+        for (long long index = gap; index < list->len; index += 1) {
+            long long value = list->items[index];
+            long long position = index;
+            while (position >= gap &&
+                   kor_word_compare(list->items[position - gap], value, list->kind) > 0) {
+                list->items[position] = list->items[position - gap];
+                position -= gap;
+            }
+            list->items[position] = value;
+        }
+    }
+}
+
 /* --- dict<T> ----------------------------------------------------------- */
 
 typedef struct KorDictEntry {

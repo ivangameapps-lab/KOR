@@ -82,7 +82,7 @@
         },
         {
           "name": "keyword.operator.kor",
-          "match": "\\b(and|or|not|div|alloc|free|print|to_str)\\b"
+          "match": "\\b(and|or|not|div|alloc|free|print|to_str|len|sort)\\b"
         }
       ]
     },

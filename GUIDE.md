@@ -307,6 +307,22 @@ print(items.len())              // 2
 
 Индекс за границей списка — ошибка времени выполнения с номером строки.
 
+Встроенная функция `sort(items)` сортирует список **на месте** — без копии и без
+выделения новой памяти:
+
+```
+list<num>:numbers = list<num>()
+numbers.append(3)
+numbers.append(1)
+numbers.append(2)
+
+sort(numbers)
+print(numbers)        // [1, 2, 3]
+```
+
+Порядок: `num` и `float` — по возрастанию, `str` — по байтам UTF-8
+(лексикографически), `bool` — `false` перед `true`.
+
 ### Словарь `dict<str, T>`
 
 Ключи всегда строки, значения — одного типа:
@@ -375,6 +391,7 @@ dict<str, num>:ages = dict<str, num>()
 ages.set("Аня", 19)
 print(items[0])
 print(ages.get("Аня"))
+sort(items)
 
 // условие
 if x > 0 { print("да") } elif x == 0 { print("ноль") } else { print("нет") }

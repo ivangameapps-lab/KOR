@@ -276,6 +276,15 @@ impl<'a> Emitter<'a> {
     // --- функции ----------------------------------------------------------
 
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
+        if matches!(declaration.name.as_str(), "len" | "sort" | "to_str") {
+            return Err(self
+                .error(
+                    ErrorKind::Compile,
+                    format!("Имя {} занято встроенной функцией", declaration.name),
+                    declaration.line,
+                )
+                .hint("Переименуй функцию: len, sort и to_str встроены в язык."));
+        }
         if declaration.return_type != Type::Void && !block_returns_value(&declaration.body) {
             return Err(self
                 .error(
@@ -2351,6 +2360,41 @@ impl<'a> Emitter<'a> {
                 code: reg,
                 owned: false,
             });
+        }
+
+        // Сортировка списка на месте.
+        if name == "sort" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "sort принимает ровно один аргумент",
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let value = self.emit_expr(&args[0])?;
+            match value.ty.clone() {
+                Type::List(_) => {
+                    self.line(&format!("call void @kor_list_sort(ptr {})", value.code));
+                }
+                other => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!("sort сортирует список, а получила {}", other.name()),
+                            line,
+                        )
+                        .expected("list")
+                        .received(other.name())
+                        .hint("Пример: sort(numbers) — сортирует список на месте."))
+                }
+            }
+            if value.owned {
+                self.temps.push((value.code.clone(), value.ty.clone()));
+            }
+            return Ok(Self::void_value());
         }
 
         // Встроенное преобразование в строку.

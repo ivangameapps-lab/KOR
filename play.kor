@@ -18,4 +18,3 @@ fc main() -> void{
     check_age()
     check_name()
 }
-

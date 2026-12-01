@@ -1162,12 +1162,10 @@ fn ввод_отрицательных_чисел() {
 fn пример_сортировки_работает() {
     let main = example("sorted_input.kor");
     let input = example("lib/input.kor");
-    let sort = example("lib/sort.kor");
     let (stdout, _, _) = run_project(
         &[
             ("main.kor", main.as_str()),
             ("lib/input.kor", input.as_str()),
-            ("lib/sort.kor", sort.as_str()),
         ],
         "main.kor",
         "3\n9\n2\n5\n",
@@ -1176,4 +1174,98 @@ fn пример_сортировки_работает() {
     assert!(stdout.contains("По возрастанию:\n[2, 5, 9]\n"), "{}", stdout);
     assert!(stdout.contains("Минимум: 2"), "{}", stdout);
     assert!(stdout.contains("Максимум: 9"), "{}", stdout);
+}
+
+// --- встроенная сортировка ----------------------------------------------
+
+#[test]
+fn встроенная_сортировка_чисел() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>()
+    items.append(5)
+    items.append(-2)
+    items.append(10)
+    items.append(0)
+    items.append(-7)
+
+    sort(items)
+    print(items)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[-7, -2, 0, 5, 10]\n");
+}
+
+#[test]
+fn сортировка_float_и_строк() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<float>:values = list<float>()
+    values.append(2.5)
+    values.append(-1.5)
+    values.append(0)
+
+    sort(values)
+    print(values)
+
+    list<str>:names = list<str>()
+    names.append("б")
+    names.append("а")
+    names.append("в")
+
+    sort(names)
+    print(names)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[-1.5, 0.0, 2.5]\n[а, б, в]\n");
+}
+
+#[test]
+fn сортировка_пустого_списка() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>()
+    sort(items)
+    print(items)
+    print(items.len())
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[]\n0\n");
+}
+
+#[test]
+fn сортировка_не_списка_ошибка() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1
+    sort(x)
+}
+"#,
+    );
+    assert!(error.contains("sort сортирует список"), "{}", error);
+}
+
+#[test]
+fn встроенные_имена_нельзя_занять() {
+    let error = compile_error(
+        r#"
+fc sort(list<num>:items) -> void {
+}
+
+fc main() -> void {
+    print(1)
+}
+"#,
+    );
+    assert!(error.contains("занято встроенной функцией"), "{}", error);
 }

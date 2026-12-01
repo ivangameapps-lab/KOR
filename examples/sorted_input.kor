@@ -3,9 +3,8 @@
 // Запуск:
 //   korc run examples/sorted_input.kor
 //
-// Модули подключаются через add:. Путь считается от текущего файла.
+// Ввод вынесен в модуль: add: подключает файл, путь считается от этого файла.
 add: "lib/input.kor"
-add: "lib/sort.kor"
 
 fc main() -> void {
     num:count = read_count()
@@ -20,7 +19,8 @@ fc main() -> void {
     print("Введено:")
     print(numbers)
 
-    sort_numbers(numbers)
+    // Встроенная сортировка: на месте и без лишней памяти.
+    sort(numbers)
 
     print("По возрастанию:")
     print(numbers)
