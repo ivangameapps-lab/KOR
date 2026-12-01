@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.8");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.9");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error"
         ) {
             return Err(self
                 .error(
@@ -2977,6 +2977,159 @@ impl<'a> Emitter<'a> {
                 ty: target,
                 code,
                 owned: false,
+            });
+        }
+
+        // Сеть: TCP-клиент (Windows — Winsock2, Linux пока заглушка).
+        if name == "tcp_connect" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "tcp_connect принимает адрес и порт",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let host = self.emit_expr(&args[0])?;
+            if host.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Адрес должен быть строкой", line)
+                    .expected("str")
+                    .received(host.ty.name())
+                    .hint("Пример: tcp_connect(\"127.0.0.1\", 8080)"));
+            }
+            let port = self.emit_expr_as(&args[1], &Type::Num)?;
+            if port.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Порт должен быть целым числом", line)
+                    .expected("num")
+                    .received(port.ty.name()));
+            }
+            if host.owned {
+                self.temps.push((host.code.clone(), host.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_tcp_connect(ptr {}, i64 {})",
+                reg, host.code, port.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "tcp_send" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "tcp_send принимает сокет и текст",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let sock = self.emit_expr_as(&args[0], &Type::Num)?;
+            if sock.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Сокет — это число", line)
+                    .expected("num")
+                    .received(sock.ty.name()));
+            }
+            let text = self.emit_expr(&args[1])?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Отправлять можно только строку", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_tcp_send(i64 {}, ptr {})",
+                reg, sock.code, text.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "tcp_recv" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "tcp_recv принимает сокет и максимум байт",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let sock = self.emit_expr_as(&args[0], &Type::Num)?;
+            if sock.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Сокет — это число", line)
+                    .expected("num")
+                    .received(sock.ty.name()));
+            }
+            let limit = self.emit_expr_as(&args[1], &Type::Num)?;
+            if limit.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Максимум байт — целое число", line)
+                    .expected("num")
+                    .received(limit.ty.name()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_tcp_recv(i64 {}, i64 {})",
+                reg, sock.code, limit.code
+            ));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "tcp_close" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "tcp_close принимает сокет", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let sock = self.emit_expr_as(&args[0], &Type::Num)?;
+            if sock.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Сокет — это число", line)
+                    .expected("num")
+                    .received(sock.ty.name()));
+            }
+            self.line(&format!("call void @kor_tcp_close(i64 {})", sock.code));
+            return Ok(Self::void_value());
+        }
+
+        if name == "tcp_error" {
+            if !args.is_empty() {
+                return Err(self
+                    .error(ErrorKind::Compile, "tcp_error не принимает аргументов", line)
+                    .expected("0 аргументов")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let reg = self.reg();
+            self.line(&format!("{} = call ptr @kor_tcp_error()", reg));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
             });
         }
 

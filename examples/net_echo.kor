@@ -1,0 +1,33 @@
+// TCP-клиент: подключается, отправляет строку и печатает ответ.
+//
+// Запуск: korc run examples/net_echo.kor
+//
+// Чем проверить без интернета — поднять эхо-сервер в PowerShell:
+//   $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 9099)
+//   $l.Start(); $c = $l.AcceptTcpClient(); $s = $c.GetStream()
+//   $b = New-Object byte[] 64; $n = $s.Read($b, 0, 64); $s.Write($b, 0, $n)
+//   $c.Close(); $l.Stop()
+//
+// Сейчас поддерживается только IPv4-адрес строкой (DNS пока нет),
+// и только Windows (на Linux сеть — заглушка).
+
+fc main() -> void {
+    str:host = "127.0.0.1"
+    num:port = 9099
+
+    num:socket = tcp_connect(host, port)
+    if socket == 0 {
+        print("Не соединилось: " + tcp_error())
+        return
+    }
+    print("Соединение установлено")
+
+    num:sent = tcp_send(socket, "привет с KOR")
+    print("Отправлено байт: " + to_str(sent))
+
+    str:answer = tcp_recv(socket, 1024)
+    print("Ответ: " + answer)
+
+    tcp_close(socket)
+    print("Соединение закрыто")
+}

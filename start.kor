@@ -1,17 +1,16 @@
-add: io
-set_encoding := utf-8
-fc sorting() -> void {
-    list<num>:numbers = read_numbers()   // вводишь числа, пустая строка — конец
-    sort(numbers)
-    print(numbers)
-}
+fc main() -> void {
+    u8:byte = 250
+    u8:other = 10
+    print(byte + other)     // 4 — завернулось по 8 битам
 
+    i32:signed = -7
+    print(signed * 1000000) // -7000000
 
-num:sum = 0
-for i in 1..11 {
-    if i % 2 == 1 {
-        continue
-    }
-    sum = sum + i
+    print(to_u8(300))       // 44
+    print(to_i32(4294967295)) // -1
+
+    ptr<u8>:buffer = alloc<u8>(8)   // 8 байт
+    buffer[0] = to_u8(65)
+    print(buffer[0])                // 65
+    free buffer
 }
-print(sum)

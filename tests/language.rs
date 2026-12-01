@@ -1897,3 +1897,39 @@ fc main() -> void {
     );
     assert_eq!(stdout, "8080\n65535\n95\n");
 }
+// --- сеть ----------------------------------------------------------------
+
+#[test]
+fn tcp_клиент_и_эхо_сервер() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("не удалось открыть порт");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("нет соединения");
+        let mut buffer = [0u8; 4];
+        stream.read_exact(&mut buffer).expect("сервер не прочитал");
+        stream.write_all(&buffer).expect("сервер не ответил");
+        buffer
+    });
+
+    let source = format!(
+        "fc main() -> void {{\n    num:sock = tcp_connect(\"127.0.0.1\", {})\n    if sock == 0 {{\n        print(\"нет соединения\")\n        return\n    }}\n    print(tcp_send(sock, \"ping\"))\n    str:answer = tcp_recv(sock, 16)\n    print(answer)\n    tcp_close(sock)\n}}\n",
+        port
+    );
+    let (stdout, _, _) = run(&source, "");
+    let received = server.join().expect("сервер упал");
+    assert_eq!(&received, b"ping");
+    assert!(stdout.contains("4\n"), "{}", stdout);
+    assert!(stdout.contains("ping"), "{}", stdout);
+}
+
+#[test]
+fn tcp_ошибка_соединения() {
+    let source = "fc main() -> void {\n    num:sock = tcp_connect(\"127.0.0.1\", 1)\n    if sock == 0 {\n        print(\"fail: \" + tcp_error())\n    }\n}\n";
+    let (stdout, _, _) = run(source, "");
+    assert!(stdout.contains("fail:"), "{}", stdout);
+    assert!(stdout.contains("connect() failed"), "{}", stdout);
+}

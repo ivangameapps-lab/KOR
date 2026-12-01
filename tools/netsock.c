@@ -1,0 +1,107 @@
+/* Сеть KOR: TCP-клиент для Windows (Winsock2).
+ *
+ * Из этого файла генерируется src/netsock.windows.ll (tools/gen-netsock.ps1),
+ * который встраивается в компилятор. Для Linux пока заглушка в runtime.rs.
+ *
+ * Ошибки не роняют программу: функции возвращают 0 / -1 / пустую строку,
+ * а текст последней ошибки отдаёт kor_tcp_error().
+ */
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <string.h>
+
+typedef struct KorStr {
+    char *data;
+    long long len;
+    long long cap;
+    long long rc;
+} KorStr;
+
+extern void *kor_str_new(void *data, long long len);
+
+static int kor_net_started = 0;
+static char kor_net_error[256] = "no network calls yet";
+
+/* Без printf-семейства: только копирование текста ошибки. */
+static void kor_net_set_error(const char *prefix, int code) {
+    int index = 0;
+    (void)code;
+    while (prefix[index] != 0 && index < 200) {
+        kor_net_error[index] = prefix[index];
+        index += 1;
+    }
+    kor_net_error[index] = 0;
+}
+
+/* Подключение к IPv4-адресу: возвращает сокет или 0. */
+long long kor_tcp_connect(void *host_handle, long long port) {
+    KorStr *host = (KorStr *)host_handle;
+
+    if (!kor_net_started) {
+        WSADATA data;
+        if (WSAStartup(0x0202, &data) != 0) {
+            kor_net_set_error("WSAStartup failed", WSAGetLastError());
+            return 0;
+        }
+        kor_net_started = 1;
+    }
+
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_port = htons((unsigned short)port);
+    if (inet_pton(AF_INET, host->data, &address.sin_addr) != 1) {
+        kor_net_set_error("bad IPv4 address", 0);
+        return 0;
+    }
+
+    SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (handle == INVALID_SOCKET) {
+        kor_net_set_error("socket() failed", WSAGetLastError());
+        return 0;
+    }
+    if (connect(handle, (struct sockaddr *)&address, (int)sizeof address) != 0) {
+        kor_net_set_error("connect() failed", WSAGetLastError());
+        closesocket(handle);
+        return 0;
+    }
+    return (long long)handle;
+}
+
+/* Отправка строки: число отправленных байт или -1. */
+long long kor_tcp_send(long long handle, void *text_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    int sent = send((SOCKET)handle, text->data, (int)text->len, 0);
+    if (sent == SOCKET_ERROR) {
+        kor_net_set_error("send() failed", WSAGetLastError());
+        return -1;
+    }
+    return (long long)sent;
+}
+
+/* Чтение до max байт: строка (возможно пустая). */
+void *kor_tcp_recv(long long handle, long long max_bytes) {
+    static char buffer[65536];
+    int limit = (int)(max_bytes <= 0 ? 4096 : max_bytes);
+    if (limit > (int)sizeof buffer) {
+        limit = (int)sizeof buffer;
+    }
+    int got = recv((SOCKET)handle, buffer, limit, 0);
+    if (got <= 0) {
+        if (got < 0) {
+            kor_net_set_error("recv() failed", WSAGetLastError());
+        }
+        return kor_str_new(buffer, 0);
+    }
+    return kor_str_new(buffer, (long long)got);
+}
+
+void kor_tcp_close(long long handle) {
+    closesocket((SOCKET)handle);
+}
+
+/* Текст последней ошибки сети. */
+void *kor_tcp_error(void) {
+    return kor_str_new(kor_net_error, (long long)strlen(kor_net_error));
+}

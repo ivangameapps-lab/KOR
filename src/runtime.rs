@@ -70,6 +70,38 @@ fn string_constant(name: &str, text: &str) -> String {
 /// к платформе: в нём нет ни заголовков, ни вариативных функций.
 const CONTAINERS: &str = include_str!("containers.ll");
 
+/// Сеть под Windows: IR, сгенерированный из tools/netsock.c.
+const NETSOCK_WINDOWS: &str = include_str!("netsock.windows.ll");
+
+/// Заглушка сети для Linux: функции есть, но соединений не делают.
+const NETSOCK_LINUX_STUB: &str = r#"
+; ===== Сеть KOR: заглушка для Linux =====
+@.kor.net.empty = private unnamed_addr constant [1 x i8] c"\00"
+@.kor.net.stub = private unnamed_addr constant [45 x i8] c"network is not available on this platform yet"
+define i64 @kor_tcp_connect(ptr %host, i64 %port) {
+entry:
+  ret i64 0
+}
+define i64 @kor_tcp_send(i64 %handle, ptr %text) {
+entry:
+  ret i64 -1
+}
+define ptr @kor_tcp_recv(i64 %handle, i64 %max) {
+entry:
+  %s = call ptr @kor_str_new(ptr @.kor.net.empty, i64 0)
+  ret ptr %s
+}
+define void @kor_tcp_close(i64 %handle) {
+entry:
+  ret void
+}
+define ptr @kor_tcp_error() {
+entry:
+  %s = call ptr @kor_str_new(ptr @.kor.net.stub, i64 45)
+  ret ptr %s
+}
+"#;
+
 /// Собирает модуль рантайма.
 pub fn runtime_module(target: Target) -> String {
     let mut out = String::new();
@@ -175,6 +207,10 @@ pub fn runtime_module(target: Target) -> String {
     // Контейнеры идут последними: в сгенерированном файле нет метаданных,
     // но порядок всё равно фиксируем, чтобы не зависеть от этого.
     out.push_str(CONTAINERS);
+    match target {
+        Target::Windows => out.push_str(NETSOCK_WINDOWS),
+        Target::Linux => out.push_str(NETSOCK_LINUX_STUB),
+    }
     out
 }
 
@@ -183,6 +219,15 @@ fn platform_streams(target: Target) -> String {
     match target {
         Target::Windows => {
             "declare ptr @__acrt_iob_func(i32)\n\
+             declare i32 @WSAStartup(i16, ptr)\n\
+             declare i32 @WSAGetLastError()\n\
+             declare i64 @socket(i32, i32, i32)\n\
+             declare i32 @connect(i64, ptr, i32)\n\
+             declare i64 @send(i64, ptr, i64, i32)\n\
+             declare i64 @recv(i64, ptr, i64, i32)\n\
+             declare i32 @closesocket(i64)\n\
+             declare i16 @htons(i16)\n\
+             declare i32 @inet_pton(i32, ptr, ptr)\n\
              define ptr @kor_stdin() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 0)\n  ret ptr %p\n}\n\
              define ptr @kor_stdout() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 1)\n  ret ptr %p\n}\n\
              define ptr @kor_stderr() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 2)\n  ret ptr %p\n}\n"

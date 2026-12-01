@@ -71,6 +71,8 @@ pub fn link_executable(ir_path: &Path, exe_path: &Path) -> Result<(), String> {
 
     if cfg!(windows) {
         command.arg("-fuse-ld=lld");
+        // Сеть KOR использует Winsock2.
+        command.arg("-lws2_32");
     }
 
     let status = command
