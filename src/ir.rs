@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.11");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.12");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept"
         ) {
             return Err(self
                 .error(
@@ -3104,6 +3104,52 @@ impl<'a> Emitter<'a> {
             }
             self.line(&format!("call void @kor_thread_sleep(i64 {})", millis.code));
             return Ok(Self::void_value());
+        }
+
+        // Сеть: сервер.
+        if name == "tcp_listen" || name == "tcp_accept" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает один аргумент", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let value = self.emit_expr_as(&args[0], &Type::Num)?;
+            if value.ty != Type::Num {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        if name == "tcp_listen" {
+                            "Порт — целое число"
+                        } else {
+                            "Слушающий сокет — число"
+                        },
+                        line,
+                    )
+                    .expected("num")
+                    .received(value.ty.name()));
+            }
+            let reg = self.reg();
+            if name == "tcp_listen" {
+                self.line(&format!(
+                    "{} = call i64 @kor_tcp_listen(i64 {})",
+                    reg, value.code
+                ));
+            } else {
+                self.line(&format!(
+                    "{} = call i64 @kor_tcp_accept(i64 {})",
+                    reg, value.code
+                ));
+            }
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
         }
 
         // Сеть: TCP-клиент (Windows — Winsock2, Linux пока заглушка).

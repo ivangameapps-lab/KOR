@@ -2061,3 +2061,74 @@ fc main() -> void {
     );
     assert!(error.contains("должен быть указателем"), "{}", error);
 }
+#[test]
+fn tcp_сервер_отвечает_http() {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    let port = 8093;
+    let source = format!(
+        r#"add: net
+
+fc main() -> void {{
+    num:server = tcp_listen({})
+    if server == 0 {{
+        print("listen failed")
+        return
+    }}
+
+    num:client = tcp_accept(server)
+    if client == 0 {{
+        return
+    }}
+
+    str:request = tcp_recv(client, 2048)
+    http_reply(client, "<h1>KOR</h1>")
+    tcp_close(client)
+    tcp_close(server)
+}}
+"#,
+        port
+    );
+
+    let directory = write_project(&[("main.kor", source.as_str())], "main.kor");
+    fs::create_dir_all(directory.join("lib")).expect("не удалось создать lib");
+    fs::write(directory.join("lib").join("net.kor"), stdlib("net.kor"))
+        .expect("не удалось положить net.kor");
+    let ir = compile_file(&directory.join("main.kor"), Target::host())
+        .unwrap_or_else(|error| panic!("сервер не собрался:\n{}", error.render()));
+    let ir_path = directory.join("srv.ll");
+    let exe_path = directory.join("srv.exe");
+    fs::write(&ir_path, ir).expect("не удалось записать .ll");
+    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать сервер");
+
+    let mut child = std::process::Command::new(&exe_path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("не удалось запустить сервер");
+
+    let mut connected = None;
+    for _ in 0..60 {
+        if let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) {
+            connected = Some(stream);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let mut stream = connected.expect("сервер не поднялся");
+
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: test\r\n\r\n")
+        .expect("не отправил запрос");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("не прочитал ответ");
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = fs::remove_dir_all(&directory);
+
+    assert!(response.contains("HTTP/1.1 200 OK"), "{}", response);
+    assert!(response.contains("<h1>KOR</h1>"), "{}", response);
+}

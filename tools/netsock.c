@@ -97,6 +97,56 @@ void *kor_tcp_recv(long long handle, long long max_bytes) {
     return kor_str_new(buffer, (long long)got);
 }
 
+/* Открывает слушающий сокет на порту: возвращает handle или 0. */
+long long kor_tcp_listen(long long port) {
+    if (!kor_net_started) {
+        WSADATA data;
+        if (WSAStartup(0x0202, &data) != 0) {
+            kor_net_set_error("WSAStartup failed", WSAGetLastError());
+            return 0;
+        }
+        kor_net_started = 1;
+    }
+
+    SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (handle == INVALID_SOCKET) {
+        kor_net_set_error("socket() failed", WSAGetLastError());
+        return 0;
+    }
+
+    BOOL reuse = 1;
+    setsockopt(handle, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse, sizeof reuse);
+
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(0);
+    address.sin_port = htons((unsigned short)port);
+    if (bind(handle, (struct sockaddr *)&address, (int)sizeof address) != 0) {
+        kor_net_set_error("bind() failed", WSAGetLastError());
+        closesocket(handle);
+        return 0;
+    }
+    if (listen(handle, 16) != 0) {
+        kor_net_set_error("listen() failed", WSAGetLastError());
+        closesocket(handle);
+        return 0;
+    }
+    return (long long)handle;
+}
+
+/* Ждёт клиента и возвращает сокет или 0. */
+long long kor_tcp_accept(long long listener) {
+    struct sockaddr_in address;
+    int length = (int)sizeof address;
+    SOCKET client = accept((SOCKET)listener, (struct sockaddr *)&address, &length);
+    if (client == INVALID_SOCKET) {
+        kor_net_set_error("accept() failed", WSAGetLastError());
+        return 0;
+    }
+    return (long long)client;
+}
+
 void kor_tcp_close(long long handle) {
     closesocket((SOCKET)handle);
 }

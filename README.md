@@ -181,7 +181,7 @@ code .
 * Импорт `add: файл` — функции из другого файла программы; стандартная библиотека в `lib/`.
 * Файлы: `read_file`, `write_file`, `append_file`, `file_exists`.
 * Потоки: `thread_start`, `thread_join`, `thread_sleep`; библиотека `threading_cores` (Windows; Linux — заглушка).
-* Сеть: TCP-клиент `tcp_connect`, `tcp_send`, `tcp_recv`, `tcp_close`, ошибки через `tcp_error()` (Windows; Linux — позже); HTTP-клиент `lib/net.kor`: `http_get`, `http_headers`, `http_body`.
+* Сеть: TCP-клиент `tcp_connect`, `tcp_send`, `tcp_recv`, `tcp_close`, ошибки через `tcp_error()` (Windows; Linux — позже); TCP-сервер `tcp_listen`/`tcp_accept`; HTTP в `lib/net.kor`: `http_get`, `http_headers`, `http_body`, `http_reply`.
 * Контейнеры: `list<num>` и `dict<str, num>` — создание, индексация, методы
   (`append`, `len`, `get`, `set`, `pop`, `keys`, ...), печать целиком и
   встроенная сортировка `sort(items)` на месте.
@@ -243,7 +243,7 @@ fc main() -> void {
 cargo test
 ```
 
-118 тестов: проверка типов, точные целые, контейнеры, импорт, кодировка, циклы, память, файлы, сеть, HTTP, строки, стандартная библиотека, ввод и сортировка, сообщения об ошибках, а также полный цикл
+119 тестов: проверка типов, точные целые, контейнеры, импорт, кодировка, циклы, память, файлы, сеть, HTTP, строки, стандартная библиотека, ввод и сортировка, сообщения об ошибках, а также полный цикл
 `KOR → IR → машинный код → запуск` (нужен clang).
 
 ## Структура проекта

@@ -46,3 +46,9 @@ fc http_body(str:response) -> str {
     }
     return str_slice(response, split + 4, len(response))
 }
+
+/// Отвечает клиенту страницей: HTTP 200 с корректной длиной в байтах.
+fc http_reply(num:client, str:body) -> void {
+    str:response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + to_str(len(body)) + "\r\nConnection: close\r\n\r\n" + body
+    tcp_send(client, response)
+}
