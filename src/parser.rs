@@ -704,6 +704,12 @@ impl Parser {
         if next.op() == Some("=") {
             return true;
         }
+        // Составные присваивания: `x += 1`, `x -= 1`, ...
+        if let Some(operator) = next.op() {
+            if operator == "+=" || operator == "-=" || operator == "*=" || operator == "%=" {
+                return true;
+            }
+        }
         // `p.x = ...` — запись поля структуры.
         if next.op() == Some(".") {
             let field = self.tokens.get(self.pos + 2);
@@ -803,11 +809,43 @@ impl Parser {
             });
         }
 
-        self.expect_op("=")?;
-        let value = self.parse_expr(0)?;
+        let operator = self.current().op().unwrap_or("").to_string();
+        if operator == "=" {
+            self.advance();
+            let value = self.parse_expr(0)?;
+            return Ok(Stmt::Assign {
+                name,
+                value,
+                line: name_token.line,
+            });
+        }
+
+        let binary_op = match operator.as_str() {
+            "+=" => BinOp::Add,
+            "-=" => BinOp::Sub,
+            "*=" => BinOp::Mul,
+            "%=" => BinOp::Mod,
+            _ => {
+                return Err(self
+                    .error("Ожидалось = или составное присваивание", &name_token)
+                    .expected("=")
+                    .received(operator));
+            }
+        };
+        self.advance();
+        let right = self.parse_expr(0)?;
+        let left = Expr::Var {
+            name: name.clone(),
+            line: name_token.line,
+        };
         Ok(Stmt::Assign {
             name,
-            value,
+            value: Expr::Binary {
+                op: binary_op,
+                left: Box::new(left),
+                right: Box::new(right),
+                line: name_token.line,
+            },
             line: name_token.line,
         })
     }
