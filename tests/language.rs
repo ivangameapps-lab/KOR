@@ -1450,3 +1450,136 @@ fn файл_не_в_utf8_ошибка() {
     };
     assert!(error.contains("не в кодировке UTF-8"), "{}", error);
 }
+// --- циклы: break, continue, диапазон ------------------------------------
+
+#[test]
+fn break_и_continue_в_while() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:i = 0
+    while i < 10 {
+        i = i + 1
+        if i == 3 {
+            continue
+        }
+        if i == 6 {
+            break
+        }
+        print(i)
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "1\n2\n4\n5\n");
+}
+
+#[test]
+fn break_и_continue_в_списке() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<str>:names = list<str>()
+    names.append("a")
+    names.append("b")
+    names.append("c")
+
+    for name in names {
+        if name == "b" {
+            continue
+        }
+        if name == "c" {
+            break
+        }
+        print(name)
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "a\n");
+}
+
+#[test]
+fn диапазон_for() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    for i in 0..3 {
+        print(i)
+    }
+
+    for i in 5..5 {
+        print(i)
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "0\n1\n2\n");
+}
+
+#[test]
+fn диапазон_с_continue() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:sum = 0
+    for i in 1..11 {
+        if i % 2 == 1 {
+            continue
+        }
+        sum = sum + i
+    }
+    print(sum)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "30\n");
+}
+
+#[test]
+fn вложенные_циклы_break_внутренний() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    for i in 0..2 {
+        for j in 0..3 {
+            if j == 1 {
+                break
+            }
+            print(to_str(i) + to_str(j))
+        }
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "00\n10\n");
+}
+
+#[test]
+fn break_вне_цикла_ошибка() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    break
+}
+"#,
+    );
+    assert!(error.contains("break вне цикла"), "{}", error);
+}
+
+#[test]
+fn continue_вне_цикла_ошибка() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    continue
+}
+"#,
+    );
+    assert!(error.contains("continue вне цикла"), "{}", error);
+}

@@ -88,6 +88,18 @@ pub enum Stmt {
         body: Block,
         line: usize,
     },
+    /// `for i in 0..n { }`
+    ForRange {
+        var: String,
+        start: Box<Expr>,
+        end: Box<Expr>,
+        body: Block,
+        line: usize,
+    },
+    /// `break` — выйти из ближайшего цикла.
+    Break { line: usize },
+    /// `continue` — перейти к следующей итерации.
+    Continue { line: usize },
     /// `return значение`
     Return {
         value: Option<Expr>,
@@ -119,6 +131,9 @@ impl Stmt {
             | Stmt::If { line, .. }
             | Stmt::While { line, .. }
             | Stmt::For { line, .. }
+            | Stmt::ForRange { line, .. }
+            | Stmt::Break { line }
+            | Stmt::Continue { line }
             | Stmt::Return { line, .. }
             | Stmt::Print { line, .. }
             | Stmt::Free { line, .. }

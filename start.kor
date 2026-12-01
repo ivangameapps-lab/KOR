@@ -1,7 +1,13 @@
 add: io
-
-fc main() -> void {
+set_encoding := utf-8
+fc sorting() -> void {
     list<num>:numbers = read_numbers()   // вводишь числа, пустая строка — конец
     sort(numbers)
     print(numbers)
+}
+fc main() ->void{
+    print("enter what do you wahnt:")
+     num:choose=in
+     if choose == 1{sorting()}
+     else {print("nothing")}
 }

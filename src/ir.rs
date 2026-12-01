@@ -75,6 +75,15 @@ struct Signature {
     return_type: Type,
 }
 
+/// Контекст цикла — куда прыгать по break и continue.
+#[derive(Clone)]
+struct LoopInfo {
+    break_label: String,
+    continue_label: String,
+    /// Сколько областей видимости оставить при выходе из цикла.
+    scope_depth: usize,
+}
+
 /// Генератор LLVM IR.
 pub struct Emitter<'a> {
     file: &'a str,
@@ -93,6 +102,7 @@ pub struct Emitter<'a> {
     label_counter: usize,
     func_index: usize,
     temps: Vec<(String, Type)>,
+    loops: Vec<LoopInfo>,
     terminated: bool,
     current_function: String,
 }
@@ -114,6 +124,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         label_counter: 0,
         func_index: 0,
         temps: Vec::new(),
+        loops: Vec::new(),
         terminated: false,
         current_function: String::new(),
     };
@@ -155,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.4.1");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.5");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -470,6 +481,24 @@ impl<'a> Emitter<'a> {
             let reg = self.reg();
             self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
             self.emit_release(ty, &reg);
+        }
+    }
+
+    /// Освобождает переменные всех областей, начиная с глубины depth.
+    /// Нужно при break/continue: выходим из вложенных блоков досрочно.
+    fn emit_releases_above(&mut self, depth: usize) {
+        let scopes: Vec<Vec<(String, Type)>> = self
+            .scopes
+            .iter()
+            .skip(depth)
+            .map(|scope| scope.ref_locals.clone())
+            .collect();
+        for slots in scopes.iter().rev() {
+            for (slot, ty) in slots.iter().rev() {
+                let reg = self.reg();
+                self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
+                self.emit_release(ty, &reg);
+            }
         }
     }
 
@@ -842,7 +871,13 @@ impl<'a> Emitter<'a> {
                     condition.code, body_label, end_label
                 ));
                 self.line(&format!("{}:", body_label));
+                self.loops.push(LoopInfo {
+                    break_label: end_label.clone(),
+                    continue_label: cond_label.clone(),
+                    scope_depth: self.scopes.len(),
+                });
                 let terminated = self.emit_block(body)?;
+                self.loops.pop();
                 if !terminated {
                     self.line(&format!("br label %{}", cond_label));
                 }
@@ -857,6 +892,44 @@ impl<'a> Emitter<'a> {
                 body,
                 line,
             } => self.emit_for(var, iterable, body, *line),
+
+            Stmt::ForRange {
+                var,
+                start,
+                end,
+                body,
+                line,
+            } => self.emit_for_range(var, start, end, body, *line),
+
+            Stmt::Break { line } => {
+                let info = match self.loops.last() {
+                    Some(info) => info.clone(),
+                    None => {
+                        return Err(self
+                            .error(ErrorKind::Compile, "break вне цикла", *line)
+                            .hint("break работает только внутри while или for."))
+                    }
+                };
+                self.emit_releases_above(info.scope_depth);
+                self.line(&format!("br label %{}", info.break_label));
+                self.terminated = true;
+                Ok(true)
+            }
+
+            Stmt::Continue { line } => {
+                let info = match self.loops.last() {
+                    Some(info) => info.clone(),
+                    None => {
+                        return Err(self
+                            .error(ErrorKind::Compile, "continue вне цикла", *line)
+                            .hint("continue работает только внутри while или for."))
+                    }
+                };
+                self.emit_releases_above(info.scope_depth);
+                self.line(&format!("br label %{}", info.continue_label));
+                self.terminated = true;
+                Ok(true)
+            }
 
             Stmt::Return { value, line } => {
                 let return_type = self
@@ -1480,6 +1553,7 @@ impl<'a> Emitter<'a> {
 
         let cond_label = self.label("for.cond");
         let body_label = self.label("for.body");
+        let step_label = self.label("for.step");
         let end_label = self.label("for.end");
 
         self.line(&format!("br label %{}", cond_label));
@@ -1504,6 +1578,7 @@ impl<'a> Emitter<'a> {
             vars: HashMap::new(),
             ref_locals: Vec::new(),
         });
+        let loop_depth = self.scopes.len() - 1;
         let item_slot = self.declare(var, (*element).clone(), false, line)?;
         let word = self.reg();
         self.line(&format!(
@@ -1521,24 +1596,125 @@ impl<'a> Emitter<'a> {
             item_slot
         ));
 
+        self.loops.push(LoopInfo {
+            break_label: end_label.clone(),
+            continue_label: step_label.clone(),
+            scope_depth: loop_depth,
+        });
+
         let terminated = self.emit_block(body)?;
         if !terminated {
             self.emit_scope_releases();
+            self.line(&format!("br label %{}", step_label));
         }
+        self.loops.pop();
         self.scopes.pop();
 
-        if !terminated {
-            let next = self.reg();
-            self.line(&format!("{} = add i64 {}, 1", next, index));
-            self.line(&format!("store i64 {}, ptr %{}", next, index_slot));
-            self.line(&format!("br label %{}", cond_label));
-        }
+        // Шаг цикла: сюда приходит и обычное завершение тела, и continue.
+        self.line(&format!("{}:", step_label));
+        let next = self.reg();
+        self.line(&format!("{} = add i64 {}, 1", next, index));
+        self.line(&format!("store i64 {}, ptr %{}", next, index_slot));
+        self.line(&format!("br label %{}", cond_label));
+
         self.line(&format!("{}:", end_label));
         // Временный список (например, ages.keys()) живёт до конца цикла:
         // освобождать его раньше нельзя, тело цикла к нему обращается.
         if value.owned {
             self.emit_release(&value.ty, &value.code);
         }
+        self.terminated = false;
+        Ok(false)
+    }
+
+    /// `for i in 0..n { ... }` — диапазон [0, n).
+    fn emit_for_range(
+        &mut self,
+        var: &str,
+        start: &Expr,
+        end: &Expr,
+        body: &Block,
+        line: usize,
+    ) -> Result<bool, KorError> {
+        let start_value = self.emit_expr(start)?;
+        if start_value.ty != Type::Num {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    "Начало диапазона должно быть целым числом",
+                    line,
+                )
+                .expected("num")
+                .received(start_value.ty.name())
+                .hint("Пример: for i in 0..10 { print(i) }"));
+        }
+        let end_value = self.emit_expr(end)?;
+        if end_value.ty != Type::Num {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    "Конец диапазона должен быть целым числом",
+                    line,
+                )
+                .expected("num")
+                .received(end_value.ty.name())
+                .hint("Пример: for i in 0..10 { print(i) }"));
+        }
+
+        let index_slot = self.slot(Type::Num);
+        self.line(&format!(
+            "store i64 {}, ptr %{}",
+            start_value.code, index_slot
+        ));
+
+        self.scopes.push(Scope {
+            vars: HashMap::new(),
+            ref_locals: Vec::new(),
+        });
+        let loop_depth = self.scopes.len() - 1;
+        let var_slot = self.declare(var, Type::Num, false, line)?;
+
+        let cond_label = self.label("range.cond");
+        let body_label = self.label("range.body");
+        let step_label = self.label("range.step");
+        let end_label = self.label("range.end");
+
+        self.line(&format!("br label %{}", cond_label));
+        self.line(&format!("{}:", cond_label));
+        let index = self.reg();
+        self.line(&format!("{} = load i64, ptr %{}", index, index_slot));
+        let more = self.reg();
+        self.line(&format!(
+            "{} = icmp slt i64 {}, {}",
+            more, index, end_value.code
+        ));
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}",
+            more, body_label, end_label
+        ));
+        self.line(&format!("{}:", body_label));
+        self.line(&format!("store i64 {}, ptr %{}", index, var_slot));
+
+        self.loops.push(LoopInfo {
+            break_label: end_label.clone(),
+            continue_label: step_label.clone(),
+            scope_depth: loop_depth,
+        });
+
+        let terminated = self.emit_block(body)?;
+        if !terminated {
+            self.line(&format!("br label %{}", step_label));
+        }
+        self.loops.pop();
+        self.scopes.pop();
+
+        self.line(&format!("{}:", step_label));
+        let next = self.reg();
+        self.line(&format!("{} = add i64 {}, 1", next, index));
+        self.line(&format!("store i64 {}, ptr %{}", next, index_slot));
+        self.line(&format!("br label %{}", cond_label));
+
+        self.line(&format!("{}:", end_label));
         self.terminated = false;
         Ok(false)
     }

@@ -495,6 +495,16 @@ impl Parser {
                 "if" => return self.parse_if(),
                 "while" => return self.parse_while(),
                 "for" => return self.parse_for(),
+                "break" => {
+                    let start = self.current();
+                    self.expect_keyword("break")?;
+                    return Ok(Stmt::Break { line: start.line });
+                }
+                "continue" => {
+                    let start = self.current();
+                    self.expect_keyword("continue")?;
+                    return Ok(Stmt::Continue { line: start.line });
+                }
                 "return" => return self.parse_return(),
                 "print" => return self.parse_print(),
                 "free" => return self.parse_free(),
@@ -649,12 +659,27 @@ impl Parser {
                 .received(self.current().describe())
                 .hint("Пример: for item in items { print(item) }"));
         }
-        self.advance();
-        let iterable = self.parse_expr(0)?;
+        self.advance(); // in
+        let first = self.parse_expr(0)?;
+
+        // `for i in 0..n` — диапазон чисел.
+        if self.current().op() == Some("..") {
+            self.advance();
+            let end = self.parse_expr(0)?;
+            let body = self.parse_block()?;
+            return Ok(Stmt::ForRange {
+                var: name_token.ident().unwrap_or("").to_string(),
+                start: Box::new(first),
+                end: Box::new(end),
+                body,
+                line: start.line,
+            });
+        }
+
         let body = self.parse_block()?;
         Ok(Stmt::For {
             var: name_token.ident().unwrap_or("").to_string(),
-            iterable: Box::new(iterable),
+            iterable: Box::new(first),
             body,
             line: start.line,
         })
