@@ -141,6 +141,10 @@ pub fn runtime_module(target: Target) -> String {
         "KOR ERROR\n\nFile: %s\nLine: %d\n\nMemory error\n\nUse of freed memory.\n",
     ));
     out.push_str(&string_constant(
+        ".kor.err.rangeval",
+        "KOR ERROR\n\nFile: %s\nLine: %d\n\nType error\n\nValue %lld is out of range %lld..%lld.\n",
+    ));
+    out.push_str(&string_constant(
         ".kor.err.range",
         "KOR ERROR\n\nFile: %s\nLine: %d\n\nMemory error\n\nIndex out of the memory block bounds.\n",
     ));
@@ -882,6 +886,14 @@ bad:
   %r = call i32 @fprintf(ptr %err, ptr @.kor.err.float, ptr %file, i32 %line, ptr %data)
   call void @exit(i32 1)
   ret double 0.0
+}
+
+define void @kor_range_error(ptr %file, i32 %line, i64 %value, i64 %min, i64 %max) {
+entry:
+  %err = call ptr @kor_stderr()
+  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.rangeval, ptr %file, i32 %line, i64 %value, i64 %min, i64 %max)
+  call void @exit(i32 1)
+  ret void
 }
 
 define void @kor_div_zero(ptr %file, i32 %line) {

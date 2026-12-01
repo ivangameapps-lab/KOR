@@ -8,8 +8,14 @@
 /// Базовые типы KOR.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
-    /// Целое число.
+    /// Целое число (64 бита).
     Num,
+    /// Беззнаковое 8-битное: байт.
+    U8,
+    /// Беззнаковое 16-битное.
+    U16,
+    /// Знаковое 32-битное.
+    I32,
     /// Дробное число.
     Float,
     /// Строка.
@@ -35,6 +41,9 @@ impl Type {
     pub fn name(&self) -> String {
         match self {
             Type::Num => "num".to_string(),
+            Type::U8 => "u8".to_string(),
+            Type::U16 => "u16".to_string(),
+            Type::I32 => "i32".to_string(),
             Type::Float => "float".to_string(),
             Type::Str => "str".to_string(),
             Type::Bool => "bool".to_string(),
@@ -47,20 +56,42 @@ impl Type {
         }
     }
 
-    /// Числовой ли тип (num или float).
+    /// Числовой ли тип (целые и float).
     pub fn is_numeric(&self) -> bool {
-        matches!(self, Type::Num | Type::Float)
+        matches!(self, Type::Num | Type::U8 | Type::U16 | Type::I32 | Type::Float)
+    }
+
+    /// Дробный ли тип.
+    pub fn is_float(&self) -> bool {
+        matches!(self, Type::Float)
+    }
+
+    /// Целый ли тип (num, u8, u16, i32).
+    pub fn is_integer(&self) -> bool {
+        matches!(self, Type::Num | Type::U8 | Type::U16 | Type::I32)
+    }
+
+    /// Размер одного элемента в байтах — для ptr<T>.
+    pub fn element_size(&self) -> u64 {
+        match self {
+            Type::U8 => 1,
+            Type::U16 => 2,
+            Type::I32 => 4,
+            _ => 8,
+        }
     }
 
     /// Тип, к которому приводится арифметика двух числовых операндов.
     ///
     /// num и float смешиваются: результат всегда float.
     pub fn numeric_result(&self, other: &Type) -> Type {
-        if *self == Type::Num && *other == Type::Num {
-            Type::Num
-        } else {
-            Type::Float
+        if self.is_float() || other.is_float() {
+            return Type::Float;
         }
+        if self == other {
+            return self.clone();
+        }
+        Type::Num
     }
 
     /// Можно ли сравнивать значения этих типов.
@@ -121,7 +152,7 @@ impl Type {
     pub fn is_scalar_element(&self) -> bool {
         matches!(
             self,
-            Type::Num | Type::Float | Type::Str | Type::Bool | Type::None
+            Type::Num | Type::U8 | Type::U16 | Type::I32 | Type::Float | Type::Str | Type::Bool | Type::None
         )
     }
 }
@@ -130,6 +161,9 @@ impl Type {
 pub fn from_keyword(word: &str) -> Option<Type> {
     match word {
         "num" => Some(Type::Num),
+        "u8" => Some(Type::U8),
+        "u16" => Some(Type::U16),
+        "i32" => Some(Type::I32),
         "float" => Some(Type::Float),
         "str" => Some(Type::Str),
         "bool" => Some(Type::Bool),
@@ -144,7 +178,7 @@ pub fn from_keyword(word: &str) -> Option<Type> {
 pub fn is_type_keyword(word: &str) -> bool {
     matches!(
         word,
-        "num" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
+        "num" | "u8" | "u16" | "i32" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
     )
 }
 

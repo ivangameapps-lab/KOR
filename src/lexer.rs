@@ -74,7 +74,7 @@ impl Token {
 pub const KEYWORDS: &[&str] = &[
     "fc", "fn", "if", "elif", "else", "while", "for", "break", "continue", "return", "in", "true", "false", "none",
     "alloc", "free", "print", "and", "or", "not", "div", "const", "num", "float", "str", "bool",
-    "ptr", "void", "list", "dict",
+    "u8", "u16", "i32", "ptr", "void", "list", "dict",
 ];
 
 /// Единицы измерения памяти.

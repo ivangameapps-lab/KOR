@@ -450,10 +450,10 @@ impl Parser {
                 if self.current().op() == Some("<") {
                     self.advance();
                     let element = self.parse_type(false)?;
-                    if element != Type::Num && element != Type::Float {
+                    if !element.is_numeric() {
                         return Err(self
-                            .error("ptr<T> поддерживает только num и float", &self.current())
-                            .expected("num | float")
+                            .error("ptr<T> поддерживает только числовые типы", &self.current())
+                            .expected("num | u8 | u16 | i32 | float")
                             .received(element.name())
                             .hint("Байтовый блок — это просто ptr: ptr:data = alloc(128)."));
                     }
@@ -1093,10 +1093,10 @@ impl Parser {
         if self.current().op() == Some("<") {
             self.advance();
             let ty = self.parse_type(false)?;
-            if ty != Type::Num && ty != Type::Float {
+            if !ty.is_numeric() {
                 return Err(self
-                    .error("alloc<T> поддерживает только num и float", &self.current())
-                    .expected("num | float")
+                    .error("alloc<T> поддерживает только числовые типы", &self.current())
+                    .expected("num | u8 | u16 | i32 | float")
                     .received(ty.name())
                     .hint("Пример: ptr<num>:data = alloc<num>(1024)"));
             }

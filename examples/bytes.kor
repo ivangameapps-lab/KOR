@@ -1,0 +1,24 @@
+﻿// Байтовый буфер: массив u8, как в C.
+//
+// Запуск: korc run examples/bytes.kor
+fc main() -> void {
+    ptr<u8>:buffer = alloc<u8>(8)
+
+    num:i = 0
+    while i < 8 {
+        buffer[i] = to_u8(i * 16)
+        i = i + 1
+    }
+
+    num:sum = 0
+    for j in 0..8 {
+        sum = sum + buffer[j]
+    }
+
+    print("Сумма байтов:")
+    print(sum)
+    print("Последний:")
+    print(buffer[7])
+
+    free buffer
+}

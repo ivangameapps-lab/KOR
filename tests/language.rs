@@ -1657,7 +1657,7 @@ fc main() -> void {
 }
 
 #[test]
-fn ptr_только_для_num_и_float() {
+fn ptr_только_числовые_типы() {
     let error = compile_error(
         r#"
 fc main() -> void {
@@ -1665,7 +1665,7 @@ fc main() -> void {
 }
 "#,
     );
-    assert!(error.contains("ptr<T> поддерживает только num и float"), "{}", error);
+    assert!(error.contains("ptr<T> поддерживает только числовые типы"), "{}", error);
 }
 
 #[test]
@@ -1784,4 +1784,116 @@ fn чтение_отсутствующего_файла_ошибка() {
     let (_, stderr, code) = run(&source, "");
     assert_ne!(code, 0);
     assert!(stderr.contains("Cannot open file for reading"), "{}", stderr);
+}
+// --- точные целые типы u8/u16/i32 ----------------------------------------
+
+#[test]
+fn u8_переполняется_по_восьми_битам() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    u8:a = 250
+    u8:b = 10
+    u8:sum = a + b
+    print(sum)
+    print(a + 1)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "4\n251\n");
+}
+
+#[test]
+fn i32_знаковый() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    i32:x = -7
+    print(x)
+    print(x * 1000000)
+    print(to_i32(4294967295))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "-7\n-7000000\n-1\n");
+}
+
+#[test]
+fn литерал_вне_диапазона_ошибка() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    u8:x = 300
+}
+"#,
+    );
+    assert!(error.contains("не влезает в u8"), "{}", error);
+}
+
+#[test]
+fn ввод_u8_и_проверка_диапазона() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    u8:x = in\n    print(x)\n}\n",
+        "200\n",
+    );
+    assert_eq!(stdout, "200\n");
+
+    let (_, stderr, code) = run(
+        "fc main() -> void {\n    u8:x = in\n    print(x)\n}\n",
+        "300\n",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("out of range"), "{}", stderr);
+}
+
+#[test]
+fn массив_байтов() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr<u8>:bytes = alloc<u8>(4)
+    bytes[0] = 65
+    bytes[1] = 66
+    bytes[2] = 200
+    bytes[3] = 255
+
+    num:sum = 0
+    for i in 0..4 {
+        sum = sum + to_num(bytes[i])
+    }
+    print(sum)
+    print(bytes[0])
+    print(bytes[3])
+    free bytes
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "586\n65\n255\n");
+}
+
+#[test]
+fn массив_u16_и_i32() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr<u16>:ports = alloc<u16>(2)
+    ports[0] = 8080
+    ports[1] = 65535
+    print(ports[0])
+    print(ports[1])
+
+    ptr<i32>:numbers = alloc<i32>(2)
+    numbers[0] = -5
+    numbers[1] = 100
+    print(numbers[0] + numbers[1])
+    free ports
+    free numbers
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "8080\n65535\n95\n");
 }

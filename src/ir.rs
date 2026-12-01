@@ -21,7 +21,7 @@ use crate::types::Type;
 /// Тип значения в IR.
 fn ir_type(ty: &Type) -> &'static str {
     match ty {
-        Type::Num => "i64",
+        Type::Num | Type::U8 | Type::U16 | Type::I32 => "i64",
         Type::Float => "double",
         Type::Bool => "i1",
         Type::Str | Type::Ptr | Type::PtrOf(_) | Type::None => "ptr",
@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.7");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.8");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "read_file" | "write_file" | "append_file" | "file_exists"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists"
         ) {
             return Err(self
                 .error(
@@ -726,18 +726,42 @@ impl<'a> Emitter<'a> {
                                 .variable(name));
                         }
                         let offset = self.reg();
-                        self.line(&format!("{} = mul i64 {}, 8", offset, index.code));
+                        self.line(&format!(
+                            "{} = mul i64 {}, {}",
+                            offset,
+                            index.code,
+                            element.element_size()
+                        ));
                         let address = self.reg();
                         self.line(&format!(
                             "{} = getelementptr i8, ptr {}, i64 {}",
                             address, handle, offset
                         ));
-                        self.line(&format!(
-                            "store {} {}, ptr {}",
-                            ir_type(&element),
-                            value.code,
-                            address
-                        ));
+                        match &*element {
+                            Type::U8 => {
+                                let narrow = self.reg();
+                                self.line(&format!("{} = trunc i64 {} to i8", narrow, value.code));
+                                self.line(&format!("store i8 {}, ptr {}", narrow, address));
+                            }
+                            Type::U16 => {
+                                let narrow = self.reg();
+                                self.line(&format!("{} = trunc i64 {} to i16", narrow, value.code));
+                                self.line(&format!("store i16 {}, ptr {}", narrow, address));
+                            }
+                            Type::I32 => {
+                                let narrow = self.reg();
+                                self.line(&format!("{} = trunc i64 {} to i32", narrow, value.code));
+                                self.line(&format!("store i32 {}, ptr {}", narrow, address));
+                            }
+                            _ => {
+                                self.line(&format!(
+                                    "store {} {}, ptr {}",
+                                    ir_type(&element),
+                                    value.code,
+                                    address
+                                ));
+                            }
+                        }
                     }
                     Type::List(element) => {
                         let index = self.emit_expr(index)?;
@@ -1047,7 +1071,7 @@ impl<'a> Emitter<'a> {
                         self.temps.push((value.code.clone(), value.ty.clone()));
                     }
                     match value.ty {
-                        Type::Num => {
+                        Type::Num | Type::U8 | Type::U16 | Type::I32 => {
                             self.line(&format!("call void @kor_print_int(i64 {})", value.code))
                         }
                         Type::Float => {
@@ -1119,6 +1143,44 @@ impl<'a> Emitter<'a> {
 
     /// Чтение значения с клавиатуры: тип определяется объявлением переменной.
     fn emit_input(&mut self, ty: Type, line: usize) -> Result<Value, KorError> {
+        // Для u8/u16/i32 читаем num и проверяем диапазон.
+        if matches!(ty, Type::U8 | Type::U16 | Type::I32) {
+            let (min, max) = match ty {
+                Type::U8 => (0i64, 255i64),
+                Type::U16 => (0, 65535),
+                _ => (i32::MIN as i64, i32::MAX as i64),
+            };
+            let raw = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_read_int(ptr @.kor.file, i32 {})",
+                raw, line
+            ));
+            let low = self.reg();
+            self.line(&format!("{} = icmp slt i64 {}, {}", low, raw, min));
+            let high = self.reg();
+            self.line(&format!("{} = icmp sgt i64 {}, {}", high, raw, max));
+            let bad = self.reg();
+            self.line(&format!("{} = or i1 {}, {}", bad, low, high));
+            let bad_label = self.label("range.bad");
+            let ok_label = self.label("range.ok");
+            self.line(&format!(
+                "br i1 {}, label %{}, label %{}",
+                bad, bad_label, ok_label
+            ));
+            self.line(&format!("{}:", bad_label));
+            self.line(&format!(
+                "call void @kor_range_error(ptr @.kor.file, i32 {}, i64 {}, i64 {}, i64 {})",
+                line, raw, min, max
+            ));
+            self.line("unreachable");
+            self.line(&format!("{}:", ok_label));
+            return Ok(Value {
+                ty,
+                code: raw,
+                owned: false,
+            });
+        }
+
         let reg = self.reg();
         let owned = ty == Type::Str;
         match ty {
@@ -1172,6 +1234,30 @@ impl<'a> Emitter<'a> {
             ty: Type::Void,
             code: String::new(),
             owned: false,
+        }
+    }
+
+    /// Сужает i64 до ширины типа u8/u16/i32 (арифметика и приведение).
+    fn truncate_to(&mut self, ty: &Type, code: String) -> String {
+        match ty {
+            Type::U8 => {
+                let reg = self.reg();
+                self.line(&format!("{} = and i64 {}, 255", reg, code));
+                reg
+            }
+            Type::U16 => {
+                let reg = self.reg();
+                self.line(&format!("{} = and i64 {}, 65535", reg, code));
+                reg
+            }
+            Type::I32 => {
+                let narrow = self.reg();
+                self.line(&format!("{} = trunc i64 {} to i32", narrow, code));
+                let reg = self.reg();
+                self.line(&format!("{} = sext i32 {} to i64", reg, narrow));
+                reg
+            }
+            _ => code,
         }
     }
 
@@ -1251,17 +1337,59 @@ impl<'a> Emitter<'a> {
     /// Единственное послабление: целый литерал можно присвоить float —
     /// `float:x = 1` работает, а `float:x = num_var` по-прежнему ошибка.
     fn emit_expr_as(&mut self, expr: &Expr, expected: &Type) -> Result<Value, KorError> {
-        if *expected == Type::Float {
-            if let Expr::Num {
+        // Литерал, в том числе отрицательный: -7 — это тоже литерал.
+        let literal = match expr {
+            Expr::Num {
                 value,
-                unit: None, ..
-            } = expr
-            {
-                return Ok(Value {
-                    ty: Type::Float,
-                    code: format!("{:?}", *value as f64),
-                    owned: false,
-                });
+                unit: None,
+                line,
+            } => Some((*value, *line)),
+            Expr::Unary {
+                op: UnOp::Neg,
+                operand,
+                line,
+            } => match &**operand {
+                Expr::Num {
+                    value, unit: None, ..
+                } => Some((-*value, *line)),
+                _ => None,
+            },
+            _ => None,
+        };
+
+        if let Some((value, line)) = literal {
+            match expected {
+                Type::Float => {
+                    return Ok(Value {
+                        ty: Type::Float,
+                        code: format!("{:?}", value as f64),
+                        owned: false,
+                    });
+                }
+                Type::U8 | Type::U16 | Type::I32 => {
+                    let (min, max) = match expected {
+                        Type::U8 => (0i64, 255i64),
+                        Type::U16 => (0, 65535),
+                        _ => (i32::MIN as i64, i32::MAX as i64),
+                    };
+                    if value < min || value > max {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!("Число {} не влезает в {}", value, expected.name()),
+                                line,
+                            )
+                            .expected(expected.name())
+                            .received(value.to_string())
+                            .hint("Уменьши число или возьми тип пошире."));
+                    }
+                    return Ok(Value {
+                        ty: expected.clone(),
+                        code: value.to_string(),
+                        owned: false,
+                    });
+                }
+                _ => {}
             }
         }
         self.emit_expr(expr)
@@ -1837,17 +1965,22 @@ impl<'a> Emitter<'a> {
                                 .received(value.ty.name()));
                         }
                         let reg = self.reg();
-                        match value.ty {
-                            Type::Num => {
-                                self.line(&format!("{} = sub i64 0, {}", reg, value.code))
-                            }
-                            _ => self.line(&format!("{} = fneg double {}", reg, value.code)),
+                        if value.ty.is_integer() {
+                            self.line(&format!("{} = sub i64 0, {}", reg, value.code));
+                            let code = self.truncate_to(&value.ty, reg);
+                            Ok(Value {
+                                ty: value.ty,
+                                code,
+                                owned: false,
+                            })
+                        } else {
+                            self.line(&format!("{} = fneg double {}", reg, value.code));
+                            Ok(Value {
+                                ty: value.ty,
+                                code: reg,
+                                owned: false,
+                            })
                         }
-                        Ok(Value {
-                            ty: value.ty,
-                            code: reg,
-                            owned: false,
-                        })
                     }
                     UnOp::Pos => {
                         if !value.ty.is_numeric() {
@@ -1942,22 +2075,50 @@ impl<'a> Emitter<'a> {
                                 .variable(name));
                         }
                         let offset = self.reg();
-                        self.line(&format!("{} = mul i64 {}, 8", offset, index.code));
+                        self.line(&format!(
+                            "{} = mul i64 {}, {}",
+                            offset,
+                            index.code,
+                            element.element_size()
+                        ));
                         let address = self.reg();
                         self.line(&format!(
                             "{} = getelementptr i8, ptr {}, i64 {}",
                             address, handle, offset
                         ));
                         let reg = self.reg();
-                        self.line(&format!(
-                            "{} = load {}, ptr {}",
-                            reg,
-                            ir_type(&element),
-                            address
-                        ));
+                        let code = match &*element {
+                            Type::U8 => {
+                                self.line(&format!("{} = load i8, ptr {}", reg, address));
+                                let wide = self.reg();
+                                self.line(&format!("{} = zext i8 {} to i64", wide, reg));
+                                wide
+                            }
+                            Type::U16 => {
+                                self.line(&format!("{} = load i16, ptr {}", reg, address));
+                                let wide = self.reg();
+                                self.line(&format!("{} = zext i16 {} to i64", wide, reg));
+                                wide
+                            }
+                            Type::I32 => {
+                                self.line(&format!("{} = load i32, ptr {}", reg, address));
+                                let wide = self.reg();
+                                self.line(&format!("{} = sext i32 {} to i64", wide, reg));
+                                wide
+                            }
+                            _ => {
+                                self.line(&format!(
+                                    "{} = load {}, ptr {}",
+                                    reg,
+                                    ir_type(&element),
+                                    address
+                                ));
+                                reg
+                            }
+                        };
                         Ok(Value {
                             ty: (*element).clone(),
-                            code: reg,
+                            code,
                             owned: false,
                         })
                     }
@@ -2352,14 +2513,20 @@ impl<'a> Emitter<'a> {
                 let result = left.ty.numeric_result(&right.ty);
                 let (left_code, right_code) = self.to_common_type(left, right, result.clone());
                 let reg = self.reg();
-                let (op_name, ir) = match result {
-                    Type::Num => ("add", "i64"),
-                    _ => ("fadd", "double"),
+                let (op_name, ir) = if result.is_integer() {
+                    ("add", "i64")
+                } else {
+                    ("fadd", "double")
                 };
                 self.line(&format!("{} = {} {} {}, {}", reg, op_name, ir, left_code, right_code));
+                let code = if result.is_integer() {
+                    self.truncate_to(&result, reg)
+                } else {
+                    reg
+                };
                 Ok(Value {
                     ty: result,
-                    code: reg,
+                    code,
                     owned: false,
                 })
             }
@@ -2382,16 +2549,26 @@ impl<'a> Emitter<'a> {
                 let result = left.ty.numeric_result(&right.ty);
                 let (left_code, right_code) = self.to_common_type(left, right, result.clone());
                 let reg = self.reg();
-                let (op_name, ir) = match (op, &result) {
-                    (BinOp::Sub, Type::Num) => ("sub", "i64"),
-                    (BinOp::Sub, _) => ("fsub", "double"),
-                    (_, Type::Num) => ("mul", "i64"),
-                    (_, _) => ("fmul", "double"),
+                let (op_name, ir) = if result.is_integer() {
+                    if op == BinOp::Sub {
+                        ("sub", "i64")
+                    } else {
+                        ("mul", "i64")
+                    }
+                } else if op == BinOp::Sub {
+                    ("fsub", "double")
+                } else {
+                    ("fmul", "double")
                 };
                 self.line(&format!("{} = {} {} {}, {}", reg, op_name, ir, left_code, right_code));
+                let code = if result.is_integer() {
+                    self.truncate_to(&result, reg)
+                } else {
+                    reg
+                };
                 Ok(Value {
                     ty: result,
-                    code: reg,
+                    code,
                     owned: false,
                 })
             }
@@ -2412,15 +2589,16 @@ impl<'a> Emitter<'a> {
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
                 let result = left.ty.numeric_result(&right.ty);
-                if result == Type::Num {
+                if result.is_integer() {
                     // Деление двух целых — целое, как в C. Float получается,
                     // когда хотя бы один операнд float, либо явным `div`.
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
                     self.line(&format!("{} = sdiv i64 {}, {}", reg, left.code, right.code));
+                    let code = self.truncate_to(&result, reg);
                     Ok(Value {
-                        ty: Type::Num,
-                        code: reg,
+                        ty: result,
+                        code,
                         owned: false,
                     })
                 } else {
@@ -2453,13 +2631,14 @@ impl<'a> Emitter<'a> {
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
                 let result = left.ty.numeric_result(&right.ty);
-                if result == Type::Num {
+                if result.is_integer() {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
                     self.line(&format!("{} = sdiv i64 {}, {}", reg, left.code, right.code));
+                    let code = self.truncate_to(&result, reg);
                     Ok(Value {
-                        ty: Type::Num,
-                        code: reg,
+                        ty: result,
+                        code,
                         owned: false,
                     })
                 } else {
@@ -2496,13 +2675,14 @@ impl<'a> Emitter<'a> {
                         .received(format!("{} и {}", left.ty.name(), right.ty.name())));
                 }
                 let result = left.ty.numeric_result(&right.ty);
-                if result == Type::Num {
+                if result.is_integer() {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
                     self.line(&format!("{} = srem i64 {}, {}", reg, left.code, right.code));
+                    let code = self.truncate_to(&result, reg);
                     Ok(Value {
-                        ty: Type::Num,
-                        code: reg,
+                        ty: result,
+                        code,
                         owned: false,
                     })
                 } else {
@@ -2549,7 +2729,7 @@ impl<'a> Emitter<'a> {
     }
 
     fn to_double(&mut self, value: Value) -> String {
-        if value.ty == Type::Num {
+        if !value.ty.is_float() {
             let reg = self.reg();
             self.line(&format!("{} = sitofp i64 {} to double", reg, value.code));
             reg
@@ -2694,8 +2874,13 @@ impl<'a> Emitter<'a> {
             return Ok(Self::void_value());
         }
 
-        // Строка в число.
-        if name == "to_num" || name == "to_float" {
+        // Преобразования: строка↔число и сужение до u8/u16/i32.
+        if name == "to_num"
+            || name == "to_float"
+            || name == "to_u8"
+            || name == "to_u16"
+            || name == "to_i32"
+        {
             if args.len() != 1 {
                 return Err(self
                     .error(
@@ -2707,38 +2892,90 @@ impl<'a> Emitter<'a> {
                     .received(format!("{} аргументов", args.len())));
             }
             let value = self.emit_expr(&args[0])?;
-            if value.ty != Type::Str {
-                return Err(self
-                    .error(
-                        ErrorKind::Type,
-                        format!("{} принимает str, а получила {}", name, value.ty.name()),
-                        line,
-                    )
-                    .expected("str")
-                    .received(value.ty.name()));
-            }
-            if value.owned {
-                self.temps.push((value.code.clone(), value.ty.clone()));
-            }
-            let reg = self.reg();
-            if name == "to_num" {
+
+            if value.ty == Type::Str {
+                if name != "to_num" && name != "to_float" {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!("{} принимает число, а получила str", name),
+                            line,
+                        )
+                        .expected("num | u8 | u16 | i32 | float")
+                        .received("str"));
+                }
+                if value.owned {
+                    self.temps.push((value.code.clone(), value.ty.clone()));
+                }
+                let reg = self.reg();
+                if name == "to_num" {
+                    self.line(&format!(
+                        "{} = call i64 @kor_to_num(ptr {}, ptr @.kor.file, i32 {})",
+                        reg, value.code, line
+                    ));
+                    return Ok(Value {
+                        ty: Type::Num,
+                        code: reg,
+                        owned: false,
+                    });
+                }
                 self.line(&format!(
-                    "{} = call i64 @kor_to_num(ptr {}, ptr @.kor.file, i32 {})",
+                    "{} = call double @kor_to_float(ptr {}, ptr @.kor.file, i32 {})",
                     reg, value.code, line
                 ));
                 return Ok(Value {
-                    ty: Type::Num,
+                    ty: Type::Float,
                     code: reg,
                     owned: false,
                 });
             }
-            self.line(&format!(
-                "{} = call double @kor_to_float(ptr {}, ptr @.kor.file, i32 {})",
-                reg, value.code, line
-            ));
+
+            if !value.ty.is_numeric() {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("{} принимает число, а получила {}", name, value.ty.name()),
+                        line,
+                    )
+                    .expected("num | u8 | u16 | i32 | float")
+                    .received(value.ty.name()));
+            }
+
+            // Целое представление аргумента.
+            let raw = if value.ty.is_float() {
+                let reg = self.reg();
+                self.line(&format!("{} = fptosi double {} to i64", reg, value.code));
+                reg
+            } else {
+                value.code.clone()
+            };
+
+            if name == "to_float" {
+                let reg = self.reg();
+                self.line(&format!("{} = sitofp i64 {} to double", reg, raw));
+                return Ok(Value {
+                    ty: Type::Float,
+                    code: reg,
+                    owned: false,
+                });
+            }
+            if name == "to_num" {
+                return Ok(Value {
+                    ty: Type::Num,
+                    code: raw,
+                    owned: false,
+                });
+            }
+
+            let target = match name {
+                "to_u8" => Type::U8,
+                "to_u16" => Type::U16,
+                _ => Type::I32,
+            };
+            let code = self.truncate_to(&target, raw);
             return Ok(Value {
-                ty: Type::Float,
-                code: reg,
+                ty: target,
+                code,
                 owned: false,
             });
         }
@@ -2859,7 +3096,7 @@ impl<'a> Emitter<'a> {
             }
             let reg = self.reg();
             match value.ty {
-                Type::Num => self.line(&format!(
+                Type::Num | Type::U8 | Type::U16 | Type::I32 => self.line(&format!(
                     "{} = call ptr @kor_to_str_int(i64 {})",
                     reg, value.code
                 )),
@@ -3023,7 +3260,12 @@ impl<'a> Emitter<'a> {
         let result_type = match element {
             Some(element) => {
                 let bytes = self.reg();
-                self.line(&format!("{} = mul i64 {}, 8", bytes, size_code));
+                self.line(&format!(
+                    "{} = mul i64 {}, {}",
+                    bytes,
+                    size_code,
+                    element.element_size()
+                ));
                 size_code = bytes;
                 Type::PtrOf(Box::new(element.clone()))
             }
