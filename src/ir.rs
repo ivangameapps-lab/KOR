@@ -24,7 +24,7 @@ fn ir_type(ty: &Type) -> &'static str {
         Type::Num => "i64",
         Type::Float => "double",
         Type::Bool => "i1",
-        Type::Str | Type::Ptr | Type::None => "ptr",
+        Type::Str | Type::Ptr | Type::PtrOf(_) | Type::None => "ptr",
         // Список и словарь — указатели на структуру в куче.
         Type::List(_) | Type::Dict(_) => "ptr",
         Type::Void => "void",
@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.5");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.6");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -696,6 +696,49 @@ impl<'a> Emitter<'a> {
                             handle, index.code, value.code, line
                         ));
                     }
+                    Type::PtrOf(element) => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс массива должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
+                        let value = self.emit_expr_as(value, &element)?;
+                        if value.ty != *element {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    format!(
+                                        "Массив хранит {}, а присвоено {}",
+                                        element.name(),
+                                        value.ty.name()
+                                    ),
+                                    *line,
+                                )
+                                .expected(element.name())
+                                .received(value.ty.name())
+                                .variable(name));
+                        }
+                        let offset = self.reg();
+                        self.line(&format!("{} = mul i64 {}, 8", offset, index.code));
+                        let address = self.reg();
+                        self.line(&format!(
+                            "{} = getelementptr i8, ptr {}, i64 {}",
+                            address, handle, offset
+                        ));
+                        self.line(&format!(
+                            "store {} {}, ptr {}",
+                            ir_type(&element),
+                            value.code,
+                            address
+                        ));
+                    }
                     Type::List(element) => {
                         let index = self.emit_expr(index)?;
                         if index.ty != Type::Num {
@@ -1017,7 +1060,7 @@ impl<'a> Emitter<'a> {
                             self.line(&format!("call void @kor_print_str(ptr {})", value.code))
                         }
                         Type::None => self.line("call void @kor_print_none()"),
-                        Type::Ptr => {
+                        Type::Ptr | Type::PtrOf(_) => {
                             self.line(&format!("call void @kor_print_ptr(ptr {})", value.code))
                         }
                         Type::List(_) => {
@@ -1039,7 +1082,7 @@ impl<'a> Emitter<'a> {
 
             Stmt::Free { name, line } => {
                 let local = self.lookup(name, *line)?;
-                if local.ty != Type::Ptr {
+                if !local.ty.is_pointer() {
                     return Err(self
                         .error(
                             ErrorKind::Type,
@@ -1850,7 +1893,12 @@ impl<'a> Emitter<'a> {
                 line,
             } => self.emit_binary(*op, left, right, *line),
             Expr::Call { name, args, line } => self.emit_call(name, args, *line),
-            Expr::Alloc { size, unit, line } => self.emit_alloc(size, unit.as_deref(), *line),
+            Expr::Alloc {
+                size,
+                unit,
+                element,
+                line,
+            } => self.emit_alloc(size, unit.as_deref(), element.as_ref(), *line),
             Expr::Index { name, index, line } => {
                 let local = self.lookup(name, *line)?;
                 let handle = self.reg();
@@ -1876,6 +1924,39 @@ impl<'a> Emitter<'a> {
                         ));
                         Ok(Value {
                             ty: Type::Num,
+                            code: reg,
+                            owned: false,
+                        })
+                    }
+                    Type::PtrOf(element) => {
+                        let index = self.emit_expr(index)?;
+                        if index.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Индекс массива должен быть целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(index.ty.name())
+                                .variable(name));
+                        }
+                        let offset = self.reg();
+                        self.line(&format!("{} = mul i64 {}, 8", offset, index.code));
+                        let address = self.reg();
+                        self.line(&format!(
+                            "{} = getelementptr i8, ptr {}, i64 {}",
+                            address, handle, offset
+                        ));
+                        let reg = self.reg();
+                        self.line(&format!(
+                            "{} = load {}, ptr {}",
+                            reg,
+                            ir_type(&element),
+                            address
+                        ));
+                        Ok(Value {
+                            ty: (*element).clone(),
                             code: reg,
                             owned: false,
                         })
@@ -2707,7 +2788,7 @@ impl<'a> Emitter<'a> {
                 Type::Str => {
                     self.line(&format!("{} = call ptr @kor_str_clone(ptr {})", reg, value.code))
                 }
-                Type::Ptr => self.line(&format!(
+                Type::Ptr | Type::PtrOf(_) => self.line(&format!(
                     "{} = call ptr @kor_to_str_ptr(ptr {})",
                     reg, value.code
                 )),
@@ -2821,8 +2902,19 @@ impl<'a> Emitter<'a> {
         &mut self,
         size: &Expr,
         unit: Option<&str>,
+        element: Option<&Type>,
         line: usize,
     ) -> Result<Value, KorError> {
+        if element.is_some() && unit.is_some() {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    "Единицы измерения (B, KB, MB, GB) — только для байтового блока",
+                    line,
+                )
+                .hint("Примеры: alloc(4 KB) для ptr, alloc<num>(1024) для ptr<num>."));
+        }
+
         let size_value = self.emit_expr(size)?;
         if size_value.ty != Type::Num {
             return Err(self
@@ -2836,16 +2928,29 @@ impl<'a> Emitter<'a> {
         }
 
         let mut size_code = size_value.code;
-        if let Some(unit) = unit {
-            let multiplier = UNITS
-                .iter()
-                .find(|(name, _)| *name == unit)
-                .map(|(_, size)| *size)
-                .unwrap_or(1);
-            let constant = self.reg();
-            self.line(&format!("{} = add i64 {}, {}", constant, size_code, multiplier));
-            size_code = constant;
-        }
+
+        // Для ptr<T> размер — это количество элементов, а не байтов.
+        let result_type = match element {
+            Some(element) => {
+                let bytes = self.reg();
+                self.line(&format!("{} = mul i64 {}, 8", bytes, size_code));
+                size_code = bytes;
+                Type::PtrOf(Box::new(element.clone()))
+            }
+            None => {
+                if let Some(unit) = unit {
+                    let multiplier = UNITS
+                        .iter()
+                        .find(|(name, _)| *name == unit)
+                        .map(|(_, size)| *size)
+                        .unwrap_or(1);
+                    let constant = self.reg();
+                    self.line(&format!("{} = add i64 {}, {}", constant, size_code, multiplier));
+                    size_code = constant;
+                }
+                Type::Ptr
+            }
+        };
 
         let reg = self.reg();
         self.line(&format!(
@@ -2853,7 +2958,7 @@ impl<'a> Emitter<'a> {
             reg, size_code, line
         ));
         Ok(Value {
-            ty: Type::Ptr,
+            ty: result_type,
             code: reg,
             owned: false,
         })

@@ -194,6 +194,30 @@ impl Parser {
                 imports.push(self.parse_import()?);
                 continue;
             }
+            if matches!(token.keyword(), Some("while") | Some("for")) {
+                return Err(self
+                    .error("Цикл вне функции", &token)
+                    .expected("fc main() -> void { ... }")
+                    .received(token.describe())
+                    .hint("Циклы пишутся внутри функции: оберни код в fc main() -> void { ... }."));
+            }
+            if matches!(token.keyword(), Some("if") | Some("elif") | Some("else")) {
+                return Err(self
+                    .error("Условие вне функции", &token)
+                    .expected("fc main() -> void { ... }")
+                    .received(token.describe())
+                    .hint("if/elif/else пишутся внутри функции: оберни код в fc main() -> void { ... }."));
+            }
+            if matches!(
+                token.keyword(),
+                Some("break") | Some("continue") | Some("return") | Some("print")
+            ) {
+                return Err(self
+                    .error("Код вне функции", &token)
+                    .expected("fc main() -> void { ... }")
+                    .received(token.describe())
+                    .hint("На верхнем уровне разрешены только add:, set_encoding и объявления переменных."));
+            }
             if token.keyword() == Some("fn") {
                 return Err(self
                     .error("Ключевое слово fn в KOR не используется", &token)
@@ -420,6 +444,23 @@ impl Parser {
                 }
                 self.expect_op(">")?;
                 return Ok(Type::List(Box::new(first)));
+            }
+            if word == "ptr" {
+                self.advance();
+                if self.current().op() == Some("<") {
+                    self.advance();
+                    let element = self.parse_type(false)?;
+                    if element != Type::Num && element != Type::Float {
+                        return Err(self
+                            .error("ptr<T> поддерживает только num и float", &self.current())
+                            .expected("num | float")
+                            .received(element.name())
+                            .hint("Байтовый блок — это просто ptr: ptr:data = alloc(128)."));
+                    }
+                    self.expect_op(">")?;
+                    return Ok(Type::PtrOf(Box::new(element)));
+                }
+                return Ok(Type::Ptr);
             }
             if is_type_keyword(word) {
                 let ty = from_keyword(word).unwrap();
@@ -1046,14 +1087,35 @@ impl Parser {
     fn parse_alloc(&mut self) -> Result<Expr, KorError> {
         let start = self.current();
         self.expect_keyword("alloc")?;
+
+        // alloc<num>(1024) — массив чисел, alloc(128) — блок байтов.
+        let mut element: Option<Type> = None;
+        if self.current().op() == Some("<") {
+            self.advance();
+            let ty = self.parse_type(false)?;
+            if ty != Type::Num && ty != Type::Float {
+                return Err(self
+                    .error("alloc<T> поддерживает только num и float", &self.current())
+                    .expected("num | float")
+                    .received(ty.name())
+                    .hint("Пример: ptr<num>:data = alloc<num>(1024)"));
+            }
+            self.expect_op(">")?;
+            element = Some(ty);
+        }
+
         self.expect_op("(")?;
 
         if self.current().op() == Some(")") {
             return Err(self
                 .error("alloc требует размер блока", &start)
-                .expected("размер в байтах")
+                .expected(if element.is_some() {
+                    "количество элементов"
+                } else {
+                    "размер в байтах"
+                })
                 .received("пустой список аргументов")
-                .hint("Пример: ptr:data = alloc(128)"));
+                .hint("Пример: ptr:data = alloc(128) или ptr<num>:data = alloc<num>(1024)"));
         }
 
         let size = self.parse_expr(0)?;
@@ -1084,6 +1146,7 @@ impl Parser {
         Ok(Expr::Alloc {
             size: Box::new(size),
             unit,
+            element,
             line: start.line,
         })
     }

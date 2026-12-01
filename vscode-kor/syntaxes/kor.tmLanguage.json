@@ -51,7 +51,7 @@
     "containers": {
       "patterns": [
         {
-          "match": "\\b(list|dict)\\s*<[^>\\n]*>",
+          "match": "\\b(list|dict|ptr)\\s*<[^>\\n]*>",
           "captures": {
             "1": { "name": "support.type.kor" }
           }
@@ -96,7 +96,7 @@
           }
         },
         {
-          "match": "\\b((?:list|dict)\\s*<[^>\\n]*>|num|float|str|bool|none|ptr)\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b((?:list|dict|ptr)\\s*<[^>\\n]*>|num|float|str|bool|none|ptr)\\s*:\\s*([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": { "name": "support.type.kor" },
             "2": { "name": "variable.other.kor" }

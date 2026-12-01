@@ -187,10 +187,12 @@ pub enum Expr {
         args: Vec<Expr>,
         line: usize,
     },
-    /// `alloc(128)` — выделение блока памяти.
+    /// `alloc(128)` — блок байтов, `alloc<num>(1024)` — массив чисел.
     Alloc {
         size: Box<Expr>,
         unit: Option<String>,
+        /// Тип элемента: `None` — байтовый блок `ptr`, `Some(T)` — `ptr<T>`.
+        element: Option<Type>,
         line: usize,
     },
     /// `data[0]` — чтение байта по указателю.

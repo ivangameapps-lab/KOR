@@ -5,9 +5,13 @@ fc sorting() -> void {
     sort(numbers)
     print(numbers)
 }
-fc main() ->void{
-    print("enter what do you wahnt:")
-     num:choose=in
-     if choose == 1{sorting()}
-     else {print("nothing")}
+
+
+num:sum = 0
+for i in 1..11 {
+    if i % 2 == 1 {
+        continue
+    }
+    sum = sum + i
 }
+print(sum)

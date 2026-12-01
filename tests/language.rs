@@ -1583,3 +1583,151 @@ fc main() -> void {
     );
     assert!(error.contains("continue вне цикла"), "{}", error);
 }
+// --- типизированная память ptr<T> ---------------------------------------
+
+#[test]
+fn указатель_на_числа() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr<num>:numbers = alloc<num>(4)
+    numbers[0] = 10
+    numbers[1] = 20
+    numbers[2] = 30
+    numbers[3] = 40
+
+    num:sum = 0
+    for i in 0..4 {
+        sum = sum + numbers[i]
+    }
+    print(sum)
+    print(numbers[2])
+    free numbers
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "100\n30\n");
+}
+
+#[test]
+fn указатель_на_дробные() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr<float>:weights = alloc<float>(2)
+    weights[0] = 1.5
+    weights[1] = 2.5
+    print(weights[0] + weights[1])
+    free weights
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "4.0\n");
+}
+
+#[test]
+fn указатель_тип_проверяется() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    ptr<num>:numbers = alloc<num>(2)
+    numbers[0] = 1.5
+}
+"#,
+    );
+    assert!(error.contains("Массив хранит num"), "{}", error);
+}
+
+#[test]
+fn байтовый_ptr_по_прежнему_работает() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(4)
+    data[0] = 25
+    print(data[0])
+    free data
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "25\n");
+}
+
+#[test]
+fn ptr_только_для_num_и_float() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    ptr<str>:text = alloc<str>(2)
+}
+"#,
+    );
+    assert!(error.contains("ptr<T> поддерживает только num и float"), "{}", error);
+}
+
+#[test]
+fn alloc_типизированный_без_единиц() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    ptr<num>:numbers = alloc<num>(4 KB)
+}
+"#,
+    );
+    assert!(error.contains("только для байтового блока"), "{}", error);
+}
+// --- код вне функции ------------------------------------------------------
+
+#[test]
+fn цикл_вне_функции_ошибка() {
+    let error = compile_error(
+        "while true {\n    print(1)\n}\n",
+    );
+    assert!(error.contains("Цикл вне функции"), "{}", error);
+}
+
+#[test]
+fn for_вне_функции_ошибка() {
+    let error = compile_error(
+        "for i in 0..3 {\n    print(i)\n}\n",
+    );
+    assert!(error.contains("Цикл вне функции"), "{}", error);
+}
+
+#[test]
+fn условие_вне_функции_ошибка() {
+    let error = compile_error(
+        "if true {\n    print(1)\n}\n",
+    );
+    assert!(error.contains("Условие вне функции"), "{}", error);
+}
+
+#[test]
+fn оператор_вне_функции_ошибка() {
+    let error = compile_error(
+        "print(1)\n",
+    );
+    assert!(error.contains("Код вне функции"), "{}", error);
+}
+#[test]
+fn функция_принимает_указатель_на_числа() {
+    let (stdout, _, _) = run(
+        r#"
+fc fill(ptr<num>:data, num:value) -> void {
+    data[0] = value
+}
+
+fc main() -> void {
+    ptr<num>:numbers = alloc<num>(2)
+    fill(numbers, 77)
+    print(numbers[0])
+    free numbers
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "77\n");
+}

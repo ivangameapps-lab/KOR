@@ -18,8 +18,10 @@ pub enum Type {
     Bool,
     /// Отсутствие значения.
     None,
-    /// Указатель на блок памяти.
+    /// Указатель на блок памяти (байтовый).
     Ptr,
+    /// Указатель на массив элементов: `ptr<num>`.
+    PtrOf(Box<Type>),
     /// Отсутствие возвращаемого значения (только у функций).
     Void,
     /// Список элементов одного типа: `list<num>`.
@@ -38,6 +40,7 @@ impl Type {
             Type::Bool => "bool".to_string(),
             Type::None => "none".to_string(),
             Type::Ptr => "ptr".to_string(),
+            Type::PtrOf(element) => format!("ptr<{}>", element.name()),
             Type::Void => "void".to_string(),
             Type::List(element) => format!("list<{}>", element.name()),
             Type::Dict(value) => format!("dict<str, {}>", value.name()),
@@ -99,6 +102,19 @@ impl Type {
     /// Владеет ли значение этого типа памятью (строки, списки, словари).
     pub fn is_reference(&self) -> bool {
         matches!(self, Type::Str | Type::List(_) | Type::Dict(_))
+    }
+
+    /// Является ли тип указателем (байтовым или типизированным).
+    pub fn is_pointer(&self) -> bool {
+        matches!(self, Type::Ptr | Type::PtrOf(_))
+    }
+
+    /// Тип элемента типизированного указателя.
+    pub fn pointee(&self) -> Option<&Type> {
+        match self {
+            Type::PtrOf(element) => Some(element),
+            _ => None,
+        }
     }
 
     /// Допустим ли этот тип как элемент списка или значение словаря.
