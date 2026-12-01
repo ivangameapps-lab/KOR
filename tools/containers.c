@@ -927,11 +927,20 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
             if (capacity < total + 1) {
                 capacity = total + 1;
             }
-            char *grown = (char *)realloc(left->data, (kor_size)capacity);
-            if (grown == 0) {
-                return kor_str_new("", 0);
+            if ((char *)left->data == (char *)left + (long long)sizeof(KorStr)) {
+                char *fresh = (char *)malloc((kor_size)capacity);
+                if (fresh == 0) {
+                    return kor_str_new("", 0);
+                }
+                memcpy(fresh, left->data, (kor_size)left->len);
+                left->data = fresh;
+            } else {
+                char *grown = (char *)realloc(left->data, (kor_size)capacity);
+                if (grown == 0) {
+                    return kor_str_new("", 0);
+                }
+                left->data = grown;
             }
-            left->data = grown;
             left->cap = capacity;
         }
         left->data[left->len] = right->data[0];

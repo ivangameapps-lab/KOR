@@ -27,7 +27,7 @@ fc json_build(dict<str, str>:data) -> str {
         } else {
             parts.append(",")
         }
-        parts.append("\"" + json_escape(key) + "\":\"" + json_escape(data[key]) + "\"")
+        parts.append(json_quote(key) + ":" + json_quote(data[key]))
     }
 
     parts.append("}")
