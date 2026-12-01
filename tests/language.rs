@@ -1933,3 +1933,59 @@ fn tcp_ошибка_соединения() {
     assert!(stdout.contains("fail:"), "{}", stdout);
     assert!(stdout.contains("connect() failed"), "{}", stdout);
 }
+// --- строки: поиск и срез ------------------------------------------------
+
+#[test]
+fn поиск_и_срез_строк() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    str:text = "hello world"
+    print(str_find(text, "world"))
+    print(str_find(text, "zzz"))
+    print(str_slice(text, 0, 5))
+    print(str_slice(text, 6, 11))
+    print(str_slice(text, 20, 30))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "6\n-1\nhello\nworld\n\n");
+}
+
+#[test]
+fn http_клиент_разбирает_ответ() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("не удалось открыть порт");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("нет соединения");
+        let mut buffer = [0u8; 1024];
+        let _ = stream.read(&mut buffer);
+        let body = "hello from http";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(response.as_bytes()).expect("не ответил");
+        response
+    });
+
+    let net = stdlib("net.kor");
+    let main = format!(
+        "add: net\n\nfc main() -> void {{\n    str:response = http_get(\"127.0.0.1\", {}, \"/\")\n    print(http_headers(response))\n    print(http_body(response))\n}}\n",
+        port
+    );
+    let (stdout, _, _) = run_project(
+        &[("main.kor", main.as_str()), ("lib/net.kor", net.as_str())],
+        "main.kor",
+        "",
+    );
+    let _response = server.join().expect("сервер упал");
+    assert!(stdout.contains("HTTP/1.1 200 OK"), "{}", stdout);
+    assert!(stdout.contains("hello from http"), "{}", stdout);
+}

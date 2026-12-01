@@ -82,7 +82,7 @@
         },
         {
           "name": "keyword.operator.kor",
-          "match": "\\b(and|or|not|div|alloc|free|print|to_str|to_num|to_float|to_u8|to_u16|to_i32|len|sort|read_file|write_file|append_file|file_exists|tcp_connect|tcp_send|tcp_recv|tcp_close|tcp_error)\\b"
+          "match": "\\b(and|or|not|div|alloc|free|print|to_str|to_num|to_float|to_u8|to_u16|to_i32|len|sort|read_file|write_file|append_file|file_exists|tcp_connect|tcp_send|tcp_recv|tcp_close|tcp_error|str_find|str_slice)\\b"
         }
       ]
     },

@@ -1,0 +1,48 @@
+// HTTP-клиент поверх TCP. Стандартный модуль KOR.
+//
+// Подключение: add: net
+// Работает через встроенные tcp_* и строковые str_find / str_slice.
+
+/// GET-запрос. Возвращает весь ответ (заголовки и тело) или текст ошибки.
+fc http_get(str:host, num:port, str:path) -> str {
+    num:socket = tcp_connect(host, port)
+    if socket == 0 {
+        return "ОШИБКА СЕТИ: " + tcp_error()
+    }
+
+    str:request = "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"
+    num:sent = tcp_send(socket, request)
+    if sent < 0 {
+        tcp_close(socket)
+        return "ОШИБКА СЕТИ: " + tcp_error()
+    }
+
+    str:response = ""
+    while true {
+        str:chunk = tcp_recv(socket, 4096)
+        if len(chunk) == 0 {
+            break
+        }
+        response = response + chunk
+    }
+    tcp_close(socket)
+    return response
+}
+
+/// Заголовки ответа без пустой строки-разделителя.
+fc http_headers(str:response) -> str {
+    num:split = str_find(response, "\r\n\r\n")
+    if split < 0 {
+        return response
+    }
+    return str_slice(response, 0, split)
+}
+
+/// Тело ответа без заголовков.
+fc http_body(str:response) -> str {
+    num:split = str_find(response, "\r\n\r\n")
+    if split < 0 {
+        return response
+    }
+    return str_slice(response, split + 4, len(response))
+}

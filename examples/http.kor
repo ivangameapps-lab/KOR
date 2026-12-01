@@ -1,0 +1,35 @@
+// HTTP-клиент на KOR: GET-запрос, разбор заголовков, сохранение тела в файл.
+//
+// Запуск: korc run examples/http.kor
+//
+// Адрес и порт — сверху, поменяй под свой сервер. Быстрая проверка без
+// интернета — эхо-сервер на PowerShell или любой локальный HTTP-сервер.
+
+add: net
+
+fc main() -> void {
+    str:host = "127.0.0.1"
+    num:port = 8080
+    str:path = "/"
+
+    print("GET http://" + host + ":" + to_str(port) + path)
+
+    str:response = http_get(host, port, path)
+    if str_find(response, "ОШИБКА СЕТИ") == 0 {
+        print(response)
+        return
+    }
+
+    print("")
+    print("=== Заголовки ответа ===")
+    print(http_headers(response))
+
+    str:body = http_body(response)
+    print("")
+    print("=== Тело, байт: " + to_str(len(body)) + " ===")
+    print(body)
+
+    write_file("http_body.txt", body)
+    print("")
+    print("Тело сохранено в http_body.txt")
+}

@@ -537,6 +537,43 @@ void *kor_dict_keys(void *handle) {
     return keys;
 }
 
+/* --- строки: поиск и срез (байты UTF-8) ----------------------------------- */
+
+long long kor_str_find(void *text_handle, void *needle_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    KorStr *needle = (KorStr *)needle_handle;
+    if (needle->len == 0) {
+        return 0;
+    }
+    if (needle->len > text->len) {
+        return -1;
+    }
+    long long last = text->len - needle->len;
+    for (long long index = 0; index <= last; index += 1) {
+        if (memcmp(text->data + index, needle->data, (kor_size)needle->len) == 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+void *kor_str_slice(void *text_handle, long long start, long long end) {
+    KorStr *text = (KorStr *)text_handle;
+    if (start < 0) {
+        start = 0;
+    }
+    if (start > text->len) {
+        start = text->len;
+    }
+    if (end < start) {
+        end = start;
+    }
+    if (end > text->len) {
+        end = text->len;
+    }
+    return kor_str_new(text->data + start, end - start);
+}
+
 /* --- файлы ---------------------------------------------------------------- */
 
 /* Читает файл целиком в строку KOR. */

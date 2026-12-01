@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.9");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.10");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice"
         ) {
             return Err(self
                 .error(
@@ -3126,6 +3126,89 @@ impl<'a> Emitter<'a> {
             }
             let reg = self.reg();
             self.line(&format!("{} = call ptr @kor_tcp_error()", reg));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
+            });
+        }
+
+        // Строки: поиск подстроки и срез (в байтах UTF-8).
+        if name == "str_find" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "str_find принимает строку и подстроку",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            let needle = self.emit_expr(&args[1])?;
+            for part in [&text, &needle] {
+                if part.ty != Type::Str {
+                    return Err(self
+                        .error(ErrorKind::Type, "str_find работает со строками", line)
+                        .expected("str")
+                        .received(part.ty.name()));
+                }
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            if needle.owned {
+                self.temps.push((needle.code.clone(), needle.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_str_find(ptr {}, ptr {})",
+                reg, text.code, needle.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "str_slice" {
+            if args.len() != 3 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "str_slice принимает строку, начало и конец",
+                        line,
+                    )
+                    .expected("3 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr(&args[0])?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "str_slice работает со строкой", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            let start = self.emit_expr_as(&args[1], &Type::Num)?;
+            let end = self.emit_expr_as(&args[2], &Type::Num)?;
+            for part in [&start, &end] {
+                if part.ty != Type::Num {
+                    return Err(self
+                        .error(ErrorKind::Type, "Границы среза — целые числа", line)
+                        .expected("num")
+                        .received(part.ty.name()));
+                }
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_str_slice(ptr {}, i64 {}, i64 {})",
+                reg, text.code, start.code, end.code
+            ));
             return Ok(Value {
                 ty: Type::Str,
                 code: reg,
