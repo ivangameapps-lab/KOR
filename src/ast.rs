@@ -2,11 +2,13 @@
 
 use crate::types::Type;
 
-/// Программа — объявления функций и импорты.
+/// Программа — объявления функций, импорты и директива кодировки.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub functions: Vec<FuncDecl>,
     pub imports: Vec<Import>,
+    /// `set_encoding := utf-8` — сейчас поддерживается только UTF-8.
+    pub encoding: Option<String>,
 }
 
 /// `add: "файл.kor"` — подключить другой файл программы.

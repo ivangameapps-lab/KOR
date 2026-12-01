@@ -1404,3 +1404,49 @@ fc main() -> void {
     assert_ne!(code, 0);
     assert!(stderr.contains("Expected: num"), "{}", stderr);
 }
+// --- кодировка -----------------------------------------------------------
+
+#[test]
+fn директива_кодировки() {
+    let (stdout, _, _) = run(
+        "set_encoding := utf-8\n\nfc main() -> void {\n    print(\"ok\")\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "ok\n");
+}
+
+#[test]
+fn кодировка_в_кавычках() {
+    let (stdout, _, _) = run(
+        "set_encoding := \"utf-8\"\n\nfc main() -> void {\n    print(\"ok\")\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "ok\n");
+}
+
+#[test]
+fn неподдерживаемая_кодировка_ошибка() {
+    let error = compile_error(
+        "set_encoding := cp1251\n\nfc main() -> void {\n    print(1)\n}\n",
+    );
+    assert!(error.contains("не поддерживается"), "{}", error);
+}
+
+#[test]
+fn файл_не_в_utf8_ошибка() {
+    let directory = std::env::temp_dir().join(format!(
+        "kor_enc_{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory).expect("не удалось создать каталог");
+    let path = directory.join("bad.kor");
+    // 0xFF недопустим в UTF-8.
+    fs::write(&path, [0x66, 0x63, 0x20, 0xFF, 0x0A]).expect("не удалось записать файл");
+    let result = compile_file(&path, Target::host());
+    let _ = fs::remove_dir_all(&directory);
+    let error = match result {
+        Ok(_) => panic!("Ожидалась ошибка кодировки"),
+        Err(error) => error.render(),
+    };
+    assert!(error.contains("не в кодировке UTF-8"), "{}", error);
+}

@@ -1,43 +1,7 @@
-// Мой файл для экспериментов на KOR.
-//
-// Запуск из этой папки:
-//   korc run start.kor
-// В VS Code: Ctrl+Shift+B (или кнопка ▶) — соберёт и запустит этот файл.
-//
-// Модули стандартной библиотеки подключаются одной строкой:
-//   add: io      — read_numbers(), read_count(), read_number(i), read_text()
-//   add: math    — abs, min, max, clamp, gcd, pow_int
-//   add: sort    — sort_desc(items), is_sorted(items)
-// Раскомментируй нужное:
-
-// add: io
-// add: math
-// add: sort
+add: io
 
 fc main() -> void {
-    print("Привет, KOR!")
-
-    num:x = 2
-    num:y = 3
-    print("x + y = " + to_str(x + y))
-
-    // Список: память под 8 чисел выделяется сразу.
-    list<num>:numbers = list<num>(8)
-    numbers.append(5)
-    numbers.append(1)
-    numbers.append(3)
-
+    list<num>:numbers = read_numbers()   // вводишь числа, пустая строка — конец
     sort(numbers)
-    print("По возрастанию:")
     print(numbers)
-
-    // Ввод с клавиатуры — раскомментируй:
-    // str:text = in
-    // num:age = to_num(text)
-    // print("Тебе " + to_str(age))
-
-    // Числа по одному, Enter после каждого, пустая строка — конец:
-    // list<num>:typed = read_numbers()
-    // sort(typed)
-    // print(typed)
 }

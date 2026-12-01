@@ -63,6 +63,7 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     let program = Program {
         functions,
         imports: Vec::new(),
+        encoding: None,
     };
     ir::generate(&program, &path.to_string_lossy(), target)
 }
@@ -110,7 +111,17 @@ fn load_module(
 
     let display = path.to_string_lossy().to_string();
     let source = match std::fs::read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).to_string(),
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => {
+                return Err(module_error(
+                    format!("Файл {} не в кодировке UTF-8", display),
+                    path,
+                    importer,
+                )
+                .hint("KOR читает только UTF-8: пересохрани файл в UTF-8 или укажи set_encoding := utf-8."))
+            }
+        },
         Err(error) => {
             return Err(module_error(
                 format!("Не удалось прочитать файл {}: {}", display, error),

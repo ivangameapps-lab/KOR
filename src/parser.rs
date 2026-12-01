@@ -149,6 +149,7 @@ impl Parser {
     pub fn parse_program(&mut self) -> Result<Program, KorError> {
         let mut functions: Vec<FuncDecl> = Vec::new();
         let mut imports: Vec<Import> = Vec::new();
+        let mut encoding: Option<String> = None;
 
         loop {
             self.skip_newlines();
@@ -158,6 +159,18 @@ impl Parser {
             }
             if token.op() == Some(";") {
                 self.advance();
+                continue;
+            }
+            // `set_encoding := utf-8` — необязательная директива первой строки.
+            if token.ident() == Some("set_encoding")
+                && self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":=")
+            {
+                if encoding.is_some() {
+                    return Err(self
+                        .error("set_encoding уже указана", &token)
+                        .hint("Кодировка объявляется один раз на файл."));
+                }
+                encoding = Some(self.parse_encoding()?);
                 continue;
             }
             if token.keyword() == Some("fc") {
@@ -193,7 +206,53 @@ impl Parser {
                 .hint("Перенесите код в тело функции fc main() -> void { ... }."));
         }
 
-        Ok(Program { functions, imports })
+        Ok(Program {
+            functions,
+            imports,
+            encoding,
+        })
+    }
+
+    /// `set_encoding := utf-8` (можно в кавычках: `set_encoding := "utf-8"`).
+    fn parse_encoding(&mut self) -> Result<String, KorError> {
+        let start = self.current();
+        self.advance(); // set_encoding
+        self.expect_op(":=")?;
+
+        let mut text = String::new();
+        if let Tok::Str(value) = &self.current().tok {
+            text = value.clone();
+            self.advance();
+        } else {
+            loop {
+                let token = self.current();
+                match &token.tok {
+                    Tok::Ident(part) => {
+                        text.push_str(part);
+                        self.advance();
+                    }
+                    Tok::Int(value) => {
+                        text.push_str(&value.to_string());
+                        self.advance();
+                    }
+                    Tok::Op(op) if op == "-" || op == "_" || op == "." => {
+                        text.push_str(op);
+                        self.advance();
+                    }
+                    _ => break,
+                }
+            }
+        }
+
+        let normalized = text.to_lowercase().replace('_', "-");
+        if normalized != "utf-8" && normalized != "utf8" {
+            return Err(self
+                .error(format!("Кодировка {} не поддерживается", text), &start)
+                .expected("utf-8")
+                .received(text.clone())
+                .hint("KOR работает только с UTF-8. Пример: set_encoding := utf-8"));
+        }
+        Ok("utf-8".to_string())
     }
 
     /// `add: math` (math.kor рядом) или `add: "lib/io.kor"`.
