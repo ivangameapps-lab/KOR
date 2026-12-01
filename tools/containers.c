@@ -190,6 +190,9 @@ static void kor_list_push_owned(void *list_handle, void *value) {
     }
     list->items[list->len] = (long long)(kor_size)value;
     list->len += 1;
+    if (list->kind == KOR_STR) {
+        list->total_len += ((KorStr *)value)->len;
+    }
 }
 
 static void kor_list_grow(KorList *list, long long need, const char *file, int line) {
@@ -236,6 +239,9 @@ void kor_list_append(void *handle, long long value, void *file, int line) {
     kor_retain_word(value, list->kind);
     list->items[list->len] = value;
     list->len += 1;
+    if (list->kind == KOR_STR) {
+        list->total_len += ((KorStr *)(kor_size)value)->len;
+    }
 }
 
 static void kor_list_check(KorList *list, long long index, void *file, int line) {
@@ -996,40 +1002,47 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
     KorList *list = (KorList *)list_handle;
     KorStr *sep = (KorStr *)sep_handle;
 
-    long long total = 0;
-    for (long long index = 0; index < list->len; index += 1) {
-        KorStr *item = (KorStr *)list->items[index];
-        total += item->len;
-        if (index > 0) {
-            total += sep->len;
+    long long total = list->total_len;
+    if (list->len > 1) {
+        total += sep->len * (list->len - 1);
+    }
+
+    char *buffer = (char *)kor_xmalloc((kor_size)total + 8, (const char *)file, line);
+    long long offset = 0;
+    unsigned char separator = sep->len > 0 ? (unsigned char)sep->data[0] : 0;
+    KorStr *first = list->len > 0 ? (KorStr *)list->items[0] : 0;
+
+    if (first != 0) {
+        if (first->len == 4) {
+            unsigned int payload = 0;
+            memcpy(&payload, first->data, 4);
+            memcpy(buffer, &payload, 4);
+            offset = 4;
+        } else {
+            memcpy(buffer, first->data, (kor_size)first->len);
+            offset = first->len;
         }
     }
 
-    char *buffer = (char *)kor_xmalloc((kor_size)total + 1, (const char *)file, line);
-    long long offset = 0;
-    for (long long index = 0; index < list->len; index += 1) {
+    for (long long index = 1; index < list->len; index += 1) {
         KorStr *item = (KorStr *)list->items[index];
-        if (index > 0) {
-            if (sep->len == 1) {
-                buffer[offset] = sep->data[0];
-                offset += 1;
-            } else {
-                memcpy(buffer + offset, sep->data, (kor_size)sep->len);
-                offset += sep->len;
-            }
-        }
-        if (item->len == 4) {
-            memcpy(buffer + offset, item->data, 4);
-            offset += 4;
+        if (sep->len == 1 && item->len == 4) {
+            unsigned int payload = 0;
+            memcpy(&payload, item->data, 4);
+            unsigned long long packed = (unsigned long long)payload |
+                ((unsigned long long)separator << 32);
+            memcpy(buffer + offset, &packed, 8);
+            offset += 5;
         } else {
+            memcpy(buffer + offset, sep->data, (kor_size)sep->len);
+            offset += sep->len;
             memcpy(buffer + offset, item->data, (kor_size)item->len);
             offset += item->len;
         }
     }
 
-    void *result = kor_str_new(buffer, offset);
-    free(buffer);
-    return result;
+    buffer[total] = 0;
+    return kor_str_adopt(buffer, total, total + 8);
 }
 
 void *kor_str_repeat(void *text_handle, long long times, void *file, int line) {

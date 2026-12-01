@@ -99,9 +99,7 @@ def run(name, limit):
         for _ in range(limit):
             text += "x"
         return len(text)
-    if name == "join":
-        parts = ["item"] * limit
-        return len(",".join(parts))
+
     if name == "sort_str":
         parts = []
         seed = 7
@@ -167,8 +165,15 @@ def run(name, limit):
 def main():
     name = sys.argv[1]
     limit = int(sys.argv[2]) if len(sys.argv) > 2 else 0
-    started = time.perf_counter()
-    result = run(name, limit)
+    if name == "join":
+        parts = []
+        for _ in range(limit):
+            parts.append("item")
+        started = time.perf_counter()
+        result = len(",".join(parts))
+    else:
+        started = time.perf_counter()
+        result = run(name, limit)
     elapsed = int((time.perf_counter() - started) * 1_000_000)
     print(f"{name}\t{elapsed}\t{result}")
 

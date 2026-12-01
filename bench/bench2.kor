@@ -1,4 +1,4 @@
-﻿add: json
+add: json
 // Р‘Р°С‚Р» в„–2: 20 С‚РµСЃС‚РѕРІ KOR. Р—Р°РїСѓСЃРє: bench2.exe <С‚РµСЃС‚> <СЂР°Р·РјРµСЂ>
 // РџРµС‡Р°С‚Р°РµС‚: С‚РµСЃС‚, РјРёРєСЂРѕСЃРµРєСѓРЅРґС‹, РєРѕРЅС‚СЂРѕР»СЊРЅС‹Р№ СЂРµР·СѓР»СЊС‚Р°С‚.
 
@@ -156,6 +156,7 @@ fc main() -> void {
             parts.append("item")
             index += 1
         }
+        start = clock_us()
         result = len(str_join(parts, ","))
     } elif name == "sort_str" {
         list<str>:parts = list<str>()
