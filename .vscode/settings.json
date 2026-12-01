@@ -1,0 +1,16 @@
+{
+  "files.associations": {
+    "*.kor": "kor"
+  },
+  "editor.tabSize": 4,
+  "editor.insertSpaces": true,
+  "editor.wordWrap": "on",
+  "editor.rulers": [100],
+  "files.trimTrailingWhitespace": true,
+  "files.eol": "\n",
+  "[kor]": {
+    "editor.commentAction": "lineComment",
+    "editor.suggestSelection": "first"
+  },
+  "terminal.integrated.cwd": "${workspaceFolder}"
+}

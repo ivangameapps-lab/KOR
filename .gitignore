@@ -1,0 +1,7 @@
+# Сборка Rust
+/target/
+
+# Артефакты kompilyatora
+*.ll
+*.exe
+*.obj

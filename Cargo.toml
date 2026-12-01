@@ -1,0 +1,20 @@
+[package]
+name = "korc"
+version = "0.1.0"
+edition = "2021"
+description = "KOR — компилятор языка KOR: лексер, парсер, проверка типов, байткод и виртуальная машина"
+license = "MIT"
+
+[lib]
+name = "korc"
+path = "src/lib.rs"
+
+[[bin]]
+name = "korc"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+panic = "abort"

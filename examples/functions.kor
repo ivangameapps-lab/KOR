@@ -1,0 +1,29 @@
+// Функции, рекурсия и работа со строками
+fc add(num:a, num:b) -> num {
+    return a + b
+}
+
+fc factorial(num:n) -> num {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fc greet(str:name) -> void {
+    print("Привет, " + name + "!")
+}
+
+fc main() -> void {
+    num:total = add(20, 22)
+    print("Сумма: " + to_str(total))
+
+    num:fact = factorial(10)
+    print("10! = " + to_str(fact))
+
+    greet("KOR")
+
+    str:title = "Язык "
+    str:name = "KOR"
+    print(title + name + " — это настоящий язык программирования")
+}

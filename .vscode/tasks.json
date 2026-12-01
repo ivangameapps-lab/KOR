@@ -1,0 +1,76 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "KOR: запустить файл",
+      "type": "shell",
+      "command": "${workspaceFolder}\\korc.cmd",
+      "args": ["run", "${file}"],
+      "windows": {
+        "command": "cmd /c call \"${workspaceFolder}\\korc.cmd\""
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "KOR: запустить play.kor",
+      "type": "shell",
+      "command": "${workspaceFolder}\\korc.cmd",
+      "args": ["run", "${workspaceFolder}\\play.kor"],
+      "windows": {
+        "command": "cmd /c call \"${workspaceFolder}\\korc.cmd\""
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "KOR: только LLVM IR (.ll)",
+      "type": "shell",
+      "command": "${workspaceFolder}\\korc.cmd",
+      "args": ["build", "${file}"],
+      "windows": {
+        "command": "cmd /c call \"${workspaceFolder}\\korc.cmd\""
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "KOR: собрать .exe",
+      "type": "shell",
+      "command": "${workspaceFolder}\\korc.cmd",
+      "args": ["compile", "${file}"],
+      "windows": {
+        "command": "cmd /c call \"${workspaceFolder}\\korc.cmd\""
+      },
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "KOR: пересобрать компилятор",
+      "type": "shell",
+      "command": "cargo",
+      "args": ["build", "--release"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "KOR: прогнать тесты",
+      "type": "shell",
+      "command": "cargo",
+      "args": ["test"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    }
+  ]
+}

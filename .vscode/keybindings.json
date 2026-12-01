@@ -1,0 +1,14 @@
+{
+  "keybindings": [
+    {
+      "key": "ctrl+shift+r",
+      "command": "kor.run",
+      "when": "editorLangId == kor"
+    },
+    {
+      "key": "ctrl+shift+i",
+      "command": "kor.buildIr",
+      "when": "editorLangId == kor"
+    }
+  ]
+}

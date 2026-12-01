@@ -1,0 +1,95 @@
+{
+  "name": "kor-lang",
+  "displayName": "KOR Language",
+  "description": "Подсветка синтаксиса языка KOR и кнопка запуска",
+  "version": "0.2.2",
+  "publisher": "kor",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:kor",
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "kor",
+        "aliases": ["KOR", "kor"],
+        "extensions": [".kor"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kor",
+        "scopeName": "source.kor",
+        "path": "./syntaxes/kor.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "kor.run",
+        "title": "Запустить файл",
+        "category": "KOR",
+        "icon": "$(play)"
+      },
+      {
+        "command": "kor.buildIr",
+        "title": "Собрать LLVM IR (.ll)",
+        "category": "KOR",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "kor.compileExe",
+        "title": "Собрать исполняемый файл (.exe)",
+        "category": "KOR",
+        "icon": "$(gear)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "kor.run",
+          "when": "editorLangId == kor",
+          "group": "navigation"
+        },
+        {
+          "command": "kor.buildIr",
+          "when": "editorLangId == kor",
+          "group": "navigation@2"
+        },
+        {
+          "command": "kor.compileExe",
+          "when": "editorLangId == kor",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        { "command": "kor.run" },
+        { "command": "kor.buildIr" },
+        { "command": "kor.compileExe" }
+      ]
+    },
+    "configuration": {
+      "title": "KOR",
+      "properties": {
+        "kor.korcPath": {
+          "type": "string",
+          "default": "",
+          "description": "Путь к korc.cmd. Если пусто — берётся из корня рабочей папки."
+        }
+      }
+    }
+  }
+}

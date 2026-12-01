@@ -1,0 +1,20 @@
+// Первый пример на KOR
+fc main() -> void {
+    str:name = "Мир"
+    print("Привет, " + name + "!")
+
+    num:age = 15
+    if age >= 18 {
+        print("Совершеннолетний")
+    } elif age >= 14 {
+        print("Подросток")
+    } else {
+        print("Ребёнок")
+    }
+
+    num:i = 1
+    while i <= 3 {
+        print(i)
+        i = i + 1
+    }
+}

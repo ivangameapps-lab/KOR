@@ -1,0 +1,23 @@
+// Программа №2 из спецификации — проверка возраста
+fc check_age(num:age) -> bool {
+    if age >= 18 {
+        return true
+    } elif age >= 14 {
+        return false
+    } else {
+        return false
+    }
+}
+
+fc main() -> void {
+    print("Введите возраст:")
+    num:age = in
+
+    bool:result = check_age(age)
+
+    if result == true {
+        print("Доступ разрешён")
+    } else {
+        print("Доступ запрещён")
+    }
+}

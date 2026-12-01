@@ -1,0 +1,51 @@
+// Последовательность чисел в KOR сегодня — это вручную выделенный буфер
+// байтов. Элемент последовательности не первого класса: его нет в типах.
+//
+// num занимает 8 байт, поэтому число записывается восемью отдельными
+// байтами (младший байт первым), а длина хранится в обычной переменной num.
+
+fc write_num(ptr:buf, num:index, num:value) -> void {
+    buf[index * 8]     = value % 256
+    buf[index * 8 + 1] = (value div 256) % 256
+    buf[index * 8 + 2] = (value div 65536) % 256
+    buf[index * 8 + 3] = (value div 16777216) % 256
+    buf[index * 8 + 4] = (value div 4294967296) % 256
+    buf[index * 8 + 5] = (value div 281474976710656) % 256
+    buf[index * 8 + 6] = (value div 18014398509481984) % 256
+    buf[index * 8 + 7] = (value div 1152921504606846976) % 256
+}
+
+fc read_num(ptr:buf, num:index) -> num {
+    num:b0 = buf[index * 8]
+    num:b1 = buf[index * 8 + 1]
+    num:b2 = buf[index * 8 + 2]
+    num:b3 = buf[index * 8 + 3]
+    num:b4 = buf[index * 8 + 4]
+    num:b5 = buf[index * 8 + 5]
+    num:b6 = buf[index * 8 + 6]
+    num:b7 = buf[index * 8 + 7]
+    num:low = b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
+    num:high = b4 * 4294967296 + b5 * 281474976710656
+    num:top = b6 * 18014398509481984 + b7 * 1152921504606846976
+    return low + high + top
+}
+
+fc main() -> void {
+    num:count = 3
+    ptr:buf = alloc(8 * count)
+
+    num:index = 0
+    while index < count {
+        write_num(buf, index, 100 + index)
+        index = index + 1
+    }
+
+    index = 0
+    while index < count {
+        print(read_num(buf, index))
+        index = index + 1
+    }
+
+    free buf
+    print("Готово")
+}

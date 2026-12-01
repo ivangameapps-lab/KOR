@@ -1,0 +1,745 @@
+//! Парсер KOR — рекурсивный спуск.
+//!
+//! Грамматика:
+//!
+//! ```text
+//! program   := funcDecl*
+//! funcDecl  := 'fc' IDENT '(' params? ')' '->' type block
+//! params    := param (',' param)*
+//! param     := type ':' IDENT
+//! type      := 'num' | 'float' | 'str' | 'bool' | 'none' | 'ptr'
+//! block     := '{' statement* '}'
+//! ```
+
+use crate::ast::{BinOp, Block, Expr, FuncDecl, Param, Program, Stmt, UnOp};
+use crate::errors::KorError;
+use crate::lexer::{Token, Tok, UNITS};
+use crate::types::{from_keyword, is_type_keyword, Type};
+
+/// Приоритеты бинарных операторов (больше — крепче связывает).
+fn precedence(op: &str) -> Option<u8> {
+    Some(match op {
+        "or" => 1,
+        "and" => 2,
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => 4,
+        "+" | "-" => 5,
+        "*" | "/" | "%" | "div" => 6,
+        _ => return None,
+    })
+}
+
+/// Приоритет префиксного оператора `not`.
+const NOT_PRECEDENCE: u8 = 3;
+
+/// Парсер KOR.
+pub struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    file: String,
+}
+
+impl Parser {
+    pub fn new(tokens: Vec<Token>, file: &str) -> Self {
+        Parser {
+            tokens,
+            pos: 0,
+            file: file.to_string(),
+        }
+    }
+
+    // --- служебное -------------------------------------------------------
+
+    fn current(&self) -> Token {
+        self.tokens[self.pos].clone()
+    }
+
+    fn advance(&mut self) -> Token {
+        let token = self.tokens[self.pos].clone();
+        if !matches!(token.tok, Tok::Eof) {
+            self.pos += 1;
+        }
+        token
+    }
+
+    fn error(&self, message: impl Into<String>, token: &Token) -> KorError {
+        KorError::syntax(message)
+            .at(token.line)
+            .in_file(&self.file)
+    }
+
+    fn match_op(&mut self, op: &str) -> bool {
+        if self.current().op() == Some(op) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect_op(&mut self, op: &str) -> Result<Token, KorError> {
+        let token = self.current();
+        if token.op() == Some(op) {
+            return Ok(self.advance());
+        }
+        Err(self
+            .error(format!("Ожидалось {:?}", op), &token)
+            .expected(op)
+            .received(token.describe()))
+    }
+
+    fn expect_keyword(&mut self, keyword: &str) -> Result<Token, KorError> {
+        let token = self.current();
+        if token.keyword() == Some(keyword) {
+            return Ok(self.advance());
+        }
+        Err(self
+            .error(format!("Ожидалось ключевое слово {}", keyword), &token)
+            .expected(keyword)
+            .received(token.describe()))
+    }
+
+    fn expect_ident(&mut self) -> Result<Token, KorError> {
+        let token = self.current();
+        if token.ident().is_some() {
+            return Ok(self.advance());
+        }
+        Err(self
+            .error("Ожидалось имя", &token)
+            .expected("имя")
+            .received(token.describe()))
+    }
+
+    fn skip_newlines(&mut self) {
+        while matches!(self.current().tok, Tok::Newline) {
+            self.advance();
+        }
+    }
+
+    fn skip_separators(&mut self) {
+        loop {
+            if matches!(self.current().tok, Tok::Newline) {
+                self.advance();
+                continue;
+            }
+            if self.current().op() == Some(";") {
+                self.advance();
+                continue;
+            }
+            return;
+        }
+    }
+
+    /// Ищет ближайшее из ключевых слов после переносов строк, не сдвигая курсор.
+    fn find_following(&self, keywords: &[&str]) -> Option<usize> {
+        let mut index = self.pos;
+        while index < self.tokens.len() && matches!(self.tokens[index].tok, Tok::Newline) {
+            index += 1;
+        }
+        let token = &self.tokens[index];
+        if let Tok::Keyword(word) = &token.tok {
+            if keywords.contains(&word.as_str()) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    // --- программа --------------------------------------------------------
+
+    pub fn parse_program(&mut self) -> Result<Program, KorError> {
+        let mut functions: Vec<FuncDecl> = Vec::new();
+
+        loop {
+            self.skip_newlines();
+            let token = self.current();
+            if matches!(token.tok, Tok::Eof) {
+                break;
+            }
+            if token.op() == Some(";") {
+                self.advance();
+                continue;
+            }
+            if token.keyword() == Some("fc") {
+                let declaration = self.parse_func_decl()?;
+                if functions.iter().any(|f| f.name == declaration.name) {
+                    return Err(self
+                        .error(
+                            format!("Функция {} уже объявлена", declaration.name),
+                            &token,
+                        )
+                        .hint("Имя функции должно быть уникальным в программе."));
+                }
+                functions.push(declaration);
+                continue;
+            }
+            if token.keyword() == Some("fn") {
+                return Err(self
+                    .error("Ключевое слово fn в KOR не используется", &token)
+                    .hint("Все функции объявляются через fc. Точка входа: fc main() -> void { ... }"));
+            }
+            return Err(self
+                .error("На верхнем уровне разрешены только объявления функций", &token)
+                .expected("fc")
+                .received(token.describe())
+                .hint("Перенесите код в тело функции fc main() -> void { ... }."));
+        }
+
+        Ok(Program { functions })
+    }
+
+    fn parse_func_decl(&mut self) -> Result<FuncDecl, KorError> {
+        let start = self.current();
+        self.expect_keyword("fc")?;
+        let name_token = self.expect_ident()?;
+        self.expect_op("(")?;
+
+        let mut params: Vec<Param> = Vec::new();
+        if self.current().op() != Some(")") {
+            loop {
+                let type_token = self.current();
+                let ty = self.parse_type(false)?;
+                self.expect_op(":")?;
+                let param_name = self.expect_ident()?;
+                if params.iter().any(|p| p.name == param_name.ident().unwrap_or("")) {
+                    return Err(self
+                        .error(
+                            format!(
+                                "Параметр {} объявлен дважды",
+                                param_name.ident().unwrap_or("")
+                            ),
+                            &param_name,
+                        )
+                        .hint("Имена параметров должны быть разными."));
+                }
+                params.push(Param {
+                    name: param_name.ident().unwrap_or("").to_string(),
+                    ty,
+                    line: type_token.line,
+                });
+                if !self.match_op(",") {
+                    break;
+                }
+            }
+        }
+        self.expect_op(")")?;
+        self.expect_op("->")?;
+        let return_type = self.parse_type(true)?;
+        let body = self.parse_block()?;
+
+        Ok(FuncDecl {
+            name: name_token.ident().unwrap_or("").to_string(),
+            params,
+            return_type,
+            body,
+            line: start.line,
+        })
+    }
+
+    fn parse_type(&mut self, allow_void: bool) -> Result<Type, KorError> {
+        let token = self.current();
+        if let Some(word) = token.keyword() {
+            if word == "void" {
+                if !allow_void {
+                    return Err(self
+                        .error("Тип void можно использовать только как тип возвращаемого значения", &token)
+                        .expected("num | float | str | bool | none | ptr")
+                        .received("void"));
+                }
+                self.advance();
+                return Ok(Type::Void);
+            }
+            if is_type_keyword(word) {
+                let ty = from_keyword(word).unwrap();
+                self.advance();
+                return Ok(ty);
+            }
+        }
+        Err(self
+            .error("Ожидался тип переменной", &token)
+            .expected("num | float | str | bool | none | ptr")
+            .received(token.describe()))
+    }
+
+    // --- блоки и утверждения ---------------------------------------------
+
+    fn parse_block(&mut self) -> Result<Block, KorError> {
+        let open = self.expect_op("{")?;
+        let mut statements: Vec<Stmt> = Vec::new();
+
+        loop {
+            self.skip_separators();
+            let token = self.current();
+            if token.op() == Some("}") {
+                self.advance();
+                return Ok(Block {
+                    statements,
+                    line: open.line,
+                });
+            }
+            if matches!(token.tok, Tok::Eof) {
+                return Err(self
+                    .error("Не найдена закрывающая скобка '}'", &token)
+                    .expected("}")
+                    .hint("Проверьте, что все блоки закрыты."));
+            }
+            statements.push(self.parse_statement()?);
+            self.expect_statement_end()?;
+        }
+    }
+
+    fn expect_statement_end(&mut self) -> Result<(), KorError> {
+        let token = self.current();
+        if matches!(token.tok, Tok::Newline | Tok::Eof) {
+            self.advance();
+            return Ok(());
+        }
+        if token.op() == Some(";") {
+            self.advance();
+            return Ok(());
+        }
+        if token.op() == Some("}") {
+            return Ok(());
+        }
+        Err(self
+            .error("Ожидался конец утверждения", &token)
+            .expected("перенос строки или ';'")
+            .received(token.describe())
+            .hint("Поставьте ';' или перенесите следующую строку."))
+    }
+
+    fn parse_statement(&mut self) -> Result<Stmt, KorError> {
+        let token = self.current();
+
+        if let Some(word) = token.keyword() {
+            if is_type_keyword(word) {
+                return self.parse_var_decl();
+            }
+            match word {
+                "if" => return self.parse_if(),
+                "while" => return self.parse_while(),
+                "return" => return self.parse_return(),
+                "print" => return self.parse_print(),
+                "free" => return self.parse_free(),
+                "fn" => {
+                    return Err(self
+                        .error("Ключевое слово fn в KOR не используется", &token)
+                        .hint("Все функции объявляются через fc. Точка входа: fc main() -> void { ... }."));
+                }
+                _ => {}
+            }
+        }
+
+        if token.ident().is_some() {
+            if self.next_is_assignment() {
+                return self.parse_assign_or_index();
+            }
+            return self.parse_expr_stmt();
+        }
+
+        self.parse_expr_stmt()
+    }
+
+    /// Начинается ли утверждение с присваивания (`x = ...` или `p[i] = ...`).
+    fn next_is_assignment(&self) -> bool {
+        let next = match self.tokens.get(self.pos + 1) {
+            Some(token) => token,
+            None => return false,
+        };
+        if next.op() == Some("=") {
+            return true;
+        }
+        if next.op() != Some("[") {
+            return false;
+        }
+        // Ищем закрывающую скобку индекса и смотрим, что идёт после неё.
+        let mut depth = 0usize;
+        let mut index = self.pos + 1;
+        while index < self.tokens.len() {
+            match self.tokens[index].op() {
+                Some("[") => depth += 1,
+                Some("]") => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return self
+                            .tokens
+                            .get(index + 1)
+                            .and_then(|token| token.op())
+                            == Some("=");
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        false
+    }
+
+    fn parse_var_decl(&mut self) -> Result<Stmt, KorError> {
+        let type_token = self.advance();
+        let ty = from_keyword(type_token.keyword().unwrap_or("")).unwrap();
+        self.expect_op(":")?;
+        let name_token = self.expect_ident()?;
+        self.expect_op("=")?;
+        let value = self.parse_expr(0)?;
+        Ok(Stmt::VarDecl {
+            ty,
+            name: name_token.ident().unwrap_or("").to_string(),
+            value,
+            line: type_token.line,
+        })
+    }
+
+    fn parse_assign_or_index(&mut self) -> Result<Stmt, KorError> {
+        let name_token = self.advance();
+        let name = name_token.ident().unwrap_or("").to_string();
+
+        if self.current().op() == Some("[") {
+            self.advance();
+            let index = self.parse_expr(0)?;
+            self.expect_op("]")?;
+            self.expect_op("=")?;
+            let value = self.parse_expr(0)?;
+            return Ok(Stmt::IndexAssign {
+                name,
+                index,
+                value,
+                line: name_token.line,
+            });
+        }
+
+        self.expect_op("=")?;
+        let value = self.parse_expr(0)?;
+        Ok(Stmt::Assign {
+            name,
+            value,
+            line: name_token.line,
+        })
+    }
+
+    fn parse_if(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("if")?;
+        let mut branches: Vec<(Expr, Block)> = Vec::new();
+        let condition = self.parse_expr(0)?;
+        let body = self.parse_block()?;
+        branches.push((condition, body));
+
+        while self.find_following(&["elif"]).is_some() {
+            self.skip_newlines();
+            self.expect_keyword("elif")?;
+            let condition = self.parse_expr(0)?;
+            let body = self.parse_block()?;
+            branches.push((condition, body));
+        }
+
+        let mut else_block = None;
+        if self.find_following(&["else"]).is_some() {
+            self.skip_newlines();
+            self.expect_keyword("else")?;
+            else_block = Some(self.parse_block()?);
+        }
+
+        Ok(Stmt::If {
+            branches,
+            else_block,
+            line: start.line,
+        })
+    }
+
+    fn parse_while(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("while")?;
+        let condition = self.parse_expr(0)?;
+        let body = self.parse_block()?;
+        Ok(Stmt::While {
+            condition,
+            body,
+            line: start.line,
+        })
+    }
+
+    fn parse_return(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("return")?;
+        let token = self.current();
+        let has_value = !matches!(token.tok, Tok::Newline | Tok::Eof)
+            && token.op() != Some("}")
+            && token.op() != Some(";");
+        let value = if has_value {
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+        Ok(Stmt::Return {
+            value,
+            line: start.line,
+        })
+    }
+
+    fn parse_print(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("print")?;
+        self.expect_op("(")?;
+        let mut args: Vec<Expr> = Vec::new();
+        if self.current().op() != Some(")") {
+            loop {
+                args.push(self.parse_expr(0)?);
+                if !self.match_op(",") {
+                    break;
+                }
+            }
+        }
+        self.expect_op(")")?;
+        if args.is_empty() {
+            return Err(self
+                .error("print требует хотя бы один аргумент", &start)
+                .expected("значение")
+                .received("пустой список аргументов"));
+        }
+        Ok(Stmt::Print {
+            args,
+            line: start.line,
+        })
+    }
+
+    fn parse_free(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("free")?;
+        let name_token = self.expect_ident()?;
+        Ok(Stmt::Free {
+            name: name_token.ident().unwrap_or("").to_string(),
+            line: start.line,
+        })
+    }
+
+    fn parse_expr_stmt(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        let expr = self.parse_expr(0)?;
+        Ok(Stmt::ExprStmt {
+            expr,
+            line: start.line,
+        })
+    }
+
+    // --- выражения --------------------------------------------------------
+
+    fn parse_expr(&mut self, min_precedence: u8) -> Result<Expr, KorError> {
+        let mut left = self.parse_prefix()?;
+
+        loop {
+            let token = self.current();
+            let operator = match &token.tok {
+                Tok::Op(op) => match precedence(op) {
+                    Some(p) => Some((op.as_str(), p)),
+                    None => None,
+                },
+                Tok::Keyword(word) => match precedence(word) {
+                    Some(p) => Some((word.as_str(), p)),
+                    None => None,
+                },
+                _ => None,
+            };
+
+            let (op, op_precedence) = match operator {
+                Some(value) => value,
+                None => break,
+            };
+            if op_precedence < min_precedence {
+                break;
+            }
+            self.advance();
+            let right = self.parse_expr(op_precedence + 1)?;
+            left = Expr::Binary {
+                op: match op {
+                    "+" => BinOp::Add,
+                    "-" => BinOp::Sub,
+                    "*" => BinOp::Mul,
+                    "/" => BinOp::Div,
+                    "%" => BinOp::Mod,
+                    "div" => BinOp::IDiv,
+                    "==" => BinOp::Eq,
+                    "!=" => BinOp::Ne,
+                    "<" => BinOp::Lt,
+                    "<=" => BinOp::Le,
+                    ">" => BinOp::Gt,
+                    ">=" => BinOp::Ge,
+                    "and" => BinOp::And,
+                    "or" => BinOp::Or,
+                    _ => unreachable!(),
+                },
+                left: Box::new(left),
+                right: Box::new(right),
+                line: token.line,
+            };
+        }
+
+        Ok(left)
+    }
+
+    fn parse_prefix(&mut self) -> Result<Expr, KorError> {
+        let token = self.current();
+
+        match &token.tok {
+            Tok::Int(value) => {
+                self.advance();
+                Ok(Expr::Num {
+                    value: *value,
+                    unit: token.unit.clone(),
+                    line: token.line,
+                })
+            }
+            Tok::Float(value) => {
+                self.advance();
+                Ok(Expr::Float {
+                    value: *value,
+                    line: token.line,
+                })
+            }
+            Tok::Str(value) => {
+                self.advance();
+                Ok(Expr::Str {
+                    value: value.clone(),
+                    line: token.line,
+                })
+            }
+            Tok::Keyword(word) => match word.as_str() {
+                "true" | "false" => {
+                    self.advance();
+                    Ok(Expr::Bool {
+                        value: word == "true",
+                        line: token.line,
+                    })
+                }
+                "none" => {
+                    self.advance();
+                    Ok(Expr::NoneLit { line: token.line })
+                }
+                "in" => {
+                    self.advance();
+                    Ok(Expr::Input { line: token.line })
+                }
+                "not" => {
+                    self.advance();
+                    let operand = self.parse_expr(NOT_PRECEDENCE)?;
+                    Ok(Expr::Unary {
+                        op: UnOp::Not,
+                        operand: Box::new(operand),
+                        line: token.line,
+                    })
+                }
+                "alloc" => self.parse_alloc(),
+                _ => Err(self
+                    .error("Неожиданный элемент выражения", &token)
+                    .expected("значение")
+                    .received(token.describe())),
+            },
+            Tok::Op(op) => match op.as_str() {
+                "-" | "+" => {
+                    let operator = if op == "-" { UnOp::Neg } else { UnOp::Pos };
+                    self.advance();
+                    let operand = self.parse_expr(7)?;
+                    Ok(Expr::Unary {
+                        op: operator,
+                        operand: Box::new(operand),
+                        line: token.line,
+                    })
+                }
+                "(" => {
+                    self.advance();
+                    let expr = self.parse_expr(0)?;
+                    self.expect_op(")")?;
+                    Ok(expr)
+                }
+                _ => Err(self
+                    .error("Неожиданный элемент выражения", &token)
+                    .expected("значение")
+                    .received(token.describe())),
+            },
+            Tok::Ident(name) => {
+                self.advance();
+                if self.current().op() == Some("(") {
+                    return self.parse_call(name.clone(), token.line);
+                }
+                if self.current().op() == Some("[") {
+                    self.advance();
+                    let index = self.parse_expr(0)?;
+                    self.expect_op("]")?;
+                    return Ok(Expr::Index {
+                        name: name.clone(),
+                        index: Box::new(index),
+                        line: token.line,
+                    });
+                }
+                Ok(Expr::Var {
+                    name: name.clone(),
+                    line: token.line,
+                })
+            }
+            _ => Err(self
+                .error("Неожиданный элемент выражения", &token)
+                .expected("значение")
+                .received(token.describe())),
+        }
+    }
+
+    fn parse_call(&mut self, name: String, line: usize) -> Result<Expr, KorError> {
+        self.expect_op("(")?;
+        let mut args: Vec<Expr> = Vec::new();
+        if self.current().op() != Some(")") {
+            loop {
+                args.push(self.parse_expr(0)?);
+                if !self.match_op(",") {
+                    break;
+                }
+            }
+        }
+        self.expect_op(")")?;
+        Ok(Expr::Call { name, args, line })
+    }
+
+    /// `alloc(128)` или `alloc(4 KB)`.
+    fn parse_alloc(&mut self) -> Result<Expr, KorError> {
+        let start = self.current();
+        self.expect_keyword("alloc")?;
+        self.expect_op("(")?;
+
+        if self.current().op() == Some(")") {
+            return Err(self
+                .error("alloc требует размер блока", &start)
+                .expected("размер в байтах")
+                .received("пустой список аргументов")
+                .hint("Пример: ptr:data = alloc(128)"));
+        }
+
+        let size = self.parse_expr(0)?;
+        if self.current().op() == Some(",") {
+            return Err(self
+                .error("alloc принимает только размер блока", &start)
+                .expected("1 аргумент")
+                .received("несколько аргументов")
+                .hint("Пример: ptr:data = alloc(128) или ptr:data = alloc(4 KB)."));
+        }
+
+        let mut unit: Option<String> = None;
+        if let Expr::Num {
+            unit: Some(inner),
+            ..
+        } = &size
+        {
+            unit = Some(inner.clone());
+        }
+        if let Some(word) = self.current().ident() {
+            if UNITS.iter().any(|(name, _)| *name == word) {
+                unit = Some(word.to_string());
+                self.advance();
+            }
+        }
+
+        self.expect_op(")")?;
+        Ok(Expr::Alloc {
+            size: Box::new(size),
+            unit,
+            line: start.line,
+        })
+    }
+}

@@ -1,0 +1,244 @@
+//! Синтаксическое дерево KOR.
+
+use crate::types::Type;
+
+/// Программа — набор объявлений функций.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub functions: Vec<FuncDecl>,
+}
+
+/// Объявление функции.
+#[derive(Debug, Clone)]
+pub struct FuncDecl {
+    pub name: String,
+    pub params: Vec<Param>,
+    pub return_type: Type,
+    pub body: Block,
+    pub line: usize,
+}
+
+/// Параметр функции с обязательным типом.
+#[derive(Debug, Clone)]
+pub struct Param {
+    pub name: String,
+    pub ty: Type,
+    pub line: usize,
+}
+
+/// Блок утверждений.
+#[derive(Debug, Clone)]
+pub struct Block {
+    pub statements: Vec<Stmt>,
+    pub line: usize,
+}
+
+/// Утверждение.
+#[derive(Debug, Clone)]
+pub enum Stmt {
+    /// `num:age = 18`
+    VarDecl {
+        ty: Type,
+        name: String,
+        value: Expr,
+        line: usize,
+    },
+    /// `age = 19`
+    Assign {
+        name: String,
+        value: Expr,
+        line: usize,
+    },
+    /// `data[0] = 25`
+    IndexAssign {
+        name: String,
+        index: Expr,
+        value: Expr,
+        line: usize,
+    },
+    /// `if ... { } elif ... { } else { }`
+    If {
+        branches: Vec<(Expr, Block)>,
+        else_block: Option<Block>,
+        line: usize,
+    },
+    /// `while ... { }`
+    While {
+        condition: Expr,
+        body: Block,
+        line: usize,
+    },
+    /// `for item in items { }`
+    For {
+        var: String,
+        iterable: Box<Expr>,
+        body: Block,
+        line: usize,
+    },
+    /// `return значение`
+    Return {
+        value: Option<Expr>,
+        line: usize,
+    },
+    /// `print(...)`
+    Print {
+        args: Vec<Expr>,
+        line: usize,
+    },
+    /// `free data`
+    Free {
+        name: String,
+        line: usize,
+    },
+    /// Выражение, результат которого не используется.
+    ExprStmt {
+        expr: Expr,
+        line: usize,
+    },
+}
+
+impl Stmt {
+    pub fn line(&self) -> usize {
+        match self {
+            Stmt::VarDecl { line, .. }
+            | Stmt::Assign { line, .. }
+            | Stmt::IndexAssign { line, .. }
+            | Stmt::If { line, .. }
+            | Stmt::While { line, .. }
+            | Stmt::For { line, .. }
+            | Stmt::Return { line, .. }
+            | Stmt::Print { line, .. }
+            | Stmt::Free { line, .. }
+            | Stmt::ExprStmt { line, .. } => *line,
+        }
+    }
+}
+
+/// Выражение.
+#[derive(Debug, Clone)]
+pub enum Expr {
+    Num {
+        value: i64,
+        /// Единица измерения, если число записано как `4KB`.
+        unit: Option<String>,
+        line: usize,
+    },
+    Float {
+        value: f64,
+        line: usize,
+    },
+    Str {
+        value: String,
+        line: usize,
+    },
+    Bool {
+        value: bool,
+        line: usize,
+    },
+    NoneLit {
+        line: usize,
+    },
+    Var {
+        name: String,
+        line: usize,
+    },
+    Binary {
+        op: BinOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+        line: usize,
+    },
+    Unary {
+        op: UnOp,
+        operand: Box<Expr>,
+        line: usize,
+    },
+    /// Вызов пользовательской функции.
+    Call {
+        name: String,
+        args: Vec<Expr>,
+        line: usize,
+    },
+    /// `alloc(128)` — выделение блока памяти.
+    Alloc {
+        size: Box<Expr>,
+        unit: Option<String>,
+        line: usize,
+    },
+    /// `data[0]` — чтение байта по указателю.
+    Index {
+        name: String,
+        index: Box<Expr>,
+        line: usize,
+    },
+    /// `in` — ввод значения с клавиатуры.
+    Input {
+        line: usize,
+    },
+    /// `list(num)` — пустой список с элементами типа num.
+    ListNew {
+        element: Box<Type>,
+        line: usize,
+    },
+    /// `dict(num)` — пустой словарь со значениями типа num.
+    DictNew {
+        value: Box<Type>,
+        line: usize,
+    },
+    /// `items.append(1)` — вызов метода контейнера.
+    MethodCall {
+        receiver: String,
+        method: String,
+        args: Vec<Expr>,
+        line: usize,
+    },
+}
+
+impl Expr {
+    pub fn line(&self) -> usize {
+        match self {
+            Expr::Num { line, .. }
+            | Expr::Float { line, .. }
+            | Expr::Str { line, .. }
+            | Expr::Bool { line, .. }
+            | Expr::NoneLit { line }
+            | Expr::Var { line, .. }
+            | Expr::Binary { line, .. }
+            | Expr::Unary { line, .. }
+            | Expr::Call { line, .. }
+            | Expr::Alloc { line, .. }
+            | Expr::Index { line, .. }
+            | Expr::ListNew { line, .. }
+            | Expr::DictNew { line, .. }
+            | Expr::MethodCall { line, .. }
+            | Expr::Input { line } => *line,
+        }
+    }
+}
+
+/// Бинарные операторы.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    IDiv,
+    Mod,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+/// Унарные операторы.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnOp {
+    Neg,
+    Pos,
+    Not,
+}

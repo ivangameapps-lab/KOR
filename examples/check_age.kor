@@ -1,0 +1,17 @@
+// Проверка возраста: функция читает возраст и возвращает его,
+// main решает, что сказать.
+fc main() -> void {
+    num:age = read_age()
+
+    if age >= 18 {
+        print("ok")
+    } else {
+        print("bye")
+    }
+}
+
+fc read_age() -> num {
+    print("enter your age:")
+    num:age = in
+    return age
+}

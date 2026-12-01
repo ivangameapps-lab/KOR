@@ -1,0 +1,670 @@
+//! Тесты языка KOR.
+//!
+//! Часть тестов проверяет только компиляцию (быстро, LLVM не нужен),
+//! часть — полный цикл: KOR → LLVM IR → машинный код → запуск программы.
+
+use std::fs;
+use std::path::PathBuf;
+
+use korc::compile_to_ir;
+use korc::driver;
+use korc::runtime::Target;
+
+/// Компилирует исходный код и возвращает текст ошибки.
+fn compile_error(source: &str) -> String {
+    match compile_to_ir(source, "test.kor", Target::host()) {
+        Ok(ir) => panic!("Ожидалась ошибка компиляции, но программа собралась:\n{}", ir),
+        Err(error) => error.render(),
+    }
+}
+
+/// Компилирует исходный код, паникуя при ошибке.
+fn compile_ok(source: &str) -> String {
+    match compile_to_ir(source, "test.kor", Target::host()) {
+        Ok(ir) => ir,
+        Err(error) => panic!("Ожидалась успешная компиляция:\n{}", error.render()),
+    }
+}
+
+/// Собирает и запускает программу, возвращает вывод и stderr.
+fn run(source: &str, input: &str) -> (String, String, i32) {
+    if driver::find_toolchain().is_none() {
+        panic!("Не найден clang — тесты исполнения невозможны");
+    }
+
+    let ir = compile_ok(source);
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let directory = std::env::temp_dir().join(format!(
+        "kor_test_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    fs::create_dir_all(&directory).expect("не удалось создать временный каталог");
+
+    let ir_path = directory.join("test.ll");
+    let exe_path = directory.join("test.exe");
+    fs::write(&ir_path, ir).expect("не удалось записать .ll");
+    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать программу");
+
+    let result = driver::run_executable_with_input(&exe_path, input).expect("не удалось запустить");
+    let _ = fs::remove_dir_all(&directory);
+    let (stdout, stderr, code) = result;
+    // Консоль Windows завершает строки CRLF — приводим к LF для сравнения.
+    (
+        stdout.replace("\r\n", "\n"),
+        stderr.replace("\r\n", "\n"),
+        code,
+    )
+}
+
+/// Путь к примерам, которые идут вместе с проектом.
+fn example(name: &str) -> String {
+    let path: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(name);
+    fs::read_to_string(path).expect("не удалось прочитать пример")
+}
+
+// --- проверки типов и компиляции -----------------------------------------
+
+#[test]
+fn принимает_корректную_программу() {
+    compile_ok(
+        r#"
+fc add(num:a, num:b) -> num {
+    return a + b
+}
+
+fc main() -> void {
+    num:x = add(1, 2)
+    str:s = "текст"
+    bool:flag = true
+    float:f = 1.5
+    none:n = none
+    print(x)
+    print(s)
+    print(flag)
+    print(f)
+    print(n)
+}
+"#,
+    );
+}
+
+#[test]
+fn ошибка_несовпадения_типов() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:age = 15
+    age = "Привет"
+}
+"#,
+    );
+    assert!(error.contains("Expected: num"), "{}", error);
+    assert!(error.contains("Received: str"), "{}", error);
+    assert!(error.contains("Variable: age"), "{}", error);
+    assert!(error.contains("Line: 4"), "{}", error);
+}
+
+#[test]
+fn num_и_float_не_смешиваются_при_присваивании() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1.5
+}
+"#,
+    );
+    assert!(error.contains("Expected: num"), "{}", error);
+    assert!(error.contains("Received: float"), "{}", error);
+}
+
+#[test]
+fn num_и_float_смешиваются_в_арифметике() {
+    // Результат арифметики — float, поэтому в num его положить нельзя.
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:a = 2
+    float:b = 1.5
+    num:c = a * b
+}
+"#,
+    );
+    assert!(error.contains("Expected: num"), "{}", error);
+}
+
+#[test]
+fn неизвестная_переменная() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    print(missing)
+}
+"#,
+    );
+    assert!(error.contains("Неизвестная переменная: missing"), "{}", error);
+}
+
+#[test]
+fn повторное_объявление() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1
+    num:x = 2
+}
+"#,
+    );
+    assert!(error.contains("уже объявлена"), "{}", error);
+}
+
+#[test]
+fn неизвестная_функция() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    print(nope(1))
+}
+"#,
+    );
+    assert!(error.contains("Неизвестная функция: nope"), "{}", error);
+}
+
+#[test]
+fn неверное_число_аргументов() {
+    let error = compile_error(
+        r#"
+fc add(num:a, num:b) -> num {
+    return a + b
+}
+
+fc main() -> void {
+    num:x = add(1)
+}
+"#,
+    );
+    assert!(error.contains("ждёт 2 аргументов"), "{}", error);
+}
+
+#[test]
+fn неверный_тип_аргумента() {
+    let error = compile_error(
+        r#"
+fc add(num:a, num:b) -> num {
+    return a + b
+}
+
+fc main() -> void {
+    num:x = add(1, "два")
+}
+"#,
+    );
+    assert!(error.contains("Expected: num"), "{}", error);
+}
+
+#[test]
+fn нет_точки_входа() {
+    let error = compile_error(
+        r#"
+fc helper() -> void {
+    print("нет main")
+}
+"#,
+    );
+    assert!(error.contains("нет точки входа"), "{}", error);
+}
+
+#[test]
+fn main_должна_возвращать_void() {
+    let error = compile_error(
+        r#"
+fc main() -> num {
+    return 0
+}
+"#,
+    );
+    assert!(error.contains("main должна возвращать void"), "{}", error);
+}
+
+#[test]
+fn функция_без_возврата_значения() {
+    let error = compile_error(
+        r#"
+fc value() -> num {
+    num:x = 1
+}
+
+fc main() -> void {
+    print(value())
+}
+"#,
+    );
+    assert!(error.contains("не возвращает значение"), "{}", error);
+}
+
+#[test]
+fn неверный_тип_возврата() {
+    let error = compile_error(
+        r#"
+fc value() -> num {
+    return "строка"
+}
+
+fc main() -> void {
+    print(value())
+}
+"#,
+    );
+    assert!(error.contains("Expected: num"), "{}", error);
+}
+
+#[test]
+fn индексация_только_указателя() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1
+    num:y = x[0]
+}
+"#,
+    );
+    assert!(error.contains("Индексация доступна только для типа ptr"), "{}", error);
+}
+
+#[test]
+fn free_только_для_указателя() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = 1
+    free x
+}
+"#,
+    );
+    assert!(error.contains("free работает только с указателями"), "{}", error);
+}
+
+#[test]
+fn in_только_при_объявлении() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    num:x = in + 1
+}
+"#,
+    );
+    assert!(error.contains("in можно использовать только"), "{}", error);
+}
+
+#[test]
+fn код_вне_функции_запрещён() {
+    let error = compile_error(
+        r#"
+num:x = 1
+fc main() -> void {
+    print(x)
+}
+"#,
+    );
+    assert!(error.contains("только объявления функций"), "{}", error);
+}
+
+#[test]
+fn fn_не_используется() {
+    let error = compile_error(
+        r#"
+fn main() {
+    print("привет")
+}
+"#,
+    );
+    assert!(error.contains("fn в KOR не используется"), "{}", error);
+}
+
+// --- исполнение ------------------------------------------------------------
+
+#[test]
+fn печатает_значения() {
+    let (stdout, _, code) = run(
+        r#"
+fc main() -> void {
+    num:n = 42
+    float:f = 2.5
+    bool:b = true
+    str:s = "строка"
+    print(n)
+    print(f)
+    print(b)
+    print(s)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "42\n2.5\ntrue\nстрока\n");
+}
+
+#[test]
+fn арифметика_и_деление() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:a = 20
+    num:b = 5
+    print(a + b)
+    print(a - b)
+    print(a * b)
+    print(a / b)
+    print(a div b)
+    print(a % b)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "25\n15\n100\n4.0\n4\n0\n");
+}
+
+#[test]
+fn строгие_сравнения() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:a = 3
+    num:b = 7
+    if a < b { print("lt") }
+    if a > b { print("gt") }
+    if a <= b { print("le") }
+    if a >= b { print("ge") }
+    num:i = 0
+    while i < 3 {
+        i = i + 1
+    }
+    print(i)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "lt\nle\n3\n");
+}
+
+#[test]
+fn условия_и_elif() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:score = 85
+    if score >= 90 {
+        print("отлично")
+    } elif score >= 70 {
+        print("хорошо")
+    } elif score >= 50 {
+        print("удовлетворительно")
+    } else {
+        print("неудовлетворительно")
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "хорошо\n");
+}
+
+#[test]
+fn цикл_while() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:i = 1
+    while i <= 5 {
+        print(i)
+        i = i + 1
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "1\n2\n3\n4\n5\n");
+}
+
+#[test]
+fn функции_и_рекурсия() {
+    let (stdout, _, _) = run(
+        r#"
+fc factorial(num:n) -> num {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+fc main() -> void {
+    print(factorial(10))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "3628800\n");
+}
+
+#[test]
+fn строки_склеиваются() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    str:name = "KOR"
+    print("Привет, " + name + "!")
+    print("Сумма: " + to_str(20 + 22))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "Привет, KOR!\nСумма: 42\n");
+}
+
+#[test]
+fn ввод_с_клавиатуры() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:a = in
+    num:b = in
+    print(a + b)
+}
+"#,
+        "20\n22\n",
+    );
+    assert_eq!(stdout, "42\n");
+}
+
+#[test]
+fn ввод_строки() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    str:name = in
+    print("Привет, " + name)
+}
+"#,
+        "Мир\n",
+    );
+    assert_eq!(stdout, "Привет, Мир\n");
+}
+
+#[test]
+fn ввод_с_меткой_порядка_байтов() {
+    // Ввод может начаться с UTF-8 BOM: его надо молча убрать, иначе число
+    // не распарсится. Так пишет, например, PowerShell в поток stdin.
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:a = in
+    print(a)
+}
+"#,
+        "\u{feff}42\n",
+    );
+    assert_eq!(stdout, "42\n");
+    assert_eq!(stderr, "");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn ручная_память() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(16)
+    data[0] = 25
+    data[1] = 50
+    print(data[0])
+    print(data[1])
+    free data
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "25\n50\n");
+    assert!(stderr.is_empty(), "{}", stderr);
+}
+
+#[test]
+fn размер_блока_в_килобайтах() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    ptr:buffer = alloc(4 KB)
+    buffer[0] = 7
+    print(buffer[0])
+    free buffer
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "7\n");
+}
+
+#[test]
+fn использование_освобождённой_памяти_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(16)
+    free data
+    num:x = data[0]
+    print(x)
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Use of freed memory"), "{}", stderr);
+}
+
+#[test]
+fn двойное_освобождение_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(16)
+    free data
+    free data
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("already been freed"), "{}", stderr);
+}
+
+#[test]
+fn утечка_памяти_предупреждение() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(128)
+    print("готово")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "готово\n");
+    assert!(stderr.contains("was not freed"), "{}", stderr);
+}
+
+#[test]
+fn деление_на_ноль_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:a = 10
+    num:b = 0
+    num:c = a div b
+    print(c)
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Division by zero"), "{}", stderr);
+}
+
+#[test]
+fn выход_за_границы_блока() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(4)
+    num:x = data[10]
+    print(x)
+}
+"#,
+        "",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("out of the memory block bounds"), "{}", stderr);
+}
+
+#[test]
+fn неверный_ввод_ошибка() {
+    let (_, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:a = in
+    print(a)
+}
+"#,
+        "не число\n",
+    );
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Expected: num"), "{}", stderr);
+}
+
+// --- примеры из репозитория ------------------------------------------------
+
+#[test]
+fn примеры_компилируются() {
+    for name in [
+        "hello.kor",
+        "calculator.kor",
+        "age_check.kor",
+        "functions.kor",
+        "memory.kor",
+    ] {
+        let source = example(name);
+        compile_ok(&source);
+    }
+}
+
+#[test]
+fn пример_калькулятора_считает() {
+    let source = example("calculator.kor");
+    let (stdout, _, _) = run(&source, "20\n22\n");
+    assert!(stdout.contains("42"), "{}", stdout);
+    assert!(stdout.contains("-2"), "{}", stdout);
+    assert!(stdout.contains("440"), "{}", stdout);
+}

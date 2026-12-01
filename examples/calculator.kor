@@ -1,0 +1,19 @@
+// Программа №1 из спецификации — калькулятор
+fc main() -> void {
+    print("Введите первое число:")
+    num:a = in
+
+    print("Введите второе число:")
+    num:b = in
+
+    num:sum = a + b
+    num:sub = a - b
+    num:mul = a * b
+
+    print("Сумма:")
+    print(sum)
+    print("Разность:")
+    print(sub)
+    print("Произведение:")
+    print(mul)
+}
