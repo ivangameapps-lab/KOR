@@ -216,7 +216,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.20");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.21");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -3656,6 +3656,118 @@ impl<'a> Emitter<'a> {
             }
             self.line(&format!("call void @kor_thread_sleep(i64 {})", millis.code));
             return Ok(Self::void_value());
+        }
+
+        // Сеть: быстрый режим — сырые байты и тюнинг сокета.
+        if name == "tcp_send_bytes" || name == "tcp_recv_bytes" {
+            if args.len() != 3 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает сокет, буфер и количество", name),
+                        line,
+                    )
+                    .expected("3 аргумента")
+                    .received(format!("{} аргументов", args.len()))
+                    .hint("Пример: num:n = tcp_send_bytes(sock, buffer, 1024)"));
+            }
+            let socket = self.emit_expr_as(&args[0], &Type::Num)?;
+            let buffer = self.emit_expr(&args[1])?;
+            let count = self.emit_expr_as(&args[2], &Type::Num)?;
+            if socket.ty != Type::Num || count.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Сокет и количество — целые числа", line)
+                    .expected("num")
+                    .received(socket.ty.name()));
+            }
+            if !buffer.ty.is_pointer() {
+                return Err(self
+                    .error(ErrorKind::Type, "Буфер должен быть указателем", line)
+                    .expected("ptr | ptr<T>")
+                    .received(buffer.ty.name())
+                    .hint("Буфер: ptr<u8>:buf = alloc<u8>(4096)"));
+            }
+            let reg = self.reg();
+            if name == "tcp_send_bytes" {
+                self.line(&format!(
+                    "{} = call i64 @kor_tcp_send_bytes(i64 {}, ptr {}, i64 {})",
+                    reg, socket.code, buffer.code, count.code
+                ));
+            } else {
+                self.line(&format!(
+                    "{} = call i64 @kor_tcp_recv_bytes(i64 {}, ptr {}, i64 {})",
+                    reg, socket.code, buffer.code, count.code
+                ));
+            }
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "tcp_set_nodelay" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "tcp_set_nodelay принимает сокет", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let socket = self.emit_expr_as(&args[0], &Type::Num)?;
+            if socket.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Сокет — целое число", line)
+                    .expected("num")
+                    .received(socket.ty.name()));
+            }
+            let raw = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_tcp_set_nodelay(i64 {})",
+                raw, socket.code
+            ));
+            let flag = self.reg();
+            self.line(&format!("{} = icmp ne i64 {}, 0", flag, raw));
+            return Ok(Value {
+                ty: Type::Bool,
+                code: flag,
+                owned: false,
+            });
+        }
+
+        if name == "tcp_set_buffer" {
+            if args.len() != 3 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "tcp_set_buffer принимает сокет и два размера",
+                        line,
+                    )
+                    .expected("3 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let socket = self.emit_expr_as(&args[0], &Type::Num)?;
+            let receive_size = self.emit_expr_as(&args[1], &Type::Num)?;
+            let send_size = self.emit_expr_as(&args[2], &Type::Num)?;
+            for part in [&socket, &receive_size, &send_size] {
+                if part.ty != Type::Num {
+                    return Err(self
+                        .error(ErrorKind::Type, "Размеры — целые числа", line)
+                        .expected("num")
+                        .received(part.ty.name()));
+                }
+            }
+            let raw = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_tcp_set_buffer(i64 {}, i64 {}, i64 {})",
+                raw, socket.code, receive_size.code, send_size.code
+            ));
+            let flag = self.reg();
+            self.line(&format!("{} = icmp ne i64 {}, 0", flag, raw));
+            return Ok(Value {
+                ty: Type::Bool,
+                code: flag,
+                owned: false,
+            });
         }
 
         // Сеть: таймаут приёма/передачи.

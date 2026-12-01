@@ -256,6 +256,110 @@ define dso_local range(i64 0, 2) i64 @kor_tcp_set_timeout(i64 noundef %0, i64 no
 }
 
 ; Function Attrs: nounwind
+define dso_local range(i64 -1, -9223372036854775808) i64 @kor_tcp_send_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr {
+  %4 = icmp slt i64 %2, 1
+  br i1 %4, label %10, label %5
+
+5:                                                ; preds = %3
+  %6 = trunc i64 %0 to i32
+  %7 = tail call i64 @send(i32 noundef %6, ptr noundef %1, i64 noundef %2, i32 noundef 0)
+  %8 = icmp slt i64 %7, 0
+  br i1 %8, label %9, label %10
+
+9:                                                ; preds = %5
+  store <8 x i8> <i8 115, i8 101, i8 110, i8 100, i8 40, i8 41, i8 32, i8 102>, ptr @kor_net_error, align 16
+  store <4 x i8> <i8 97, i8 105, i8 108, i8 101>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 8), align 8
+  store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 12), align 4
+  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 13), align 1
+  br label %10
+
+10:                                               ; preds = %9, %5, %3
+  %11 = phi i64 [ 0, %3 ], [ -1, %9 ], [ %7, %5 ]
+  ret i64 %11
+}
+
+; Function Attrs: nounwind
+define dso_local range(i64 -1, -9223372036854775808) i64 @kor_tcp_recv_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr {
+  %4 = icmp slt i64 %2, 1
+  br i1 %4, label %10, label %5
+
+5:                                                ; preds = %3
+  %6 = trunc i64 %0 to i32
+  %7 = tail call i64 @recv(i32 noundef %6, ptr noundef %1, i64 noundef %2, i32 noundef 0)
+  %8 = icmp slt i64 %7, 0
+  br i1 %8, label %9, label %10
+
+9:                                                ; preds = %5
+  store <8 x i8> <i8 114, i8 101, i8 99, i8 118, i8 40, i8 41, i8 32, i8 102>, ptr @kor_net_error, align 16
+  store <4 x i8> <i8 97, i8 105, i8 108, i8 101>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 8), align 8
+  store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 12), align 4
+  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 13), align 1
+  br label %10
+
+10:                                               ; preds = %9, %5, %3
+  %11 = phi i64 [ 0, %3 ], [ -1, %9 ], [ %7, %5 ]
+  ret i64 %11
+}
+
+; Function Attrs: nounwind
+define dso_local range(i64 0, 2) i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr {
+  %2 = alloca i32, align 4
+  call void @llvm.lifetime.start.p0(ptr nonnull %2)
+  store i32 1, ptr %2, align 4
+  %3 = trunc i64 %0 to i32
+  %4 = call i32 @setsockopt(i32 noundef %3, i32 noundef 6, i32 noundef 1, ptr noundef nonnull %2, i32 noundef 4)
+  %5 = icmp eq i32 %4, 0
+  br i1 %5, label %7, label %6
+
+6:                                                ; preds = %1
+  store <16 x i8> <i8 115, i8 101, i8 116, i8 115, i8 111, i8 99, i8 107, i8 111, i8 112, i8 116, i8 40, i8 84, i8 67, i8 80, i8 95, i8 78>, ptr @kor_net_error, align 16
+  store <8 x i8> <i8 79, i8 68, i8 69, i8 76, i8 65, i8 89, i8 41, i8 32>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
+  store <4 x i8> <i8 102, i8 97, i8 105, i8 108>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 24), align 8
+  store i8 101, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 28), align 4
+  store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 29), align 1
+  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 30), align 2
+  br label %7
+
+7:                                                ; preds = %1, %6
+  %8 = phi i64 [ 0, %6 ], [ 1, %1 ]
+  call void @llvm.lifetime.end.p0(ptr nonnull %2)
+  ret i64 %8
+}
+
+; Function Attrs: nounwind
+define dso_local noundef i64 @kor_tcp_set_buffer(i64 noundef %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr {
+  %4 = alloca i32, align 4
+  %5 = alloca i32, align 4
+  call void @llvm.lifetime.start.p0(ptr nonnull %4)
+  %6 = trunc i64 %1 to i32
+  store i32 %6, ptr %4, align 4
+  call void @llvm.lifetime.start.p0(ptr nonnull %5)
+  %7 = trunc i64 %2 to i32
+  store i32 %7, ptr %5, align 4
+  %8 = icmp sgt i32 %6, 0
+  br i1 %8, label %9, label %12
+
+9:                                                ; preds = %3
+  %10 = trunc i64 %0 to i32
+  %11 = call i32 @setsockopt(i32 noundef %10, i32 noundef 1, i32 noundef 8, ptr noundef nonnull %4, i32 noundef 4)
+  br label %12
+
+12:                                               ; preds = %9, %3
+  %13 = icmp sgt i32 %7, 0
+  br i1 %13, label %14, label %17
+
+14:                                               ; preds = %12
+  %15 = trunc i64 %0 to i32
+  %16 = call i32 @setsockopt(i32 noundef %15, i32 noundef 1, i32 noundef 7, ptr noundef nonnull %5, i32 noundef 4)
+  br label %17
+
+17:                                               ; preds = %14, %12
+  call void @llvm.lifetime.end.p0(ptr nonnull %5)
+  call void @llvm.lifetime.end.p0(ptr nonnull %4)
+  ret i64 1
+}
+
+; Function Attrs: nounwind
 define dso_local void @kor_tcp_close(i64 noundef %0) local_unnamed_addr {
   %2 = trunc i64 %0 to i32
   %3 = tail call i32 @close(i32 noundef %2)

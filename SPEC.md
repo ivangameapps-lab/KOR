@@ -1,4 +1,4 @@
-# KOR — спецификация языка, версия 0.20
+# KOR — спецификация языка, версия 0.21
 
 KOR — простой, строгий язык с обязательной типизацией и контролем памяти.
 
@@ -278,6 +278,8 @@ tcp_close(sock)
     длиной в байтах.
 11. `http_parse_request(request)` в `lib/net.kor` — словарь с `method`, `path`,
     `version`, `body` и заголовками в нижнем регистре.
+12. Быстрый режим: `tcp_send_bytes(sock, buf, n)`, `tcp_recv_bytes(sock, buf, cap)`,
+    `tcp_set_nodelay(sock)`, `tcp_set_buffer(sock, rcv, snd)`.
 
 ### 6.3. Потоки
 

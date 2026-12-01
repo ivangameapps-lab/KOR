@@ -2847,3 +2847,30 @@ fn простой_режим_сети() {
     assert!(requests[0].starts_with("GET /hello?x=1"), "{}", requests[0]);
     assert!(requests[1].starts_with("POST /api"), "{}", requests[1]);
 }
+#[test]
+fn байтовый_api_сокетов() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("нет порта");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("нет клиента");
+        let mut buffer = [0u8; 8];
+        let read = stream.read(&mut buffer).expect("не прочитал");
+        stream.write_all(&buffer[..read]).expect("не ответил");
+        read
+    });
+
+    let source = format!(
+        "fc main() -> void {{\n    ptr<u8>:buf = alloc<u8>(8)\n    buf[0] = to_u8(80)\n    buf[1] = to_u8(73)\n\n    num:sock = tcp_connect(\"127.0.0.1\", {})\n    if sock == 0 {{\n        print(\"нет соединения\")\n        return\n    }}\n\n    print(tcp_set_nodelay(sock))\n    print(tcp_set_buffer(sock, 65536, 65536))\n\n    num:sent = tcp_send_bytes(sock, buf, 2)\n    num:got = tcp_recv_bytes(sock, buf, 8)\n    print(to_str(sent) + \"/\" + to_str(got) + \"/\" + to_str(buf[0]))\n\n    tcp_close(sock)\n    free buf\n}}\n",
+        port
+    );
+
+    let (stdout, stderr, code) = run(&source, "");
+    let read = server.join().expect("сервер упал");
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(read, 2);
+    assert_eq!(stdout, "true\ntrue\n2/2/80\n", "{}", stderr);
+}

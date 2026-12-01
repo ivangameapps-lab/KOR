@@ -174,6 +174,54 @@ long long kor_tcp_set_timeout(long long handle, long long millis) {
     return 1;
 }
 
+/* Быстрый режим: отправка и приём сырых байтов без строк. */
+long long kor_tcp_send_bytes(long long handle, void *buffer, long long count) {
+    if (count <= 0) {
+        return 0;
+    }
+    int sent = send((SOCKET)handle, (const char *)buffer, (int)count, 0);
+    if (sent == SOCKET_ERROR) {
+        kor_net_set_error("send() failed", WSAGetLastError());
+        return -1;
+    }
+    return (long long)sent;
+}
+
+long long kor_tcp_recv_bytes(long long handle, void *buffer, long long capacity) {
+    if (capacity <= 0) {
+        return 0;
+    }
+    int got = recv((SOCKET)handle, (char *)buffer, (int)capacity, 0);
+    if (got == SOCKET_ERROR) {
+        kor_net_set_error("recv() failed", WSAGetLastError());
+        return -1;
+    }
+    return (long long)got;
+}
+
+/* TCP_NODELAY: не копить мелкие пакеты. */
+long long kor_tcp_set_nodelay(long long handle) {
+    BOOL value = 1;
+    if (setsockopt((SOCKET)handle, IPPROTO_TCP, TCP_NODELAY, (const char *)&value, sizeof value) != 0) {
+        kor_net_set_error("setsockopt(TCP_NODELAY) failed", WSAGetLastError());
+        return 0;
+    }
+    return 1;
+}
+
+/* Размеры буферов приёма и передачи. */
+long long kor_tcp_set_buffer(long long handle, long long receive_size, long long send_size) {
+    int receive_value = (int)receive_size;
+    int send_value = (int)send_size;
+    if (receive_value > 0) {
+        setsockopt((SOCKET)handle, SOL_SOCKET, SO_RCVBUF, (const char *)&receive_value, sizeof receive_value);
+    }
+    if (send_value > 0) {
+        setsockopt((SOCKET)handle, SOL_SOCKET, SO_SNDBUF, (const char *)&send_value, sizeof send_value);
+    }
+    return 1;
+}
+
 void kor_tcp_close(long long handle) {
     closesocket((SOCKET)handle);
 }

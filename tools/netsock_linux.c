@@ -166,6 +166,53 @@ long long kor_tcp_set_timeout(long long handle, long long millis) {
     return 1;
 }
 
+long long kor_tcp_send_bytes(long long handle, void *buffer, long long count) {
+    if (count <= 0) {
+        return 0;
+    }
+    long long sent = send((int)handle, buffer, (kor_size)count, 0);
+    if (sent < 0) {
+        kor_net_set_error("send() failed");
+        return -1;
+    }
+    return sent;
+}
+
+long long kor_tcp_recv_bytes(long long handle, void *buffer, long long capacity) {
+    if (capacity <= 0) {
+        return 0;
+    }
+    long long got = recv((int)handle, buffer, (kor_size)capacity, 0);
+    if (got < 0) {
+        kor_net_set_error("recv() failed");
+        return -1;
+    }
+    return got;
+}
+
+long long kor_tcp_set_nodelay(long long handle) {
+    int value = 1;
+    extern int setsockopt(int fd, int level, int name, const void *value, unsigned int length);
+    if (setsockopt((int)handle, 6, 1, &value, (unsigned int)sizeof value) != 0) {
+        kor_net_set_error("setsockopt(TCP_NODELAY) failed");
+        return 0;
+    }
+    return 1;
+}
+
+long long kor_tcp_set_buffer(long long handle, long long receive_size, long long send_size) {
+    int receive_value = (int)receive_size;
+    int send_value = (int)send_size;
+    extern int setsockopt(int fd, int level, int name, const void *value, unsigned int length);
+    if (receive_value > 0) {
+        setsockopt((int)handle, 1, 8, &receive_value, (unsigned int)sizeof receive_value);
+    }
+    if (send_value > 0) {
+        setsockopt((int)handle, 1, 7, &send_value, (unsigned int)sizeof send_value);
+    }
+    return 1;
+}
+
 void kor_tcp_close(long long handle) {
     close((int)handle);
 }
