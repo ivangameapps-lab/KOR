@@ -752,6 +752,35 @@ impl<'a> Emitter<'a> {
                         .variable(name)
                         .hint("Убери const при объявлении, если значение должно меняться."));
                 }
+                // `text = text + ...` — дописываем на месте, без retain левого.
+                if local.ty == Type::Str {
+                    if let Expr::Binary { op: BinOp::Add, left: left_expr, right, .. } = value {
+                        if let Expr::Var { name: left_name, .. } = left_expr.as_ref() {
+                            if left_name == name {
+                                let current = self.reg();
+                                self.line(&format!("{} = load ptr, ptr %{}", current, local.slot));
+                                let right_value = self.emit_expr(right)?;
+                                if right_value.ty != Type::Str {
+                                    return Err(self
+                                        .error(ErrorKind::Type, "К строке можно прибавить только строку", *line)
+                                        .expected("str")
+                                        .received(right_value.ty.name()));
+                                }
+                                let result = self.reg();
+                                self.line(&format!(
+                                    "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
+                                    result, current, right_value.code
+                                ));
+                                self.line(&format!("store ptr {}, ptr %{}", result, local.slot));
+                                if right_value.owned {
+                                    self.temps.push((right_value.code.clone(), right_value.ty.clone()));
+                                }
+                                return Ok(false);
+                            }
+                        }
+                    }
+                }
+
                 // `x = in` — читаем значение того же типа, что у переменной:
                 // так удобно набирать данные в цикле.
                 let value = if let Expr::Input { .. } = value {

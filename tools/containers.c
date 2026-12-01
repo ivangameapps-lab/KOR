@@ -639,12 +639,24 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
 
     if (left->rc == 1) {
         if (total + 1 > left->cap) {
-            char *data = (char *)realloc(left->data, (kor_size)total + 1);
-            if (data == 0) {
-                return kor_str_new("", 0);
+            long long struct_size = (long long)sizeof(KorStr);
+            if ((char *)left->data == (char *)left + struct_size) {
+                /* Данные лежат внутри блока строки — переносим в отдельный буфер. */
+                char *fresh = (char *)malloc((kor_size)total + 1);
+                if (fresh == 0) {
+                    return kor_str_new("", 0);
+                }
+                memcpy(fresh, left->data, (kor_size)left->len);
+                left->data = fresh;
+                left->cap = total + 1;
+            } else {
+                char *data = (char *)realloc(left->data, (kor_size)total + 1);
+                if (data == 0) {
+                    return kor_str_new("", 0);
+                }
+                left->data = data;
+                left->cap = total + 1;
             }
-            left->data = data;
-            left->cap = total + 1;
         }
         memcpy(left->data + left->len, right->data, (kor_size)right->len);
         left->len = total;
@@ -660,6 +672,8 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
     memcpy(buffer + left->len, right->data, (kor_size)right->len);
     void *result = kor_str_new(buffer, total);
     free(buffer);
+    extern void kor_str_release(void *text);
+    kor_str_release(left_handle);
     return result;
 }
 

@@ -182,7 +182,8 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @memcpy(ptr, ptr, i64)\n\
          declare ptr @memmove(ptr, ptr, i64)\n\
          declare ptr @malloc(i64)\n\
-         declare ptr @calloc(i64, i64)\n\
+         declare ptr @calloc(i64, i64)
+         declare ptr @realloc(ptr, i64)\n\
          declare void @free(ptr)\n\
          declare i32 @remove(ptr)\n\
          declare void @qsort(ptr, i64, i64, ptr)\n\
