@@ -434,29 +434,27 @@ const FUNCTIONS: &str = r#"
 ; --- создание строки из байтов ---
 define ptr @kor_str_new(ptr %data, i64 %len) {
 entry:
-  %size1 = add i64 %len, 1
-  %buf = call ptr @malloc(i64 %size1)
-  %is_null = icmp eq ptr %buf, null
+  %nullp = getelementptr %kor_str, ptr null, i32 1
+  %ssize = ptrtoint ptr %nullp to i64
+  %total = add i64 %ssize, %len
+  %total1 = add i64 %total, 1
+  %block = call ptr @malloc(i64 %total1)
+  %is_null = icmp eq ptr %block, null
   br i1 %is_null, label %oom, label %copy
 copy:
+  %buf = getelementptr i8, ptr %block, i64 32
   %cp = call ptr @memcpy(ptr %buf, ptr %data, i64 %len)
   %endp = getelementptr i8, ptr %buf, i64 %len
   store i8 0, ptr %endp
-  %nullp = getelementptr %kor_str, ptr null, i32 1
-  %ssize = ptrtoint ptr %nullp to i64
-  %st = call ptr @malloc(i64 %ssize)
-  %is_null2 = icmp eq ptr %st, null
-  br i1 %is_null2, label %oom, label %fill
-fill:
-  %f0 = getelementptr %kor_str, ptr %st, i32 0, i32 0
+  %f0 = getelementptr %kor_str, ptr %block, i32 0, i32 0
   store ptr %buf, ptr %f0
-  %f1 = getelementptr %kor_str, ptr %st, i32 0, i32 1
+  %f1 = getelementptr %kor_str, ptr %block, i32 0, i32 1
   store i64 %len, ptr %f1
-  %f2 = getelementptr %kor_str, ptr %st, i32 0, i32 2
+  %f2 = getelementptr %kor_str, ptr %block, i32 0, i32 2
   store i64 %len, ptr %f2
-  %f3 = getelementptr %kor_str, ptr %st, i32 0, i32 3
+  %f3 = getelementptr %kor_str, ptr %block, i32 0, i32 3
   store i64 1, ptr %f3
-  ret ptr %st
+  ret ptr %block
 oom:
   %out = call ptr @kor_stdout()
   %r = call i32 @fprintf(ptr %out, ptr @.kor.err.oom)
@@ -534,7 +532,13 @@ dec:
 free_buf:
   %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
   %data = load ptr, ptr %dp
+  %inline = getelementptr i8, ptr %s, i64 32
+  %is_inline = icmp eq ptr %data, %inline
+  br i1 %is_inline, label %free_struct, label %free_both
+free_both:
   call void @free(ptr %data)
+  br label %free_struct
+free_struct:
   call void @free(ptr %s)
   br label %done
 done:

@@ -2864,7 +2864,7 @@ impl<'a> Emitter<'a> {
                 if left.ty == Type::Str && right.ty == Type::Str {
                     let reg = self.reg();
                     self.line(&format!(
-                        "{} = call ptr @kor_str_concat(ptr {}, ptr {})",
+                        "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
                         reg, left.code, right.code
                     ));
                     return Ok(Value {

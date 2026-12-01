@@ -1870,6 +1870,85 @@ define dso_local ptr @kor_str_slice(ptr noundef readonly captures(none) %0, i64 
 
 
 ; Function Attrs: nounwind
+define dso_local ptr @kor_str_concat_fast(ptr noundef captures(ret: address, provenance) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #0 {
+  %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %4 = load i64, ptr %3, align 8
+  %5 = getelementptr inbounds nuw i8, ptr %1, i64 8
+  %6 = load i64, ptr %5, align 8
+  %7 = add nsw i64 %6, %4
+  %8 = getelementptr inbounds nuw i8, ptr %0, i64 24
+  %9 = load i64, ptr %8, align 8
+  %10 = icmp eq i64 %9, 1
+  %11 = add i64 %7, 1
+  br i1 %10, label %12, label %34
+
+12:                                               ; preds = %2
+  %13 = getelementptr inbounds nuw i8, ptr %0, i64 16
+  %14 = load i64, ptr %13, align 8
+  %15 = icmp slt i64 %7, %14
+  %16 = load ptr, ptr %0, align 8
+  br i1 %15, label %25, label %17
+
+17:                                               ; preds = %12
+  %18 = tail call ptr @realloc(ptr noundef %16, i64 noundef %11) #9
+  %19 = icmp eq ptr %18, null
+  br i1 %19, label %20, label %22
+
+20:                                               ; preds = %17
+  %21 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
+  br label %49
+
+22:                                               ; preds = %17
+  store ptr %18, ptr %0, align 8
+  store i64 %11, ptr %13, align 8
+  %23 = load i64, ptr %3, align 8
+  %24 = load i64, ptr %5, align 8
+  br label %25
+
+25:                                               ; preds = %22, %12
+  %26 = phi i64 [ %24, %22 ], [ %6, %12 ]
+  %27 = phi i64 [ %23, %22 ], [ %4, %12 ]
+  %28 = phi ptr [ %18, %22 ], [ %16, %12 ]
+  %29 = getelementptr inbounds i8, ptr %28, i64 %27
+  %30 = load ptr, ptr %1, align 8
+  %31 = tail call ptr @memcpy(ptr noundef %29, ptr noundef %30, i64 noundef %26) #9
+  store i64 %7, ptr %3, align 8
+  %32 = load ptr, ptr %0, align 8
+  %33 = getelementptr inbounds i8, ptr %32, i64 %7
+  store i8 0, ptr %33, align 1
+  br label %49
+
+34:                                               ; preds = %2
+  %35 = tail call ptr @malloc(i64 noundef %11) #9
+  %36 = icmp eq ptr %35, null
+  br i1 %36, label %37, label %39
+
+37:                                               ; preds = %34
+  %38 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
+  br label %49
+
+39:                                               ; preds = %34
+  %40 = load ptr, ptr %0, align 8
+  %41 = load i64, ptr %3, align 8
+  %42 = tail call ptr @memcpy(ptr noundef nonnull %35, ptr noundef %40, i64 noundef %41) #9
+  %43 = load i64, ptr %3, align 8
+  %44 = getelementptr inbounds i8, ptr %35, i64 %43
+  %45 = load ptr, ptr %1, align 8
+  %46 = load i64, ptr %5, align 8
+  %47 = tail call ptr @memcpy(ptr noundef nonnull %44, ptr noundef %45, i64 noundef %46) #9
+  %48 = tail call ptr @kor_str_new(ptr noundef nonnull %35, i64 noundef %7) #9
+  tail call void @free(ptr noundef nonnull %35) #9
+  br label %49
+
+49:                                               ; preds = %20, %37, %39, %25
+  %50 = phi ptr [ %0, %25 ], [ %21, %20 ], [ %38, %37 ], [ %48, %39 ]
+  ret ptr %50
+}
+
+
+
+
+; Function Attrs: nounwind
 define dso_local ptr @kor_int_to_str(i64 noundef %0) local_unnamed_addr #0 {
   %2 = alloca [24 x i8], align 16
   %3 = alloca [24 x i8], align 16
@@ -2170,7 +2249,6 @@ define dso_local ptr @kor_str_join(ptr noundef readonly captures(none) %0, ptr n
   %130 = icmp slt i64 %128, %129
   br i1 %130, label %108, label %106
 }
-
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_str_repeat(ptr noundef readonly captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #0 {
@@ -2552,7 +2630,6 @@ define dso_local ptr @kor_str_lower(ptr noundef readonly captures(none) %0) loca
   %29 = phi ptr [ %11, %10 ], [ %14, %12 ]
   ret ptr %29
 }
-
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_str_trim(ptr noundef readonly captures(none) %0) local_unnamed_addr #0 {

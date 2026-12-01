@@ -625,6 +625,44 @@ void *kor_str_slice(void *text_handle, long long start, long long end) {
     return kor_str_new(text->data + start, end - start);
 }
 
+static void *kor_str_alloc_empty(void);
+
+/* Конкатенация: дописываем на месте, если строка уникальна (rc == 1). */
+void *kor_str_concat_fast(void *left_handle, void *right_handle) {
+    extern void *kor_str_new(void *data, long long len);
+    extern void *realloc(void *block, kor_size size);
+    extern void *malloc(kor_size size);
+
+    KorStr *left = (KorStr *)left_handle;
+    KorStr *right = (KorStr *)right_handle;
+    long long total = left->len + right->len;
+
+    if (left->rc == 1) {
+        if (total + 1 > left->cap) {
+            char *data = (char *)realloc(left->data, (kor_size)total + 1);
+            if (data == 0) {
+                return kor_str_new("", 0);
+            }
+            left->data = data;
+            left->cap = total + 1;
+        }
+        memcpy(left->data + left->len, right->data, (kor_size)right->len);
+        left->len = total;
+        left->data[total] = 0;
+        return left;
+    }
+
+    char *buffer = (char *)malloc((kor_size)total + 1);
+    if (buffer == 0) {
+        return kor_str_new("", 0);
+    }
+    memcpy(buffer, left->data, (kor_size)left->len);
+    memcpy(buffer + left->len, right->data, (kor_size)right->len);
+    void *result = kor_str_new(buffer, total);
+    free(buffer);
+    return result;
+}
+
 /* Быстрое целое -> строка, без snprintf. */
 void *kor_int_to_str(long long value) {
     char buffer[24];
