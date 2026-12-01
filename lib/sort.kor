@@ -1,0 +1,31 @@
+// Сортировка: обёртки над встроенной sort(items). Стандартный модуль KOR.
+//
+// Встроенная sort сортирует список на месте, в уже выделенной памяти списка,
+// поэтому здесь дополнительная память не нужна.
+//
+// Подключение: add: sort
+
+fc sort_desc(list<num>:items) -> void {
+    sort(items)
+
+    num:left = 0
+    num:right = items.len() - 1
+    while left < right {
+        num:tmp = items[left]
+        items[left] = items[right]
+        items[right] = tmp
+        left = left + 1
+        right = right - 1
+    }
+}
+
+fc is_sorted(list<num>:items) -> bool {
+    num:index = 0
+    while index + 1 < items.len() {
+        if items[index] > items[index + 1] {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}

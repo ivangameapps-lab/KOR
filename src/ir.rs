@@ -155,7 +155,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.3");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.4");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -366,13 +366,14 @@ impl<'a> Emitter<'a> {
         }
 
         // Тело функции.
-        self.emit_block(&declaration.body)?;
+        let terminated = self.emit_block(&declaration.body)?;
 
-        // Освобождение строковых параметров при нормальном выходе.
-        self.emit_scope_releases();
+        // Если тело уже завершилось return, эпилог недостижим: дописывать
+        // освобождения после ret нельзя — LLVM такое не пропустит.
+        if !terminated {
+            // Освобождение строковых параметров при нормальном выходе.
+            self.emit_scope_releases();
 
-        // Терминатор.
-        if !self.terminated {
             if is_main {
                 self.line("call void @kor_report_leaks(ptr @.kor.file)");
                 self.line("call void @kor_console_restore()");
@@ -900,7 +901,14 @@ impl<'a> Emitter<'a> {
                         }
                         self.release_temps();
                         self.emit_all_scope_releases();
-                        self.line("ret void");
+                        if self.current_function == "main" {
+                            // Точка входа возвращает код процесса, а не void.
+                            self.line("call void @kor_report_leaks(ptr @.kor.file)");
+                            self.line("call void @kor_console_restore()");
+                            self.line("ret i32 0");
+                        } else {
+                            self.line("ret void");
+                        }
                         self.terminated = true;
                         Ok(true)
                     }
@@ -1743,12 +1751,35 @@ impl<'a> Emitter<'a> {
                         .hint("Указатель создаётся так: ptr:data = alloc(128)")),
                 }
             }
-            Expr::ListNew { element, line: _ } => {
+            Expr::ListNew {
+                element,
+                capacity,
+                line,
+            } => {
+                let cap = match capacity {
+                    Some(expression) => {
+                        let value = self.emit_expr(expression)?;
+                        if value.ty != Type::Num {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Запас памяти списка задаётся целым числом",
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(value.ty.name())
+                                .hint("Пример: list<num>(1024) — место под 1024 элемента."));
+                        }
+                        value.code
+                    }
+                    None => "0".to_string(),
+                };
                 let reg = self.reg();
                 self.line(&format!(
-                    "{} = call ptr @kor_list_new(i64 {})",
+                    "{} = call ptr @kor_list_new(i64 {}, i64 {})",
                     reg,
-                    element_kind(element)
+                    element_kind(element),
+                    cap
                 ));
                 Ok(Value {
                     ty: Type::List(element.clone()),

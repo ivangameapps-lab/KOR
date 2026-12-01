@@ -186,9 +186,11 @@ pub enum Expr {
     Input {
         line: usize,
     },
-    /// `list(num)` — пустой список с элементами типа num.
+    /// `list<num>()` — пустой список, `list<num>(64)` — с запасом памяти.
     ListNew {
         element: Box<Type>,
+        /// Сколько элементов памяти выделить сразу (необязательно).
+        capacity: Option<Box<Expr>>,
         line: usize,
     },
     /// `dict(num)` — пустой словарь со значениями типа num.

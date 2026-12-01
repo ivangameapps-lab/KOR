@@ -943,9 +943,17 @@ impl Parser {
         }
         self.expect_op(">")?;
         self.expect_op("(")?;
+        // Необязательный запас памяти: list<num>(1024).
+        let capacity = if self.current().op() == Some(")") {
+            None
+        } else {
+            let value = self.parse_expr(0)?;
+            Some(Box::new(value))
+        };
         self.expect_op(")")?;
         Ok(Expr::ListNew {
             element: Box::new(first),
+            capacity,
             line: start.line,
         })
     }

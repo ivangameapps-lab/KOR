@@ -3,13 +3,15 @@
 // Запуск:
 //   korc run examples/sorted_input.kor
 //
-// Ввод вынесен в модуль: add: подключает файл, путь считается от этого файла.
-add: "lib/input.kor"
+// Модуль io — из стандартной библиотеки проекта (lib/io.kor),
+// поэтому достаточно короткого add: io.
+add: io
 
 fc main() -> void {
     num:count = read_count()
 
-    list<num>:numbers = list<num>()
+    // Память под 1024 элемента выделяется сразу — как в list<num>().
+    list<num>:numbers = list<num>(1024)
     num:i = 0
     while i < count {
         numbers.append(read_number(i + 1))
@@ -19,7 +21,7 @@ fc main() -> void {
     print("Введено:")
     print(numbers)
 
-    // Встроенная сортировка: на месте и без лишней памяти.
+    // Встроенная сортировка: на месте, в памяти этого же списка.
     sort(numbers)
 
     print("По возрастанию:")

@@ -1,5 +1,6 @@
-// Ввод чисел: сколько чисел и сами числа.
-// Подключается строкой: add: "lib/input.kor"
+// Ввод: числа и строки. Стандартный модуль KOR.
+//
+// Подключение: add: io
 
 fc read_count() -> num {
     print("Сколько чисел?")
@@ -11,4 +12,9 @@ fc read_number(num:index) -> num {
     print("Число " + to_str(index) + ":")
     num:value = in
     return value
+}
+
+fc read_text() -> str {
+    str:text = in
+    return text
 }

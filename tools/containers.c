@@ -137,13 +137,18 @@ typedef struct KorList {
     long long kind;
 } KorList;
 
-void *kor_list_new(long long kind) {
+void *kor_list_new(long long kind, long long capacity) {
     KorList *list = (KorList *)kor_xmalloc(sizeof(KorList), "?", 0);
     list->items = 0;
     list->len = 0;
     list->cap = 0;
     list->rc = 1;
     list->kind = kind;
+    // Заранее выделенная память: capacity элементов, без роста на ходу.
+    if (capacity > 0) {
+        list->items = (long long *)kor_xmalloc((kor_size)capacity * sizeof(long long), "?", 0);
+        list->cap = capacity;
+    }
     return list;
 }
 
@@ -517,7 +522,7 @@ void kor_dict_remove(void *handle, void *key, void *file, int line) {
 
 void *kor_dict_keys(void *handle) {
     KorDict *dict = (KorDict *)handle;
-    void *keys = kor_list_new(KOR_STR);
+    void *keys = kor_list_new(KOR_STR, 0);
     for (long long index = 0; index < dict->cap; index += 1) {
         if (dict->entries[index].state == 1) {
             kor_list_append(keys, (long long)(kor_size)dict->entries[index].key, "?", 0);

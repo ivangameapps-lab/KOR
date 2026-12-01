@@ -46,7 +46,19 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     let mut functions: Vec<FuncDecl> = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     let mut loaded: Vec<PathBuf> = Vec::new();
-    load_module(path, None, &mut stack, &mut loaded, &mut functions)?;
+    let root_dir = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(|parent| parent.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    load_module(
+        path,
+        None,
+        &root_dir,
+        &mut stack,
+        &mut loaded,
+        &mut functions,
+    )?;
 
     let program = Program {
         functions,
@@ -55,10 +67,30 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     ir::generate(&program, &path.to_string_lossy(), target)
 }
 
+/// Ищет файл импорта: рядом с текущим файлом, затем в `lib/` рядом с ним,
+/// затем в `lib/` рядом с главной программой.
+fn resolve_import(base: &Path, root_dir: &Path, import: &str) -> Option<PathBuf> {
+    let raw = Path::new(import);
+    if raw.is_absolute() {
+        return raw.is_file().then(|| raw.to_path_buf());
+    }
+    let mut candidates = vec![
+        base.join(raw),
+        base.join("lib").join(raw),
+        root_dir.join("lib").join(raw),
+    ];
+    // Стандартная библиотека проекта: lib/ рядом с рабочим каталогом.
+    if let Ok(current) = std::env::current_dir() {
+        candidates.push(current.join("lib").join(raw));
+    }
+    candidates.into_iter().find(|candidate| candidate.is_file())
+}
+
 /// Читает файл, его импорты и добавляет функции в общий список программы.
 fn load_module(
     path: &Path,
     importer: Option<(&str, usize)>,
+    root_dir: &Path,
     stack: &mut Vec<PathBuf>,
     loaded: &mut Vec<PathBuf>,
     functions: &mut Vec<FuncDecl>,
@@ -95,14 +127,29 @@ fn load_module(
     stack.push(canonical.clone());
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     for import in &program.imports {
-        let child = if Path::new(&import.path).is_absolute() {
-            PathBuf::from(&import.path)
-        } else {
-            base.join(&import.path)
+        let child = match resolve_import(base, root_dir, &import.path) {
+            Some(child) => child,
+            None => {
+                return Err(module_error(
+                    format!("Не найден файл импорта: {}", import.path),
+                    Path::new(&import.path),
+                    Some((&display, import.line)),
+                )
+                .hint(format!(
+                    "Искал: {}/{} , {}/lib/{} , {}/lib/{}",
+                    base.display(),
+                    import.path,
+                    base.display(),
+                    import.path,
+                    root_dir.display(),
+                    import.path
+                )))
+            }
         };
         load_module(
             &child,
             Some((&display, import.line)),
+            root_dir,
             stack,
             loaded,
             functions,

@@ -1,0 +1,55 @@
+// Математика для целых чисел. Стандартный модуль KOR.
+//
+// Подключение: add: math
+
+fc abs(num:value) -> num {
+    if value < 0 {
+        return 0 - value
+    }
+    return value
+}
+
+fc min(num:a, num:b) -> num {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fc max(num:a, num:b) -> num {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fc clamp(num:value, num:low, num:high) -> num {
+    if value < low {
+        return low
+    }
+    if value > high {
+        return high
+    }
+    return value
+}
+
+fc gcd(num:a, num:b) -> num {
+    num:x = abs(a)
+    num:y = abs(b)
+    while y != 0 {
+        num:rest = x % y
+        x = y
+        y = rest
+    }
+    return x
+}
+
+fc pow_int(num:base, num:power) -> num {
+    num:result = 1
+    num:i = 0
+    while i < power {
+        result = result * base
+        i = i + 1
+    }
+    return result
+}

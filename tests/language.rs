@@ -59,6 +59,14 @@ fn run(source: &str, input: &str) -> (String, String, i32) {
     )
 }
 
+/// Путь к модулю стандартной библиотеки (`lib/`).
+fn stdlib(name: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("lib")
+        .join(name);
+    fs::read_to_string(path).expect("не удалось прочитать модуль стандартной библиотеки")
+}
+
 /// Путь к примерам, которые идут вместе с проектом.
 fn example(name: &str) -> String {
     let path: PathBuf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1146,7 +1154,7 @@ fn импорт_нет_файла() {
         ],
         "main.kor",
     );
-    assert!(error.contains("Не удалось прочитать файл"), "{}", error);
+    assert!(error.contains("Не найден файл импорта"), "{}", error);
 }
 
 #[test]
@@ -1161,12 +1169,9 @@ fn ввод_отрицательных_чисел() {
 #[test]
 fn пример_сортировки_работает() {
     let main = example("sorted_input.kor");
-    let input = example("lib/input.kor");
+    let io = stdlib("io.kor");
     let (stdout, _, _) = run_project(
-        &[
-            ("main.kor", main.as_str()),
-            ("lib/input.kor", input.as_str()),
-        ],
+        &[("main.kor", main.as_str()), ("lib/io.kor", io.as_str())],
         "main.kor",
         "3\n9\n2\n5\n",
     );
@@ -1268,4 +1273,73 @@ fc main() -> void {
 "#,
     );
     assert!(error.contains("занято встроенной функцией"), "{}", error);
+}
+// --- стандартная библиотека lib/ -----------------------------------------
+
+#[test]
+fn библиотека_math() {
+    let math = stdlib("math.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: math\n\nfc main() -> void {\n    print(gcd(48, 18))\n    print(pow_int(2, 10))\n    print(clamp(15, 0, 10))\n    print(abs(-7))\n    print(min(3, 9))\n    print(max(3, 9))\n}\n",
+            ),
+            ("lib/math.kor", math.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "6\n1024\n10\n7\n3\n9\n");
+}
+
+#[test]
+fn библиотека_sort() {
+    let sort = stdlib("sort.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: sort\n\nfc main() -> void {\n    list<num>:xs = list<num>()\n    xs.append(3)\n    xs.append(10)\n    xs.append(1)\n    sort_desc(xs)\n    print(xs)\n    print(is_sorted(xs))\n    sort(xs)\n    print(is_sorted(xs))\n}\n",
+            ),
+            ("lib/sort.kor", sort.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "[10, 3, 1]\nfalse\ntrue\n");
+}
+
+#[test]
+fn запас_памяти_списка() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>(2)
+    items.append(1)
+    items.append(2)
+    items.append(3)
+    items.append(4)
+    print(items)
+    print(items.len())
+
+    list<num>:empty = list<num>(0)
+    print(empty.len())
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "[1, 2, 3, 4]\n4\n0\n");
+}
+
+#[test]
+fn запас_памяти_целым_числом() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    list<num>:items = list<num>("много")
+}
+"#,
+    );
+    assert!(error.contains("Запас памяти списка"), "{}", error);
 }
