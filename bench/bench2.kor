@@ -1,0 +1,264 @@
+﻿add: json
+// Р‘Р°С‚Р» в„–2: 20 С‚РµСЃС‚РѕРІ KOR. Р—Р°РїСѓСЃРє: bench2.exe <С‚РµСЃС‚> <СЂР°Р·РјРµСЂ>
+// РџРµС‡Р°С‚Р°РµС‚: С‚РµСЃС‚, РјРёРєСЂРѕСЃРµРєСѓРЅРґС‹, РєРѕРЅС‚СЂРѕР»СЊРЅС‹Р№ СЂРµР·СѓР»СЊС‚Р°С‚.
+
+fc is_prime(num:value) -> bool {
+    bool:prime = true
+    if value < 2 {
+        prime = false
+    }
+    num:divisor = 2
+    while divisor * divisor <= value {
+        if value % divisor == 0 {
+            prime = false
+        }
+        divisor += 1
+    }
+    return prime
+}
+
+fc fib_iter(num:n) -> num {
+    num:a = 0
+    num:b = 1
+    num:index = 0
+    while index < n {
+        num:next = a + b
+        a = b
+        b = next
+        index += 1
+    }
+    return a
+}
+
+fc fib_rec(num:n) -> num {
+    if n < 2 {
+        return n
+    }
+    return fib_rec(n - 1) + fib_rec(n - 2)
+}
+
+fc gcd(num:left, num:right) -> num {
+    while right != 0 {
+        num:temporary = right
+        right = left % right
+        left = temporary
+    }
+    return left
+}
+
+fc rec_sum(list<num>:values, num:index) -> num {
+    if index == 0 {
+        return values[0]
+    }
+    return values[index] + rec_sum(values, index - 1)
+}
+
+struct Point {
+    num:x
+    num:y
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) == 0 {
+        print("РЅСѓР¶РµРЅ С‚РµСЃС‚")
+        return
+    }
+
+    str:name = arguments[0]
+    num:limit = 0
+    if len(arguments) > 1 {
+        limit = to_num(arguments[1])
+    }
+
+    num:start = clock_us()
+    num:result = 0
+
+    if name == "sum" {
+        num:total = 0
+        num:index = 0
+        while index < limit {
+            total += index
+            index += 1
+        }
+        result = total
+    } elif name == "primes" {
+        num:count = 0
+        num:value = 2
+        while value <= limit {
+            if is_prime(value) {
+                count += 1
+            }
+            value += 1
+        }
+        result = count
+    } elif name == "fib_iter" {
+        result = fib_iter(limit)
+    } elif name == "fib_rec" {
+        result = fib_rec(limit)
+    } elif name == "sort_num" {
+        list<num>:values = list<num>()
+        num:seed = 42
+        num:index = 0
+        while index < limit {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            values.append(seed)
+            index += 1
+        }
+        sort(values)
+        result = values[limit / 2]
+    } elif name == "list_append" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.append(index)
+            index += 1
+        }
+        result = len(values)
+    } elif name == "list_pop" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.append(index)
+            index += 1
+        }
+        num:total = 0
+        while len(values) > 0 {
+            total += values.pop()
+        }
+        result = total
+    } elif name == "dict" {
+        dict<str, num>:data = dict<str, num>()
+        num:index = 0
+        while index < limit {
+            data[to_str(index)] = index
+            index += 1
+        }
+        num:total = 0
+        index = 0
+        while index < limit {
+            total += data[to_str(index)]
+            index += 1
+        }
+        result = total
+    } elif name == "concat" {
+        str:text = ""
+        num:index = 0
+        while index < limit {
+            text += "x"
+            index += 1
+        }
+        result = len(text)
+    } elif name == "join" {
+        list<str>:parts = list<str>()
+        num:index = 0
+        while index < limit {
+            parts.append("item")
+            index += 1
+        }
+        result = len(str_join(parts, ","))
+    } elif name == "sort_str" {
+        list<str>:parts = list<str>()
+        num:seed = 7
+        num:index = 0
+        while index < limit {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            parts.append(str_repeat("k", 1) + to_str(seed))
+            index += 1
+        }
+        sort(parts)
+        result = len(parts[limit / 2])
+    } elif name == "split" {
+        list<str>:parts = list<str>()
+        num:index = 0
+        while index < 1000 {
+            parts.append("chunk")
+            index += 1
+        }
+        str:big = str_join(parts, ",")
+        num:total = 0
+        index = 0
+        while index < limit {
+            total += len(str_split(big, ","))
+            index += 1
+        }
+        result = total
+    } elif name == "nested" {
+        num:total = 0
+        num:row = 0
+        while row < limit {
+            num:column = 0
+            while column < limit {
+                total += (row * column) % 7
+                column += 1
+            }
+            row += 1
+        }
+        result = total
+    } elif name == "gcd" {
+        num:total = 0
+        num:index = 1
+        while index <= limit {
+            total += gcd(index, 7919)
+            index += 1
+        }
+        result = total
+    } elif name == "structs" {
+        num:total = 0
+        num:index = 0
+        while index < limit {
+            Point:p = Point(index, index * 2)
+            total += p.x + p.y
+            index += 1
+        }
+        result = total
+    } elif name == "file" {
+        str:chunk = str_repeat("0123456789", 10000)
+        write_file("bench_tmp.txt", chunk)
+        str:text = read_file("bench_tmp.txt")
+        num:total = 0
+        num:index = 0
+        while index < limit {
+            total += len(text)
+            index += 1
+        }
+        remove_file("bench_tmp.txt")
+        result = total
+    } elif name == "recursion" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.append(index)
+            index += 1
+        }
+        result = rec_sum(values, limit - 1)
+    } elif name == "find" {
+        str:haystack = str_repeat("abcdefghij", 100)
+        num:total = 0
+        num:index = 0
+        while index < limit {
+            total += str_find(haystack, "jkl")
+            total += 1
+            index += 1
+        }
+        result = total
+    } elif name == "json" {
+        num:total = 0
+        num:index = 0
+        while index < limit {
+            dict<str, str>:data = dict<str, str>()
+            data["k"] = to_str(index)
+            str:encoded = json_build(data)
+            dict<str, str>:parsed = json_parse(encoded)
+            total += len(json_get(parsed, "k"))
+            index += 1
+        }
+        result = total
+    } else {
+        print("РЅРµРёР·РІРµСЃС‚РЅС‹Р№ С‚РµСЃС‚: " + name)
+        return
+    }
+
+    print(name + "\t" + to_str(clock_us() - start) + "\t" + to_str(result))
+}
+
