@@ -2,9 +2,12 @@
 ; Сгенерировано из cli.c командой tools/gen-cli.ps1.
 
 
+%union._LARGE_INTEGER = type { i64 }
+
 $"kor_cli__00CNPNBAHC@?$AA@" = comdat any
 
 @"kor_cli__00CNPNBAHC@?$AA@" = linkonce_odr dso_local unnamed_addr constant [1 x i8] zeroinitializer, comdat, align 1
+@kor_clock_us.kor_clock_calls = internal global i64 0, align 8
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_args() local_unnamed_addr {
@@ -122,6 +125,36 @@ define dso_local i64 @kor_clock_ms() local_unnamed_addr {
   %1 = tail call i64 @GetTickCount64()
   ret i64 %1
 }
+
+
+; Function Attrs: nounwind
+define dso_local i64 @kor_clock_us() local_unnamed_addr {
+  %1 = alloca %union._LARGE_INTEGER, align 8
+  %2 = alloca %union._LARGE_INTEGER, align 8
+  %3 = load atomic volatile i64, ptr @kor_clock_us.kor_clock_calls acquire, align 8
+  %4 = add nsw i64 %3, 1
+  store atomic volatile i64 %4, ptr @kor_clock_us.kor_clock_calls release, align 8
+  call void @llvm.lifetime.start.p0(ptr nonnull %1)
+  call void @llvm.lifetime.start.p0(ptr nonnull %2)
+  %5 = call i32 @QueryPerformanceFrequency(ptr noundef nonnull %1)
+  %6 = icmp eq i32 %5, 0
+  br i1 %6, label %13, label %7
+
+7:                                                ; preds = %0
+  %8 = call i32 @QueryPerformanceCounter(ptr noundef nonnull %2)
+  %9 = load i64, ptr %2, align 8
+  %10 = mul nsw i64 %9, 1000000
+  %11 = load i64, ptr %1, align 8
+  %12 = sdiv i64 %10, %11
+  br label %13
+
+13:                                               ; preds = %0, %7
+  %14 = phi i64 [ %12, %7 ], [ 0, %0 ]
+  call void @llvm.lifetime.end.p0(ptr nonnull %2)
+  call void @llvm.lifetime.end.p0(ptr nonnull %1)
+  ret i64 %14
+}
+
 
 
 ; Function Attrs: nounwind

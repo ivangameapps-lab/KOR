@@ -306,6 +306,8 @@ fn platform_streams(target: Target) -> String {
              declare i32 @CloseHandle(ptr)\n\
              declare void @Sleep(i32)\n\
              declare i64 @GetTickCount64()\n\
+             declare i32 @QueryPerformanceFrequency(ptr)\n\
+             declare i32 @QueryPerformanceCounter(ptr)\n\
              declare i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)\n\
              declare i32 @WideCharToMultiByte(i32, i32, ptr, i32, ptr, i32, ptr, ptr)\n\
              declare void @InitializeCriticalSection(ptr)\n\

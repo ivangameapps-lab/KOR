@@ -108,6 +108,32 @@ long long kor_clock_ms(void) {
 #endif
 }
 
+/* Микросекунды с высоким разрешением — для честных замеров. */
+long long kor_clock_us(void) {
+    static volatile long long kor_clock_calls = 0;
+    kor_clock_calls = kor_clock_calls + 1;
+#ifdef _WIN32
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    if (QueryPerformanceFrequency(&frequency) == 0) {
+        return 0;
+    }
+    QueryPerformanceCounter(&counter);
+    return (long long)((counter.QuadPart * 1000000) / frequency.QuadPart);
+#else
+    struct kor_timespec_us {
+        long long seconds;
+        long long nanoseconds;
+    };
+    struct kor_timespec_us now;
+    extern int clock_gettime(int clock, void *time);
+    if (clock_gettime(1, &now) != 0) {
+        return 0;
+    }
+    return now.seconds * 1000000 + now.nanoseconds / 1000;
+#endif
+}
+
 /* Текущее время UTC строкой: YYYY-MM-DD HH:MM:SS. */
 void *kor_now(void) {
     long long seconds = time(0);

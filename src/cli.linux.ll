@@ -3,8 +3,10 @@
 
 
 %struct.kor_timespec = type { i64, i64 }
+%struct.kor_timespec_us = type { i64, i64 }
 
 @.kor.cli.str = private unnamed_addr constant [1 x i8] zeroinitializer, align 1
+@kor_clock_us.kor_clock_calls = internal global i64 0, align 8
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_args() local_unnamed_addr {
@@ -86,6 +88,32 @@ define dso_local i64 @kor_clock_ms() local_unnamed_addr {
   ret i64 %12
 }
 
+
+; Function Attrs: nounwind
+define dso_local i64 @kor_clock_us() local_unnamed_addr {
+  %1 = alloca %struct.kor_timespec_us, align 8
+  %2 = load volatile i64, ptr @kor_clock_us.kor_clock_calls, align 8
+  %3 = add nsw i64 %2, 1
+  store volatile i64 %3, ptr @kor_clock_us.kor_clock_calls, align 8
+  call void @llvm.lifetime.start.p0(ptr nonnull %1)
+  %4 = call i32 @clock_gettime(i32 noundef 1, ptr noundef nonnull %1)
+  %5 = icmp eq i32 %4, 0
+  br i1 %5, label %6, label %13
+
+6:                                                ; preds = %0
+  %7 = load i64, ptr %1, align 8
+  %8 = mul nsw i64 %7, 1000000
+  %9 = getelementptr inbounds nuw i8, ptr %1, i64 8
+  %10 = load i64, ptr %9, align 8
+  %11 = sdiv i64 %10, 1000
+  %12 = add nsw i64 %11, %8
+  br label %13
+
+13:                                               ; preds = %0, %6
+  %14 = phi i64 [ %12, %6 ], [ 0, %0 ]
+  call void @llvm.lifetime.end.p0(ptr nonnull %1)
+  ret i64 %14
+}
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_now() local_unnamed_addr {

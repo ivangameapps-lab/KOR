@@ -388,7 +388,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -4044,7 +4044,7 @@ impl<'a> Emitter<'a> {
             });
         }
 
-        if name == "clock_ms" || name == "now" {
+        if name == "clock_ms" || name == "clock_us" || name == "now" {
             if !args.is_empty() {
                 return Err(self
                     .error(
@@ -4058,6 +4058,14 @@ impl<'a> Emitter<'a> {
             let reg = self.reg();
             if name == "clock_ms" {
                 self.line(&format!("{} = call i64 @kor_clock_ms()", reg));
+                return Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                });
+            }
+            if name == "clock_us" {
+                self.line(&format!("{} = call i64 @kor_clock_us()", reg));
                 return Ok(Value {
                     ty: Type::Num,
                     code: reg,

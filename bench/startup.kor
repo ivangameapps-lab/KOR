@@ -1,0 +1,3 @@
+﻿fc main() -> void {
+    num:x = 1
+}

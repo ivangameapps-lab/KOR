@@ -1,14 +1,175 @@
-// Бенчмарк KOR: сумма i % 7 для i от 1 до n.
-// Парная программа — bench/bench.py, алгоритм один и тот же.
-fc main() -> void {
-    num:n = 20000000
-    num:total = 0
-    num:i = 1
+// 10 бенчмарков KOR против Python (см. bench.py).
+// Размеры передаются параметром, чтобы clang -O2 не свернул циклы в формулу.
 
-    while i <= n {
-        total = total + i % 7
-        i = i + 1
+fc is_prime(num:value) -> bool {
+    bool:prime = true
+    if value < 2 {
+        prime = false
+    }
+    num:divisor = 2
+    while divisor * divisor <= value {
+        if value % divisor == 0 {
+            prime = false
+        }
+        divisor = divisor + 1
+    }
+    return prime
+}
+
+fc bench_sum(num:limit) -> num {
+    num:index = 0
+    num:total = 0
+    while index < limit {
+        total = total + index
+        index = index + 1
+    }
+    return total
+}
+
+fc bench_primes(num:limit) -> num {
+    num:count = 0
+    num:value = 2
+    while value <= limit {
+        if is_prime(value) {
+            count = count + 1
+        }
+        value = value + 1
+    }
+    return count
+}
+
+fc bench_fib(num:limit) -> num {
+    num:a = 0
+    num:b = 1
+    num:index = 0
+    while index < limit {
+        num:next = a + b
+        a = b
+        b = next
+        index = index + 1
+    }
+    return a
+}
+
+fc bench_sort(num:limit) -> num {
+    list<num>:values = list<num>()
+    num:seed = 42
+    num:index = 0
+    while index < limit {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        values.append(seed)
+        index = index + 1
+    }
+    sort(values)
+    return values[limit / 2]
+}
+
+fc bench_strings(num:limit) -> num {
+    str:text = ""
+    num:index = 0
+    while index < limit {
+        text = text + "x"
+        index = index + 1
+    }
+    return len(text)
+}
+
+fc bench_list(num:limit) -> num {
+    list<num>:values = list<num>()
+    num:index = 0
+    while index < limit {
+        values.append(index)
+        index = index + 1
+    }
+    return len(values)
+}
+
+fc bench_dict(num:limit) -> num {
+    dict<str, num>:data = dict<str, num>()
+    num:index = 0
+    while index < limit {
+        data[to_str(index)] = index
+        index = index + 1
     }
 
-    print(total)
+    num:total = 0
+    index = 0
+    while index < limit {
+        total = total + data[to_str(index)]
+        index = index + 1
+    }
+    return total
+}
+
+fc bench_matrix(num:limit) -> num {
+    num:total = 0
+    num:row = 0
+    while row < limit {
+        num:column = 0
+        while column < limit {
+            total = total + (row * column) % 7
+            column = column + 1
+        }
+        row = row + 1
+    }
+    return total
+}
+
+fc gcd(num:left, num:right) -> num {
+    while right != 0 {
+        num:temporary = right
+        right = left % right
+        left = temporary
+    }
+    return left
+}
+
+fc bench_gcd(num:limit) -> num {
+    num:total = 0
+    num:index = 1
+    while index <= limit {
+        total = total + gcd(index, 7919)
+        index = index + 1
+    }
+    return total
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) == 0 {
+        print("укажи тест: sum, primes, fib, sort, strings, list, dict, matrix, gcd")
+        return
+    }
+
+    str:name = arguments[0]
+    num:bias = len(arguments) - 1
+
+    num:start = clock_us()
+    num:result = 0
+
+    if name == "sum" {
+        result = bench_sum(30000000 + bias)
+    } elif name == "primes" {
+        result = bench_primes(30000 + bias)
+    } elif name == "fib" {
+        result = bench_fib(35 + bias)
+    } elif name == "sort" {
+        result = bench_sort(100000 + bias)
+    } elif name == "strings" {
+        result = bench_strings(20000 + bias)
+    } elif name == "list" {
+        result = bench_list(500000 + bias)
+    } elif name == "dict" {
+        result = bench_dict(200000 + bias)
+    } elif name == "matrix" {
+        result = bench_matrix(1500 + bias)
+    } elif name == "gcd" {
+        result = bench_gcd(1000000 + bias)
+    } else {
+        print("неизвестный тест: " + name)
+        return
+    }
+
+    num:elapsed = clock_us() - start
+    print(name + "\t" + to_str(elapsed) + "\t" + to_str(result))
 }
