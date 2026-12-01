@@ -73,6 +73,26 @@ const CONTAINERS: &str = include_str!("containers.ll");
 /// Сеть под Windows: IR, сгенерированный из tools/netsock.c.
 const NETSOCK_WINDOWS: &str = include_str!("netsock.windows.ll");
 
+/// Потоки под Windows: IR, сгенерированный из tools/threads.c.
+const THREADS_WINDOWS: &str = include_str!("threads.windows.ll");
+
+/// Заглушка потоков для Linux.
+const THREADS_LINUX_STUB: &str = r#"
+; ===== Потоки KOR: заглушка для Linux =====
+define i64 @kor_thread_start(ptr %entry, ptr %data) {
+entry:
+  ret i64 0
+}
+define void @kor_thread_join(i64 %handle) {
+entry:
+  ret void
+}
+define void @kor_thread_sleep(i64 %millis) {
+entry:
+  ret void
+}
+"#;
+
 /// Заглушка сети для Linux: функции есть, но соединений не делают.
 const NETSOCK_LINUX_STUB: &str = r#"
 ; ===== Сеть KOR: заглушка для Linux =====
@@ -208,8 +228,14 @@ pub fn runtime_module(target: Target) -> String {
     // но порядок всё равно фиксируем, чтобы не зависеть от этого.
     out.push_str(CONTAINERS);
     match target {
-        Target::Windows => out.push_str(NETSOCK_WINDOWS),
-        Target::Linux => out.push_str(NETSOCK_LINUX_STUB),
+        Target::Windows => {
+            out.push_str(NETSOCK_WINDOWS);
+            out.push_str(THREADS_WINDOWS);
+        }
+        Target::Linux => {
+            out.push_str(NETSOCK_LINUX_STUB);
+            out.push_str(THREADS_LINUX_STUB);
+        }
     }
     out
 }
@@ -228,6 +254,10 @@ fn platform_streams(target: Target) -> String {
              declare i32 @closesocket(i64)\n\
              declare i16 @htons(i16)\n\
              declare i32 @inet_pton(i32, ptr, ptr)\n\
+             declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)\n\
+             declare i32 @WaitForSingleObject(ptr, i32)\n\
+             declare i32 @CloseHandle(ptr)\n\
+             declare void @Sleep(i32)\n\
              define ptr @kor_stdin() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 0)\n  ret ptr %p\n}\n\
              define ptr @kor_stdout() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 1)\n  ret ptr %p\n}\n\
              define ptr @kor_stderr() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 2)\n  ret ptr %p\n}\n"

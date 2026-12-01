@@ -1,0 +1,79 @@
+﻿# Пересобирает src/threads.windows.ll из tools/threads.c.
+#
+# Потоки встроены в компилятор как LLVM IR: korc не компилирует C во время
+# работы. Сейчас генерируется вариант под Windows; для Linux — заглушка
+# в runtime.rs.
+#
+# Запуск: powershell -ExecutionPolicy Bypass -File tools\gen-threads.ps1
+
+param(
+    [string]$Clang = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$source = Join-Path $PSScriptRoot "threads.c"
+$output = Join-Path $root "src\threads.windows.ll"
+
+if (-not $Clang) {
+    $candidates = @(
+        "C:\Program Files\LLVM\bin\clang.exe",
+        "C:\Program Files (x86)\LLVM\bin\clang.exe"
+    )
+    $Clang = (Get-Command clang -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $Clang) {
+        $Clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+}
+if (-not $Clang) {
+    throw "Не найден clang. Установи LLVM или передай путь: gen-threads.ps1 -Clang C:\path\clang.exe"
+}
+
+$temp = Join-Path $env:TEMP ("kor-threads-" + [guid]::NewGuid().ToString("N") + ".ll")
+& $Clang --target=x86_64-pc-windows-msvc -S -emit-llvm -O2 -fno-stack-protector -o $temp $source
+if ($LASTEXITCODE -ne 0) {
+    throw "clang завершился с кодом $LASTEXITCODE"
+}
+
+$skip = @(
+    "target datalayout",
+    "target triple",
+    "source_filename",
+    "!llvm.module.flags",
+    "!llvm.ident",
+    "; ModuleID",
+    "attributes #"
+)
+
+$lines = Get-Content $temp | Where-Object {
+    $line = $_.TrimStart()
+    $drop = $false
+    foreach ($prefix in $skip) {
+        if ($line.StartsWith($prefix)) { $drop = $true; break }
+    }
+    if ($line.StartsWith("!")) { $drop = $true }
+    # Все внешние объявления уже есть в рантайме KOR.
+    if ($line.StartsWith("declare ")) { $drop = $true }
+    -not $drop
+} | ForEach-Object {
+    $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', '' -replace ' #\d+', ''
+}
+
+$header = @(
+    "; ===== Потоки KOR: Win32 threads =====",
+    "; Сгенерировано из tools/threads.c командой tools/gen-threads.ps1.",
+    "; Править нужно threads.c, а этот файл — пересобрать.",
+    ""
+)
+
+[System.IO.File]::WriteAllText(
+    $output,
+    (($header + $lines) -join "`n") + "`n",
+    (New-Object System.Text.UTF8Encoding($false)))
+Remove-Item $temp -ErrorAction SilentlyContinue
+
+Write-Host "IR: $output ($((Get-Item $output).Length) байт)"
+$symbols = Select-String -Path $output -Pattern "^define .*@(kor_[a-z_]+)\(" | ForEach-Object {
+    [regex]::Match($_.Line, "@(kor_[a-z_]+)\(").Groups[1].Value
+}
+Write-Host ("Функции: " + (($symbols | Sort-Object -Unique) -join ", "))

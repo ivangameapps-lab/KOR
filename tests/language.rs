@@ -1989,3 +1989,75 @@ fn http_клиент_разбирает_ответ() {
     assert!(stdout.contains("HTTP/1.1 200 OK"), "{}", stdout);
     assert!(stdout.contains("hello from http"), "{}", stdout);
 }
+// --- потоки ---------------------------------------------------------------
+
+#[test]
+fn потоки_считают_параллельно() {
+    let cores = stdlib("threading_cores.kor");
+    let main = r#"add: threading_cores
+
+fc main() -> void {
+    ptr<num>:left = alloc<num>(3)
+    left[0] = 2
+    left[1] = 5
+    left[2] = 6
+
+    ptr<num>:right = alloc<num>(3)
+    right[0] = 2
+    right[1] = 7
+    right[2] = 8
+
+    print(parallel_sum2(left, right))
+    free left
+    free right
+}
+"#;
+    let (stdout, _, _) = run_project(
+        &[
+            ("main.kor", main),
+            ("lib/threading_cores.kor", cores.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "26\n");
+}
+
+#[test]
+fn поток_спит_и_работает() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    thread_sleep(5)\n    print(\"ok\")\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "ok\n");
+}
+
+#[test]
+fn поток_требует_имя_функции() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    ptr:data = alloc(8)
+    num:handle = thread_start(5, data)
+}
+"#,
+    );
+    assert!(error.contains("имя функции"), "{}", error);
+}
+
+#[test]
+fn функция_потока_с_неверной_сигнатурой() {
+    let error = compile_error(
+        r#"
+fc worker(num:value) -> void {
+    print(value)
+}
+
+fc main() -> void {
+    ptr:data = alloc(8)
+    num:handle = thread_start(worker, data)
+}
+"#,
+    );
+    assert!(error.contains("должен быть указателем"), "{}", error);
+}

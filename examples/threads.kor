@@ -1,0 +1,72 @@
+// Четыре потока считают четыре блока параллельно.
+//
+// Запуск: korc run examples/threads.kor
+
+add: threading_cores
+
+fc main() -> void {
+    ptr<num>:first = alloc<num>(5)
+    first[0] = 4
+    first[1] = 10
+    first[2] = 20
+    first[3] = 30
+    first[4] = 40
+
+    ptr<num>:second = alloc<num>(5)
+    second[0] = 4
+    second[1] = 1
+    second[2] = 2
+    second[3] = 3
+    second[4] = 4
+
+    ptr<num>:third = alloc<num>(4)
+    third[0] = 3
+    third[1] = 100
+    third[2] = 200
+    third[3] = 300
+
+    ptr<num>:fourth = alloc<num>(4)
+    fourth[0] = 3
+    fourth[1] = 7
+    fourth[2] = 8
+    fourth[3] = 9
+
+    print("Запускаем 4 потока...")
+
+    num:t1 = thread_start(chunk_sum, first)
+    num:t2 = thread_start(chunk_sum, second)
+    num:t3 = thread_start(chunk_sum, third)
+    num:t4 = thread_start(chunk_sum, fourth)
+
+    thread_join(t1)
+    thread_join(t2)
+    thread_join(t3)
+    thread_join(t4)
+
+    print("Поток 1: " + to_str(first[0]))
+    print("Поток 2: " + to_str(second[0]))
+    print("Поток 3: " + to_str(third[0]))
+    print("Поток 4: " + to_str(fourth[0]))
+    print("Итого: " + to_str(first[0] + second[0] + third[0] + fourth[0]))
+
+    free first
+    free second
+    free third
+    free fourth
+
+    // Готовая библиотечная обёртка: два потока на двух блоках.
+    ptr<num>:left = alloc<num>(3)
+    left[0] = 2
+    left[1] = 5
+    left[2] = 6
+
+    ptr<num>:right = alloc<num>(3)
+    right[0] = 2
+    right[1] = 7
+    right[2] = 8
+
+    print("parallel_sum2: " + to_str(parallel_sum2(left, right)))
+
+    free left
+    free right
+}

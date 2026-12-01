@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.10");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.11");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep"
         ) {
             return Err(self
                 .error(
@@ -2978,6 +2978,132 @@ impl<'a> Emitter<'a> {
                 code,
                 owned: false,
             });
+        }
+
+        // Потоки: thread_start(worker, pointer), thread_join, thread_sleep.
+        if name == "thread_start" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "thread_start принимает функцию и указатель на данные",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len()))
+                    .hint("Пример: num:h = thread_start(worker, data)"));
+            }
+            let worker = match &args[0] {
+                Expr::Var { name, .. } => name.clone(),
+                other => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            "Первым аргументом thread_start должно быть имя функции",
+                            other.line(),
+                        )
+                        .hint("Пример: num:h = thread_start(worker, data)"))
+                }
+            };
+            let signature = match self.signatures.get(&worker) {
+                Some(signature) => signature.clone(),
+                None => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            format!("Неизвестная функция потока: {}", worker),
+                            line,
+                        )
+                        .expected("объявленная функция")
+                        .received(worker))
+                }
+            };
+            if signature.return_type != Type::Void || signature.params.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!(
+                            "Функция потока {} должна быть fc {}(ptr<...>:data) -> void",
+                            worker, worker
+                        ),
+                        line,
+                    )
+                    .expected("один параметр-указатель, возврат void")
+                    .received(format!(
+                        "{} параметров, возврат {}",
+                        signature.params.len(),
+                        signature.return_type.name()
+                    )));
+            }
+            let parameter_type = signature.params[0].1.clone();
+            if !parameter_type.is_pointer() {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        "Параметр функции потока должен быть указателем",
+                        line,
+                    )
+                    .expected("ptr | ptr<T>")
+                    .received(parameter_type.name())
+                    .hint("Данные передаются один указателем: ptr<num>:data = alloc<num>(...)."));
+            }
+            let value = self.emit_expr_as(&args[1], &parameter_type)?;
+            if value.ty != parameter_type {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("Ожидался указатель типа {}", parameter_type.name()),
+                        line,
+                    )
+                    .expected(parameter_type.name())
+                    .received(value.ty.name()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_thread_start(ptr @kor_{}, ptr {})",
+                reg, worker, value.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "thread_join" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "thread_join принимает handle", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let handle = self.emit_expr_as(&args[0], &Type::Num)?;
+            if handle.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Handle потока — это число", line)
+                    .expected("num")
+                    .received(handle.ty.name()));
+            }
+            self.line(&format!("call void @kor_thread_join(i64 {})", handle.code));
+            return Ok(Self::void_value());
+        }
+
+        if name == "thread_sleep" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "thread_sleep принимает миллисекунды", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let millis = self.emit_expr_as(&args[0], &Type::Num)?;
+            if millis.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Миллисекунды — целое число", line)
+                    .expected("num")
+                    .received(millis.ty.name()));
+            }
+            self.line(&format!("call void @kor_thread_sleep(i64 {})", millis.code));
+            return Ok(Self::void_value());
         }
 
         // Сеть: TCP-клиент (Windows — Winsock2, Linux пока заглушка).

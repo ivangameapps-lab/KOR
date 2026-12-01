@@ -1,0 +1,38 @@
+// Потоки: параллельные вычисления на нескольких ядрах.
+//
+// Подключение: add: threading_cores
+//
+// Модель KOR: поток получает один указатель на данные. Всё, что нужно
+// потоку, лежит в этой памяти — общая память без глобальных переменных.
+//
+// Формат блока для chunk_sum:
+//   data[0] — сколько чисел (num)
+//   data[1..count] — сами числа
+// После работы в data[0] лежит сумма.
+
+fc chunk_sum(ptr<num>:data) -> void {
+    num:count = data[0]
+    num:sum = 0
+    num:index = 1
+    while index <= count {
+        sum = sum + data[index]
+        index = index + 1
+    }
+    data[0] = sum
+}
+
+/// Пауза в миллисекундах.
+fc sleep_ms(num:millis) -> void {
+    thread_sleep(millis)
+}
+
+/// Два потока: суммы двух независимых блоков считаются параллельно.
+fc parallel_sum2(ptr<num>:left, ptr<num>:right) -> num {
+    num:first = thread_start(chunk_sum, left)
+    num:second = thread_start(chunk_sum, right)
+
+    thread_join(first)
+    thread_join(second)
+
+    return left[0] + right[0]
+}

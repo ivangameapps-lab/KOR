@@ -9,3 +9,4 @@
 # Встроенный IR рантайма — он нужен для сборки компилятора
 !src/containers.ll
 !src/netsock.windows.ll
+!src/threads.windows.ll
