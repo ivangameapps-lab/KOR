@@ -2525,14 +2525,14 @@ define dso_local ptr @kor_str_concat_fast(ptr noundef %0, ptr noundef readonly c
   %9 = load i64, ptr %8, align 8
   %10 = icmp eq i64 %9, 1
   %11 = add i64 %7, 1
-  br i1 %10, label %12, label %45
+  br i1 %10, label %12, label %48
 
 12:                                               ; preds = %2
   %13 = getelementptr inbounds nuw i8, ptr %0, i64 16
   %14 = load i64, ptr %13, align 8
   %15 = icmp slt i64 %7, %14
   %16 = load ptr, ptr %0, align 8
-  br i1 %15, label %36, label %17
+  br i1 %15, label %39, label %17
 
 17:                                               ; preds = %12
   %18 = getelementptr inbounds nuw i8, ptr %0, i64 32
@@ -2546,68 +2546,71 @@ define dso_local ptr @kor_str_concat_fast(ptr noundef %0, ptr noundef readonly c
 
 23:                                               ; preds = %20
   %24 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
-  br label %60
+  br label %63
 
 25:                                               ; preds = %20
   %26 = load ptr, ptr %0, align 8
   %27 = load i64, ptr %3, align 8
   %28 = tail call ptr @memcpy(ptr noundef nonnull %21, ptr noundef %26, i64 noundef %27) #9
-  br label %34
-
-29:                                               ; preds = %17
-  %30 = tail call ptr @realloc(ptr noundef %16, i64 noundef %11) #9
-  %31 = icmp eq ptr %30, null
-  br i1 %31, label %32, label %34
-
-32:                                               ; preds = %29
-  %33 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
-  br label %60
-
-34:                                               ; preds = %29, %25
-  %35 = phi ptr [ %21, %25 ], [ %30, %29 ]
-  store ptr %35, ptr %0, align 8
-  store i64 %11, ptr %13, align 8
   br label %36
 
-36:                                               ; preds = %34, %12
-  %37 = phi ptr [ %16, %12 ], [ %35, %34 ]
-  %38 = load i64, ptr %3, align 8
-  %39 = getelementptr inbounds i8, ptr %37, i64 %38
-  %40 = load ptr, ptr %1, align 8
-  %41 = load i64, ptr %5, align 8
-  %42 = tail call ptr @memcpy(ptr noundef %39, ptr noundef %40, i64 noundef %41) #9
+29:                                               ; preds = %17
+  %30 = shl nsw i64 %14, 1
+  %31 = tail call i64 @llvm.smax.i64(i64 %30, i64 %11)
+  %32 = tail call ptr @realloc(ptr noundef %16, i64 noundef %31) #9
+  %33 = icmp eq ptr %32, null
+  br i1 %33, label %34, label %36
+
+34:                                               ; preds = %29
+  %35 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
+  br label %63
+
+36:                                               ; preds = %29, %25
+  %37 = phi ptr [ %21, %25 ], [ %32, %29 ]
+  %38 = phi i64 [ %11, %25 ], [ %31, %29 ]
+  store ptr %37, ptr %0, align 8
+  store i64 %38, ptr %13, align 8
+  br label %39
+
+39:                                               ; preds = %36, %12
+  %40 = phi ptr [ %16, %12 ], [ %37, %36 ]
+  %41 = load i64, ptr %3, align 8
+  %42 = getelementptr inbounds i8, ptr %40, i64 %41
+  %43 = load ptr, ptr %1, align 8
+  %44 = load i64, ptr %5, align 8
+  %45 = tail call ptr @memcpy(ptr noundef %42, ptr noundef %43, i64 noundef %44) #9
   store i64 %7, ptr %3, align 8
-  %43 = load ptr, ptr %0, align 8
-  %44 = getelementptr inbounds i8, ptr %43, i64 %7
-  store i8 0, ptr %44, align 1
-  br label %60
+  %46 = load ptr, ptr %0, align 8
+  %47 = getelementptr inbounds i8, ptr %46, i64 %7
+  store i8 0, ptr %47, align 1
+  br label %63
 
-45:                                               ; preds = %2
-  %46 = tail call ptr @malloc(i64 noundef %11) #9
-  %47 = icmp eq ptr %46, null
-  br i1 %47, label %48, label %50
+48:                                               ; preds = %2
+  %49 = tail call ptr @malloc(i64 noundef %11) #9
+  %50 = icmp eq ptr %49, null
+  br i1 %50, label %51, label %53
 
-48:                                               ; preds = %45
-  %49 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
-  br label %60
+51:                                               ; preds = %48
+  %52 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
+  br label %63
 
-50:                                               ; preds = %45
-  %51 = load ptr, ptr %0, align 8
-  %52 = load i64, ptr %3, align 8
-  %53 = tail call ptr @memcpy(ptr noundef nonnull %46, ptr noundef %51, i64 noundef %52) #9
-  %54 = load i64, ptr %3, align 8
-  %55 = getelementptr inbounds i8, ptr %46, i64 %54
-  %56 = load ptr, ptr %1, align 8
-  %57 = load i64, ptr %5, align 8
-  %58 = tail call ptr @memcpy(ptr noundef nonnull %55, ptr noundef %56, i64 noundef %57) #9
-  %59 = tail call ptr @kor_str_new(ptr noundef nonnull %46, i64 noundef %7) #9
-  tail call void @free(ptr noundef nonnull %46) #9
+53:                                               ; preds = %48
+  %54 = load ptr, ptr %0, align 8
+  %55 = load i64, ptr %3, align 8
+  %56 = tail call ptr @memcpy(ptr noundef nonnull %49, ptr noundef %54, i64 noundef %55) #9
+  %57 = load i64, ptr %3, align 8
+  %58 = getelementptr inbounds i8, ptr %49, i64 %57
+  %59 = load ptr, ptr %1, align 8
+  %60 = load i64, ptr %5, align 8
+  %61 = tail call ptr @memcpy(ptr noundef nonnull %58, ptr noundef %59, i64 noundef %60) #9
+  %62 = tail call ptr @kor_str_new(ptr noundef nonnull %49, i64 noundef %7) #9
+  tail call void @free(ptr noundef nonnull %49) #9
   tail call void @kor_str_release(ptr noundef nonnull %0) #9
-  br label %60
+  br label %63
 
-60:                                               ; preds = %23, %32, %48, %50, %36
-  %61 = phi ptr [ %0, %36 ], [ %59, %50 ], [ %49, %48 ], [ %33, %32 ], [ %24, %23 ]
-  ret ptr %61
+63:                                               ; preds = %23, %34, %51, %53, %39
+  %64 = phi ptr [ %0, %39 ], [ %62, %53 ], [ %52, %51 ], [ %35, %34 ], [ %24, %23 ]
+  ret ptr %64
 }
 
 

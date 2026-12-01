@@ -934,12 +934,16 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
                 left->data = fresh;
                 left->cap = total + 1;
             } else {
-                char *data = (char *)realloc(left->data, (kor_size)total + 1);
+                long long capacity = left->cap * 2;
+                if (capacity < total + 1) {
+                    capacity = total + 1;
+                }
+                char *data = (char *)realloc(left->data, (kor_size)capacity);
                 if (data == 0) {
                     return kor_str_new("", 0);
                 }
                 left->data = data;
-                left->cap = total + 1;
+                left->cap = capacity;
             }
         }
         memcpy(left->data + left->len, right->data, (kor_size)right->len);
