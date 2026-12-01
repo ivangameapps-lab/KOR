@@ -921,6 +921,25 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
     KorStr *right = (KorStr *)right_handle;
     long long total = left->len + right->len;
 
+    if (left->rc == 1 && right->len == 1) {
+        if (total + 1 > left->cap) {
+            long long capacity = left->cap * 2;
+            if (capacity < total + 1) {
+                capacity = total + 1;
+            }
+            char *grown = (char *)realloc(left->data, (kor_size)capacity);
+            if (grown == 0) {
+                return kor_str_new("", 0);
+            }
+            left->data = grown;
+            left->cap = capacity;
+        }
+        left->data[left->len] = right->data[0];
+        left->len = total;
+        left->data[total] = 0;
+        return left;
+    }
+
     if (left->rc == 1) {
         if (total + 1 > left->cap) {
             long long struct_size = (long long)sizeof(KorStr);
@@ -962,6 +981,38 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
     free(buffer);
     extern void kor_str_release(void *text);
     kor_str_release(left_handle);
+    return result;
+}
+
+/* JSON-строка в кавычках одним проходом: без срезов на каждый символ. */
+void *kor_json_quote(void *text_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    char *buffer = (char *)kor_xmalloc((kor_size)text->len * 2 + 3, "kor_runtime", 0);
+    long long offset = 0;
+    buffer[offset++] = '"';
+    for (long long index = 0; index < text->len; index += 1) {
+        unsigned char symbol = (unsigned char)text->data[index];
+        if (symbol == '"' || symbol == '\\') {
+            buffer[offset++] = '\\';
+            buffer[offset++] = (char)symbol;
+        } else if (symbol == '\n') {
+            buffer[offset++] = '\\';
+            buffer[offset++] = 'n';
+        } else if (symbol == '\r') {
+            buffer[offset++] = '\\';
+            buffer[offset++] = 'r';
+        } else if (symbol == '\t') {
+            buffer[offset++] = '\\';
+            buffer[offset++] = 't';
+        } else if (symbol < 0x20) {
+            buffer[offset++] = '?';
+        } else {
+            buffer[offset++] = (char)symbol;
+        }
+    }
+    buffer[offset++] = '"';
+    void *result = kor_str_new(buffer, offset);
+    free(buffer);
     return result;
 }
 

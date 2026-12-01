@@ -12,24 +12,7 @@ fc json_get(dict<str, str>:data, str:key) -> str {
 
 /// Экранирует строку для JSON.
 fc json_escape(str:text) -> str {
-    str:result = ""
-    num:index = 0
-    while index < len(text) {
-        str:symbol = str_slice(text, index, index + 1)
-        if symbol == "\"" {
-            result += "\\\""
-        } elif symbol == "\\" {
-            result += "\\\\"
-        } elif symbol == "\n" {
-            result += "\\n"
-        } elif symbol == "\r" {
-            result += "\\r"
-        } else {
-            result += symbol
-        }
-        index += 1
-    }
-    return result
+    return json_quote(text)
 }
 
 /// Собирает плоский JSON-объект из словаря.
