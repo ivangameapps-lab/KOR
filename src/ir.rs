@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.16");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.16.1");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -3206,6 +3206,38 @@ impl<'a> Emitter<'a> {
             }
             self.line(&format!("call void @kor_thread_sleep(i64 {})", millis.code));
             return Ok(Self::void_value());
+        }
+
+        // Сеть: таймаут приёма/передачи.
+        if name == "tcp_set_timeout" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(ErrorKind::Compile, "tcp_set_timeout принимает сокет и миллисекунды", line)
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let socket = self.emit_expr_as(&args[0], &Type::Num)?;
+            let millis = self.emit_expr_as(&args[1], &Type::Num)?;
+            for part in [&socket, &millis] {
+                if part.ty != Type::Num {
+                    return Err(self
+                        .error(ErrorKind::Type, "Сокет и таймаут — целые числа", line)
+                        .expected("num")
+                        .received(part.ty.name()));
+                }
+            }
+            let raw = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_tcp_set_timeout(i64 {}, i64 {})",
+                raw, socket.code, millis.code
+            ));
+            let flag = self.reg();
+            self.line(&format!("{} = icmp ne i64 {}, 0", flag, raw));
+            return Ok(Value {
+                ty: Type::Bool,
+                code: flag,
+                owned: false,
+            });
         }
 
         // Сеть: сервер.

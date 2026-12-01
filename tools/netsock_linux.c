@@ -144,6 +144,28 @@ long long kor_tcp_accept(long long listener) {
     return (long long)client;
 }
 
+/* Таймаут приёма/передачи в миллисекундах: 1 — получилось, 0 — нет. */
+long long kor_tcp_set_timeout(long long handle, long long millis) {
+    struct kor_timeval {
+        long long seconds;
+        long long microseconds;
+    };
+    struct kor_timeval value;
+    value.seconds = millis / 1000;
+    value.microseconds = (millis % 1000) * 1000;
+
+    extern int setsockopt(int fd, int level, int name, const void *value, unsigned int length);
+    if (setsockopt((int)handle, 1, 20, &value, (unsigned int)sizeof value) != 0) {
+        kor_net_set_error("setsockopt(SO_RCVTIMEO) failed");
+        return 0;
+    }
+    if (setsockopt((int)handle, 1, 21, &value, (unsigned int)sizeof value) != 0) {
+        kor_net_set_error("setsockopt(SO_SNDTIMEO) failed");
+        return 0;
+    }
+    return 1;
+}
+
 void kor_tcp_close(long long handle) {
     close((int)handle);
 }

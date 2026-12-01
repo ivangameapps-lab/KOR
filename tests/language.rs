@@ -2408,3 +2408,33 @@ fn exit_возвращает_код() {
     assert_eq!(stdout, "до выхода\n");
     assert_eq!(code, 7);
 }
+#[test]
+fn таймаут_сокета() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("нет порта");
+    let port = listener.local_addr().expect("нет адреса").port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("нет клиента");
+        let mut buffer = [0u8; 16];
+        let _ = stream.read(&mut buffer);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let _ = stream.write_all(b"late");
+    });
+
+    let source = format!(
+        "fc main() -> void {{\n    num:sock = tcp_connect(\"127.0.0.1\", {})\n    if sock == 0 {{\n        print(\"нет соединения\")\n        return\n    }}\n    print(tcp_set_timeout(sock, 100))\n    num:start = clock_ms()\n    str:answer = tcp_recv(sock, 16)\n    num:elapsed = clock_ms() - start\n    print(len(answer))\n    print(elapsed < 500)\n    print(len(tcp_error()) > 0)\n    tcp_close(sock)\n}}\n",
+        port
+    );
+
+    let (stdout, stderr, _) = run(&source, "");
+    let _ = server.join();
+
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines[0], "true", "{} / {}", stdout, stderr);
+    assert_eq!(lines[1], "0", "{} / {}", stdout, stderr);
+    assert_eq!(lines[2], "true", "{} / {}", stdout, stderr);
+    assert_eq!(lines[3], "true", "{} / {}", stdout, stderr);
+}

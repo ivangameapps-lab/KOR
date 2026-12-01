@@ -4,6 +4,7 @@
 
 
 %struct.kor_sockaddr_in = type { i16, i16, i32, [8 x i8] }
+%struct.kor_timeval = type { i64, i64 }
 
 @kor_tcp_recv.buffer = internal global [65536 x i8] zeroinitializer, align 16
 @kor_net_error = internal global [256 x i8] c"no network calls yet\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 16
@@ -210,6 +211,49 @@ define dso_local range(i64 0, 2147483648) i64 @kor_tcp_accept(i64 noundef %0) lo
   ret i64 %9
 }
 
+
+; Function Attrs: nounwind
+define dso_local range(i64 0, 2) i64 @kor_tcp_set_timeout(i64 noundef %0, i64 noundef %1) local_unnamed_addr {
+  %3 = alloca %struct.kor_timeval, align 8
+  call void @llvm.lifetime.start.p0(ptr nonnull %3)
+  %4 = sdiv i64 %1, 1000
+  store i64 %4, ptr %3, align 8
+  %5 = srem i64 %1, 1000
+  %6 = mul nsw i64 %5, 1000
+  %7 = getelementptr inbounds nuw i8, ptr %3, i64 8
+  store i64 %6, ptr %7, align 8
+  %8 = trunc i64 %0 to i32
+  %9 = call i32 @setsockopt(i32 noundef %8, i32 noundef 1, i32 noundef 20, ptr noundef nonnull %3, i32 noundef 16)
+  %10 = icmp eq i32 %9, 0
+  br i1 %10, label %11, label %14
+
+11:                                               ; preds = %2
+  %12 = call i32 @setsockopt(i32 noundef %8, i32 noundef 1, i32 noundef 21, ptr noundef nonnull %3, i32 noundef 16)
+  %13 = icmp eq i32 %12, 0
+  br i1 %13, label %18, label %14
+
+14:                                               ; preds = %11, %2
+  %15 = phi i8 [ 82, %2 ], [ 83, %11 ]
+  %16 = phi i8 [ 67, %2 ], [ 78, %11 ]
+  %17 = phi i8 [ 86, %2 ], [ 68, %11 ]
+  store <8 x i8> <i8 115, i8 101, i8 116, i8 115, i8 111, i8 99, i8 107, i8 111>, ptr @kor_net_error, align 16
+  store <4 x i8> <i8 112, i8 116, i8 40, i8 83>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 8), align 8
+  store i8 79, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 12), align 4
+  store i8 95, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 13), align 1
+  store i8 %15, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 14), align 2
+  store i8 %16, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 15), align 1
+  store i8 %17, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 16), align 16
+  store <8 x i8> <i8 84, i8 73, i8 77, i8 69, i8 79, i8 41, i8 32, i8 102>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 17), align 1
+  store <4 x i8> <i8 97, i8 105, i8 108, i8 101>, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 25), align 1
+  store i8 100, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 29), align 1
+  store i8 0, ptr getelementptr inbounds nuw (i8, ptr @kor_net_error, i64 30), align 2
+  br label %18
+
+18:                                               ; preds = %14, %11
+  %19 = phi i64 [ 1, %11 ], [ 0, %14 ]
+  call void @llvm.lifetime.end.p0(ptr nonnull %3)
+  ret i64 %19
+}
 
 ; Function Attrs: nounwind
 define dso_local void @kor_tcp_close(i64 noundef %0) local_unnamed_addr {

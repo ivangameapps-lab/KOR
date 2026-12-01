@@ -160,6 +160,20 @@ long long kor_tcp_accept(long long listener) {
     return (long long)client;
 }
 
+/* Таймаут приёма/передачи в миллисекундах: 1 — получилось, 0 — нет. */
+long long kor_tcp_set_timeout(long long handle, long long millis) {
+    DWORD value = (DWORD)(millis < 0 ? 0 : millis);
+    if (setsockopt((SOCKET)handle, SOL_SOCKET, SO_RCVTIMEO, (const char *)&value, sizeof value) != 0) {
+        kor_net_set_error("setsockopt(SO_RCVTIMEO) failed", WSAGetLastError());
+        return 0;
+    }
+    if (setsockopt((SOCKET)handle, SOL_SOCKET, SO_SNDTIMEO, (const char *)&value, sizeof value) != 0) {
+        kor_net_set_error("setsockopt(SO_SNDTIMEO) failed", WSAGetLastError());
+        return 0;
+    }
+    return 1;
+}
+
 void kor_tcp_close(long long handle) {
     closesocket((SOCKET)handle);
 }
