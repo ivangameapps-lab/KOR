@@ -730,6 +730,85 @@ void *kor_str_slice(void *text_handle, long long start, long long end) {
     return kor_str_new(text->data + start, end - start);
 }
 
+/* Пул мелких блоков строк: снимает нагрузку malloc со split/join. */
+#define KOR_POOL_CLASSES 5
+#define KOR_POOL_SLAB (64 * 1024)
+#define KOR_POOL_MAX 64
+
+typedef struct KorPoolHeader {
+    long long class_index;
+} KorPoolHeader;
+
+static void *kor_pool_free_list[KOR_POOL_CLASSES];
+static char *kor_pool_slab = 0;
+static long long kor_pool_left = 0;
+static volatile int kor_pool_lock = 0;
+
+static void kor_pool_enter(void) {
+    while (__sync_lock_test_and_set(&kor_pool_lock, 1)) {
+        while (kor_pool_lock) {
+        }
+    }
+}
+
+static void kor_pool_leave(void) {
+    __sync_lock_release(&kor_pool_lock);
+}
+
+void *kor_pool_alloc(long long size) {
+    kor_pool_enter();
+    if (size > KOR_POOL_MAX) {
+        char *block = (char *)malloc((kor_size)size + 16);
+        kor_pool_leave();
+        if (block == 0) {
+            return 0;
+        }
+        ((KorPoolHeader *)block)->class_index = 0;
+        return block + 16;
+    }
+
+    long long class_index = (size + 15) / 16;
+    void *cached = kor_pool_free_list[class_index];
+    if (cached != 0) {
+        kor_pool_free_list[class_index] = *(void **)cached;
+        kor_pool_leave();
+        return cached;
+    }
+
+    long long need = class_index * 16 + 16;
+    if (kor_pool_left < need) {
+        char *slab = (char *)malloc(KOR_POOL_SLAB);
+        if (slab == 0) {
+            kor_pool_leave();
+            return 0;
+        }
+        kor_pool_slab = slab;
+        kor_pool_left = KOR_POOL_SLAB;
+    }
+    char *header = kor_pool_slab;
+    kor_pool_slab += need;
+    kor_pool_left -= need;
+    kor_pool_leave();
+    ((KorPoolHeader *)header)->class_index = class_index;
+    return header + 16;
+}
+
+void kor_pool_free(void *block) {
+    if (block == 0) {
+        return;
+    }
+    KorPoolHeader *header = (KorPoolHeader *)((char *)block - 16);
+    long long class_index = header->class_index;
+    if (class_index <= 0 || class_index >= KOR_POOL_CLASSES) {
+        free(header);
+        return;
+    }
+    kor_pool_enter();
+    *(void **)block = kor_pool_free_list[class_index];
+    kor_pool_free_list[class_index] = block;
+    kor_pool_leave();
+}
+
 static void *kor_str_alloc_empty(void);
 
 /* Конкатенация: дописываем на месте, если строка уникальна (rc == 1). */
@@ -817,6 +896,20 @@ void *kor_int_to_str(long long value) {
 
 /* --- строки: join и repeat ----------------------------------------------- */
 
+void *kor_str_adopt(char *buffer, long long length, long long capacity) {
+    void *block = kor_pool_alloc(32);
+    if (block == 0) {
+        free(buffer);
+        return kor_str_new("", 0);
+    }
+    KorStr *text = (KorStr *)block;
+    text->data = buffer;
+    text->len = length;
+    text->cap = capacity;
+    text->rc = 1;
+    return text;
+}
+
 void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
     KorList *list = (KorList *)list_handle;
     KorStr *sep = (KorStr *)sep_handle;
@@ -844,10 +937,7 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
             }
         }
         if (item->len == 4) {
-            buffer[offset] = item->data[0];
-            buffer[offset + 1] = item->data[1];
-            buffer[offset + 2] = item->data[2];
-            buffer[offset + 3] = item->data[3];
+            memcpy(buffer + offset, item->data, 4);
             offset += 4;
         } else {
             memcpy(buffer + offset, item->data, (kor_size)item->len);

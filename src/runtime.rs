@@ -181,7 +181,7 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @memset(ptr, i32, i64)\n\
          declare ptr @memcpy(ptr, ptr, i64)\n\
          declare ptr @memmove(ptr, ptr, i64)\n\
-         declare ptr @malloc(i64)\n\
+         declare ptr @malloc(i64)
          declare ptr @calloc(i64, i64)
          declare ptr @realloc(ptr, i64)\n\
          declare void @free(ptr)\n\
@@ -439,7 +439,7 @@ entry:
   %ssize = ptrtoint ptr %nullp to i64
   %total = add i64 %ssize, %len
   %total1 = add i64 %total, 1
-  %block = call ptr @malloc(i64 %total1)
+  %block = call ptr @kor_pool_alloc(i64 %total1)
   %is_null = icmp eq ptr %block, null
   br i1 %is_null, label %oom, label %copy
 copy:
@@ -540,7 +540,7 @@ free_both:
   call void @free(ptr %data)
   br label %free_struct
 free_struct:
-  call void @free(ptr %s)
+  call void @kor_pool_free(ptr %s)
   br label %done
 done:
   ret void
