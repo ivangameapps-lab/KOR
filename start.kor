@@ -1,11 +1,5 @@
-fc main() -> void {
-    num:socket = tcp_connect("127.0.0.1", 9099)
-    if socket == 0 {
-        print("Не соединилось: " + tcp_error())
-        return
-    }
+add: io
+set_encoding := utf-8
+fc sorting() -> void {list<num>:numbers = read_numbers()sort(numbers)print(numbers)}
+fc main() ->void{while true{print("enter what do you wahnt:")num:choose=in if choose == 1{sorting()}else {print("nothing")}}}
 
-    print(tcp_send(socket, "привет с KOR"))
-    print(tcp_recv(socket, 1024))
-    tcp_close(socket)
-}

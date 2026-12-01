@@ -1,0 +1,107 @@
+// Многопоточный HTTP-сервер на KOR.
+//
+// Запуск: korc run examples/web_prime.kor
+// Потом в браузере или curl:
+//   http://127.0.0.1:8095/prime/1000
+//   http://127.0.0.1:8095/prime/5000
+//
+// Каждый запрос обслуживается в отдельном потоке: главный цикл принимает
+// соединение и сразу отдаёт его воркеру, а сам ждёт следующего клиента.
+
+add: net
+
+/// Сколько простых чисел до limit (наивный перебор с делением).
+fc count_primes(num:limit) -> num {
+    num:count = 0
+    num:candidate = 2
+
+    while candidate <= limit {
+        bool:is_prime = true
+        num:divisor = 2
+
+        while divisor * divisor <= candidate {
+            if candidate % divisor == 0 {
+                is_prime = false
+                break
+            }
+            divisor = divisor + 1
+        }
+
+        if is_prime {
+            count = count + 1
+        }
+        candidate = candidate + 1
+    }
+
+    return count
+}
+
+/// Поток на одного клиента: cell[0] — сокет.
+fc handle_client(ptr<num>:cell) -> void {
+    num:client = cell[0]
+    free cell
+
+    str:request = tcp_recv(client, 4096)
+
+    num:limit = 100
+    num:marker = str_find(request, "/prime/")
+    if marker >= 0 {
+        str:tail = str_slice(request, marker + 7, len(request))
+        num:space = str_find(tail, " ")
+        if space > 0 {
+            limit = to_num(str_slice(tail, 0, space))
+        }
+    }
+
+    // Защита от «посчитай до миллиарда».
+    if limit > 20000 {
+        limit = 20000
+    }
+    if limit < 2 {
+        limit = 2
+    }
+
+    num:primes = count_primes(limit)
+
+    str:body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>KOR primes</title></head><body><h1>KOR prime server</h1><p>Простых чисел до <b>" + to_str(limit) + "</b>: <b>" + to_str(primes) + "</b></p><p>Посчитано в отдельном потоке.</p></body></html>"
+
+    http_reply(client, body)
+    tcp_close(client)
+}
+
+fc main() -> void {
+    num:port = 8095
+    num:server = tcp_listen(port)
+    if server == 0 {
+        print("Не удалось слушать порт: " + tcp_error())
+        return
+    }
+
+    print("Сервер слушает http://127.0.0.1:" + to_str(port))
+    print("Пример: /prime/1000")
+
+    list<num>:handles = list<num>()
+    num:served = 0
+    while served < 5 {
+        num:client = tcp_accept(server)
+        if client == 0 {
+            break
+        }
+
+        // Передаём сокет воркеру одним словом памяти.
+        ptr<num>:cell = alloc<num>(1)
+        cell[0] = client
+        handles.append(thread_start(handle_client, cell))
+
+        served = served + 1
+        append_file("prime_server.log", "request " + to_str(served) + "\n")
+        print("Принят клиент " + to_str(served))
+    }
+
+    // Ждём все потоки и только потом закрываем сервер.
+    for handle in handles {
+        thread_join(handle)
+    }
+    tcp_close(server)
+    print("Сервер остановлен, лог в prime_server.log")
+}

@@ -2167,3 +2167,21 @@ fn tcp_ошибка_dns() {
     assert!(stdout.contains("fail:"), "{}", stdout);
     assert!(stdout.contains("DNS lookup failed"), "{}", stdout);
 }
+#[test]
+fn пример_веб_сервера_собирается() {
+    let main = example("web_prime.kor");
+    let net = stdlib("net.kor");
+    let directory = write_project(
+        &[
+            ("main.kor", main.as_str()),
+            ("lib/net.kor", net.as_str()),
+        ],
+        "main.kor",
+    );
+    let result = compile_file(&directory.join("main.kor"), Target::host());
+    let _ = fs::remove_dir_all(&directory);
+    match result {
+        Ok(_) => {}
+        Err(error) => panic!("веб-сервер не собрался:\n{}", error.render()),
+    }
+}
