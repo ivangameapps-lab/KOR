@@ -1,0 +1,58 @@
+﻿fc bench_sum(num:limit, ptr<num>:cell) -> num {
+    num:index = 0
+    num:total = 0
+    while index < limit {
+        total = total + index + cell[0]
+        index = index + 1
+    }
+    return total
+}
+
+fc bench_fib_rec(num:n) -> num {
+    if n < 2 {
+        return n
+    }
+    return bench_fib_rec(n - 1) + bench_fib_rec(n - 2)
+}
+
+fc bench_nested(num:limit) -> num {
+    num:total = 0
+    num:row = 0
+    while row < limit {
+        num:column = 0
+        while column < limit {
+            total = total + (row * column) % 7
+            column = column + 1
+        }
+        row = row + 1
+    }
+    return total
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) == 0 {
+        print("sum | fib_rec | nested")
+        return
+    }
+
+    str:name = arguments[0]
+    num:start = clock_us()
+    num:result = 0
+
+    if name == "sum" {
+        ptr<num>:cell = alloc<num>(1)
+        cell[0] = 0
+        result = bench_sum(30000000, cell)
+        free cell
+    } elif name == "fib_rec" {
+        result = bench_fib_rec(30)
+    } elif name == "nested" {
+        result = bench_nested(1500)
+    } else {
+        print("неизвестный тест")
+        return
+    }
+
+    print(name + "\t" + to_str(clock_us() - start) + "\t" + to_str(result))
+}
