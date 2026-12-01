@@ -2351,3 +2351,60 @@ fc main() -> void {
     assert_eq!(code, 0, "{}", stderr);
     assert_eq!(stdout, "ok\n");
 }
+// --- CLI: аргументы, окружение, время, выход -----------------------------
+
+fn build_and_run(source: &str, args: &[&str]) -> (String, String, i32) {
+    let directory = write_project(&[("main.kor", source)], "main.kor");
+    let ir = compile_file(&directory.join("main.kor"), Target::host())
+        .unwrap_or_else(|error| panic!("не собралось:\n{}", error.render()));
+    let ir_path = directory.join("p.ll");
+    let exe_path = directory.join("p.exe");
+    fs::write(&ir_path, ir).expect("не записал .ll");
+    driver::link_executable(&ir_path, &exe_path).expect("не слинковал");
+
+    let output = std::process::Command::new(&exe_path)
+        .args(args)
+        .output()
+        .expect("не запустил");
+    let _ = fs::remove_dir_all(&directory);
+
+    (
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+#[test]
+fn аргументы_командной_строки() {
+    let (stdout, stderr, code) = build_and_run(
+        "fc main() -> void {\n    list<str>:values = args()\n    print(len(values))\n    for value in values {\n        print(value)\n    }\n}\n",
+        &["one", "два", "--flag"],
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "3\none\nдва\n--flag\n");
+}
+
+#[test]
+fn окружение_и_время() {
+    let (stdout, stderr, code) = build_and_run(
+        "fc main() -> void {\n    print(len(env(\"PATH\")) > 0)\n    print(\"[\" + env(\"KOR_NO_SUCH_VARIABLE\") + \"]\")\n    print(len(now()))\n    num:start = clock_ms()\n    sleep_ms(30)\n    print(clock_ms() - start >= 20)\n}\n",
+        &[],
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines[0], "true", "{}", stdout);
+    assert_eq!(lines[1], "[]", "{}", stdout);
+    assert_eq!(lines[2], "19", "{}", stdout);
+    assert_eq!(lines[3], "true", "{}", stdout);
+}
+
+#[test]
+fn exit_возвращает_код() {
+    let (stdout, _, code) = build_and_run(
+        "fc main() -> void {\n    print(\"до выхода\")\n    exit(7)\n    print(\"после выхода\")\n}\n",
+        &[],
+    );
+    assert_eq!(stdout, "до выхода\n");
+    assert_eq!(code, 7);
+}

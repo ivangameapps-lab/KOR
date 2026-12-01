@@ -4,7 +4,7 @@
 //! ```text
 //! korc build   <файл.kor>   — проверить типы и сгенерировать LLVM IR (.ll)
 //! korc compile <файл.kor>   — сгенерировать .ll и собрать исполняемый файл
-//! korc run     <файл.kor>   — собрать и запустить программу
+//! korc run     <файл.kor> [-- аргументы] — собрать и запустить программу
 //! ```
 
 use std::path::{Path, PathBuf};
@@ -41,10 +41,15 @@ fn main() -> ExitCode {
             let rest = &args[1..];
             let mut target = Target::host();
             let mut source_path: Option<PathBuf> = None;
+            let mut program_args: Vec<String> = Vec::new();
 
             let mut index = 0;
             while index < rest.len() {
                 match rest[index].as_str() {
+                    "--" => {
+                        program_args = rest[index + 1..].to_vec();
+                        break;
+                    }
                     "--target" => {
                         let value = match rest.get(index + 1) {
                             Some(value) => value,
@@ -86,7 +91,7 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            run_command(&command, &source_path, target)
+            run_command(&command, &source_path, target, &program_args)
         }
         other => {
             eprintln!(
@@ -98,7 +103,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_command(command: &str, source_path: &Path, target: Target) -> ExitCode {
+fn run_command(command: &str, source_path: &Path, target: Target, program_args: &[String]) -> ExitCode {
     let ir = match compile_file(source_path, target) {
         Ok(ir) => ir,
         Err(error) => {
@@ -143,7 +148,7 @@ fn run_command(command: &str, source_path: &Path, target: Target) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    match driver::run_executable(&exe_path) {
+    match driver::run_executable(&exe_path, program_args) {
         Ok(code) => {
             if code == 0 {
                 ExitCode::SUCCESS

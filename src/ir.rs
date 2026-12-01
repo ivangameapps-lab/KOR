@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.15.1");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.16");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -405,12 +405,15 @@ impl<'a> Emitter<'a> {
             }
         }
 
-        let params: Vec<String> = declaration
+        let mut params: Vec<String> = declaration
             .params
             .iter()
             .enumerate()
             .map(|(index, p)| format!("{} %arg{}", ir_type(&p.ty), index))
             .collect();
+        if is_main {
+            params = vec!["i32 %argc".to_string(), "ptr %argv".to_string()];
+        }
 
         // Копируем аргументы в ячейки памяти.
         for (index, parameter) in declaration.params.iter().enumerate() {
@@ -438,6 +441,10 @@ impl<'a> Emitter<'a> {
 
         let mut text = format!("define {} @{}({}) {{\n", return_type, name, params.join(", "));
         text.push_str("entry:\n");
+        if is_main {
+            text.push_str("  store i32 %argc, ptr @kor_argc\n");
+            text.push_str("  store ptr %argv, ptr @kor_argv\n");
+        }
         for alloca in &allocas {
             text.push_str(alloca);
         }
@@ -3398,6 +3405,115 @@ impl<'a> Emitter<'a> {
                 code: reg,
                 owned: true,
             });
+        }
+
+        // CLI: аргументы, окружение, время, выход.
+        if name == "args" {
+            if !args.is_empty() {
+                return Err(self
+                    .error(ErrorKind::Compile, "args не принимает аргументов", line)
+                    .expected("0 аргументов")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let reg = self.reg();
+            self.line(&format!("{} = call ptr @kor_args()", reg));
+            return Ok(Value {
+                ty: Type::List(Box::new(Type::Str)),
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "env" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "env принимает имя переменной", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let variable = self.emit_expr(&args[0])?;
+            if variable.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Имя переменной — строка", line)
+                    .expected("str")
+                    .received(variable.ty.name()));
+            }
+            if variable.owned {
+                self.temps.push((variable.code.clone(), variable.ty.clone()));
+            }
+            let reg = self.reg();
+            self.line(&format!("{} = call ptr @kor_env(ptr {})", reg, variable.code));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "clock_ms" || name == "now" {
+            if !args.is_empty() {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} не принимает аргументов", name),
+                        line,
+                    )
+                    .expected("0 аргументов")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let reg = self.reg();
+            if name == "clock_ms" {
+                self.line(&format!("{} = call i64 @kor_clock_ms()", reg));
+                return Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                });
+            }
+            self.line(&format!("{} = call ptr @kor_now()", reg));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
+            });
+        }
+
+        if name == "exit" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "exit принимает код возврата", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let code = self.emit_expr_as(&args[0], &Type::Num)?;
+            if code.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Код возврата — целое число", line)
+                    .expected("num")
+                    .received(code.ty.name()));
+            }
+            let narrow = self.reg();
+            self.line(&format!("{} = trunc i64 {} to i32", narrow, code.code));
+            self.line(&format!("call void @exit(i32 {})", narrow));
+            return Ok(Self::void_value());
+        }
+
+        if name == "sleep_ms" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "sleep_ms принимает миллисекунды", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let millis = self.emit_expr_as(&args[0], &Type::Num)?;
+            if millis.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Миллисекунды — целое число", line)
+                    .expected("num")
+                    .received(millis.ty.name()));
+            }
+            self.line(&format!("call void @kor_thread_sleep(i64 {})", millis.code));
+            return Ok(Self::void_value());
         }
 
         // Subprocess: запуск внешней команды.

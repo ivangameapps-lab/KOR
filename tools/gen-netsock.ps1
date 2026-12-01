@@ -61,6 +61,9 @@ $lines = Get-Content $temp | Where-Object {
     $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', '' -replace ' #\d+', ''
 }
 
+$lines = $lines | ForEach-Object { $_ -replace '@\.str', '@.kor.netsock.str' }
+$lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', 'kor_netsock_' }
+
 $header = @(
     "; ===== Сеть KOR: TCP-клиент (Windows, Winsock2) =====",
     "; Сгенерировано из tools/netsock.c командой tools/gen-netsock.ps1.",

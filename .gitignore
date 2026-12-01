@@ -14,3 +14,5 @@
 !src/threads.linux.ll
 !src/subprocess.windows.ll
 !src/subprocess.linux.ll
+!src/cli.windows.ll
+!src/cli.linux.ll

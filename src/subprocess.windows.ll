@@ -2,22 +2,22 @@
 ; Сгенерировано из subprocess_windows.c командой tools/gen-subprocess.ps1.
 
 
-$"??_C@_02JDPG@rb?$AA@" = comdat any
+$"kor_subprocess_windows__02JDPG@rb?$AA@" = comdat any
 
-$"??_C@_00CNPNBAHC@?$AA@" = comdat any
+$"kor_subprocess_windows__00CNPNBAHC@?$AA@" = comdat any
 
-@"??_C@_02JDPG@rb?$AA@" = linkonce_odr dso_local unnamed_addr constant [3 x i8] c"rb\00", comdat, align 1
-@"??_C@_00CNPNBAHC@?$AA@" = linkonce_odr dso_local unnamed_addr constant [1 x i8] zeroinitializer, comdat, align 1
+@"kor_subprocess_windows__02JDPG@rb?$AA@" = linkonce_odr dso_local unnamed_addr constant [3 x i8] c"rb\00", comdat, align 1
+@"kor_subprocess_windows__00CNPNBAHC@?$AA@" = linkonce_odr dso_local unnamed_addr constant [1 x i8] zeroinitializer, comdat, align 1
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_run_capture(ptr noundef readonly captures(none) %0) local_unnamed_addr {
   %2 = load ptr, ptr %0, align 8
-  %3 = tail call ptr @_popen(ptr noundef %2, ptr noundef nonnull @"??_C@_02JDPG@rb?$AA@")
+  %3 = tail call ptr @_popen(ptr noundef %2, ptr noundef nonnull @"kor_subprocess_windows__02JDPG@rb?$AA@")
   %4 = icmp eq ptr %3, null
   br i1 %4, label %5, label %7
 
 5:                                                ; preds = %1
-  %6 = tail call ptr @kor_str_new(ptr noundef nonnull @"??_C@_00CNPNBAHC@?$AA@", i64 noundef 0)
+  %6 = tail call ptr @kor_str_new(ptr noundef nonnull @"kor_subprocess_windows__00CNPNBAHC@?$AA@", i64 noundef 0)
   br label %39
 
 7:                                                ; preds = %1
@@ -27,7 +27,7 @@ define dso_local ptr @kor_run_capture(ptr noundef readonly captures(none) %0) lo
 
 10:                                               ; preds = %7
   %11 = tail call i32 @_pclose(ptr noundef nonnull %3)
-  %12 = tail call ptr @kor_str_new(ptr noundef nonnull @"??_C@_00CNPNBAHC@?$AA@", i64 noundef 0)
+  %12 = tail call ptr @kor_str_new(ptr noundef nonnull @"kor_subprocess_windows__00CNPNBAHC@?$AA@", i64 noundef 0)
   br label %39
 
 13:                                               ; preds = %7, %25

@@ -59,6 +59,9 @@ $lines = Get-Content $temp | Where-Object {
     $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', '' -replace ' #\d+', ''
 }
 
+$lines = $lines | ForEach-Object { $_ -replace '@\.str', '@.kor.threads.str' }
+$lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', 'kor_threads_' }
+
 $header = @(
     "; ===== Потоки KOR: Win32 threads =====",
     "; Сгенерировано из tools/threads.c командой tools/gen-threads.ps1.",

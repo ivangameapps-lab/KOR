@@ -56,6 +56,7 @@ function Build-Blob($source, $output, $triple) {
     # Имена строковых констант уникальны для каждого блоба.
     $blob = [System.IO.Path]::GetFileNameWithoutExtension($source)
     $lines = $lines | ForEach-Object { $_ -replace '@\.str', ("@.kor." + $blob + ".str") }
+    $lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', ("kor_" + $blob + "_") }
 
     [System.IO.File]::WriteAllText(
         $output,

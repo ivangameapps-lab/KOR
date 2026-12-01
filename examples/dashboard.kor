@@ -1,0 +1,108 @@
+// KOR dashboard: HTTP-сервер, который на каждый запрос показывает состояние машины.
+//
+// Запуск: korc run examples/dashboard.kor
+// Потом в браузере: http://127.0.0.1:8096
+//
+// Использует: сеть (сервер), subprocess (hostname/date), пул задач (скан портов),
+// файлы (лог запросов), строки и циклы.
+
+add: net
+
+/// Одна проверка порта: cell[0] — порт, cell[1] — результат (1 открыт, 0 закрыт).
+fc probe_port(ptr<num>:cell) -> void {
+    num:port = cell[0]
+    num:socket = tcp_connect("127.0.0.1", port)
+    if socket == 0 {
+        cell[1] = 0
+        return
+    }
+    tcp_close(socket)
+    cell[1] = 1
+}
+
+/// Собирает HTML-страницу со свежими данными.
+fc render_page() -> str {
+    str:host = run_capture("hostname")
+    str:date = run_capture("cmd /c date /t")
+    str:time = run_capture("cmd /c time /t")
+
+    str:html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>KOR dashboard</title><style>body{font-family:monospace;background:#101418;color:#e6edf3;padding:24px}h1{color:#7ee787}td{padding:2px 14px 2px 0}.open{color:#7ee787}.closed{color:#f0883e}</style></head><body>"
+    html = html + "<h1>KOR dashboard</h1>"
+    html = html + "<p>Хост: <b>" + str_slice(host, 0, len(host) - 1) + "</b></p>"
+    html = html + "<p>Дата: " + str_slice(date, 0, len(date) - 1) + " &nbsp; Время: " + str_slice(time, 0, len(time) - 1) + "</p>"
+    html = html + "<h2>Локальные порты</h2><table>"
+
+    num:port = 8080
+    while port <= 8092 {
+        ptr<num>:cell = alloc<num>(2)
+        cell[0] = port
+        cell[1] = 0
+
+        num:task = task_start(probe_port, cell)
+        await task
+
+        html = html + "<tr><td>" + to_str(port) + "</td>"
+        if cell[1] == 1 {
+            html = html + "<td class=\"open\">открыт</td></tr>"
+        } else {
+            html = html + "<td class=\"closed\">закрыт</td></tr>"
+        }
+
+        free cell
+        port = port + 1
+    }
+
+    html = html + "</table><p>Страница собрана на KOR 0.15.1.</p></body></html>"
+    return html
+}
+
+/// Поток на клиента: cell[0] — сокет.
+fc handle_client(ptr<num>:client_cell) -> void {
+    num:client = client_cell[0]
+    free client_cell
+
+    str:request = tcp_recv(client, 4096)
+    if len(request) == 0 {
+        tcp_close(client)
+        return
+    }
+
+    append_file("dashboard.log", str_slice(request, 0, 40) + "\n")
+
+    str:page = render_page()
+    http_reply(client, page)
+    tcp_close(client)
+}
+
+fc main() -> void {
+    num:port = 8096
+    num:server = tcp_listen(port)
+    if server == 0 {
+        print("Не удалось слушать порт: " + tcp_error())
+        return
+    }
+
+    print("KOR dashboard: http://127.0.0.1:" + to_str(port))
+    print("Обслужит 3 запроса и завершится")
+
+    list<num>:handles = list<num>()
+    num:served = 0
+    while served < 3 {
+        num:client = tcp_accept(server)
+        if client == 0 {
+            break
+        }
+
+        ptr<num>:cell = alloc<num>(1)
+        cell[0] = client
+        handles.append(thread_start(handle_client, cell))
+
+        served = served + 1
+    }
+
+    for handle in handles {
+        thread_join(handle)
+    }
+    tcp_close(server)
+    print("Сервер остановлен, лог: dashboard.log")
+}

@@ -1,0 +1,74 @@
+﻿# Собирает CLI-рантайм KOR (аргументы, окружение, время) под Windows и Linux.
+#
+# Запуск: powershell -ExecutionPolicy Bypass -File tools\gen-cli.ps1
+
+param(
+    [string]$Clang = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+
+if (-not $Clang) {
+    $candidates = @(
+        "C:\Program Files\LLVM\bin\clang.exe",
+        "C:\Program Files (x86)\LLVM\bin\clang.exe"
+    )
+    $Clang = (Get-Command clang -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $Clang) {
+        $Clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+}
+if (-not $Clang) {
+    throw "Не найден clang. Установи LLVM или передай путь: gen-cli.ps1 -Clang C:\path\clang.exe"
+}
+
+$skip = @(
+    "target datalayout",
+    "target triple",
+    "source_filename",
+    "!llvm.module.flags",
+    "!llvm.ident",
+    "; ModuleID",
+    "attributes #"
+)
+
+function Build-Blob($source, $output, $triple) {
+    $temp = Join-Path $env:TEMP ("kor-cli-" + [guid]::NewGuid().ToString("N") + ".ll")
+    & $Clang --target=$triple -S -emit-llvm -O2 -ffreestanding -fno-builtin -fno-stack-protector -o $temp $source
+    if ($LASTEXITCODE -ne 0) {
+        throw "clang завершился с кодом $LASTEXITCODE для $source"
+    }
+
+    $lines = Get-Content $temp | Where-Object {
+        $line = $_.TrimStart()
+        $drop = $false
+        foreach ($prefix in $skip) {
+            if ($line.StartsWith($prefix)) { $drop = $true; break }
+        }
+        if ($line.StartsWith("!")) { $drop = $true }
+        if ($line.StartsWith("declare ")) { $drop = $true }
+        if ($line -match '^@[^=]+ = external') { $drop = $true }
+        -not $drop
+    } | ForEach-Object {
+        $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', '' -replace ' #\d+', ''
+    }
+
+    $blob = [System.IO.Path]::GetFileNameWithoutExtension($source)
+    $lines = $lines | ForEach-Object { $_ -replace '@\.str', ("@.kor." + $blob + ".str") }
+    $lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', ("kor_" + $blob + "_") }
+
+    [System.IO.File]::WriteAllText(
+        $output,
+        (((@(
+            "; ===== CLI-рантайм KOR =====",
+            ("; Сгенерировано из " + (Split-Path -Leaf $source) + " командой tools/gen-cli.ps1."),
+            ""
+        )) + $lines) -join "`n") + "`n",
+        (New-Object System.Text.UTF8Encoding($false)))
+    Remove-Item $temp -ErrorAction SilentlyContinue
+    Write-Host "IR: $output ($((Get-Item $output).Length) байт)"
+}
+
+Build-Blob (Join-Path $PSScriptRoot "cli.c") (Join-Path $root "src\cli.windows.ll") "x86_64-pc-windows-msvc"
+Build-Blob (Join-Path $PSScriptRoot "cli.c") (Join-Path $root "src\cli.linux.ll") "x86_64-unknown-linux-gnu"

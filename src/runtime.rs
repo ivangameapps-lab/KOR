@@ -73,6 +73,12 @@ const CONTAINERS: &str = include_str!("containers.ll");
 /// Сеть под Windows: IR, сгенерированный из tools/netsock.c.
 const NETSOCK_WINDOWS: &str = include_str!("netsock.windows.ll");
 
+/// CLI под Windows: аргументы, окружение, время.
+const CLI_WINDOWS: &str = include_str!("cli.windows.ll");
+
+/// CLI под Linux.
+const CLI_LINUX: &str = include_str!("cli.linux.ll");
+
 /// Subprocess под Windows: IR из tools/subprocess_windows.c.
 const SUBPROCESS_WINDOWS: &str = include_str!("subprocess.windows.ll");
 
@@ -150,7 +156,9 @@ pub fn runtime_module(target: Target) -> String {
     out.push_str("%kor_str = type { ptr, i64, i64, i64 }\n");
     out.push_str("%kor_block = type { ptr, i64, i1, i32 }\n");
     out.push_str("@kor_blocks = internal global [1024 x %kor_block] zeroinitializer\n");
-    out.push_str("@kor_block_count = internal global i64 0\n\n");
+    out.push_str("@kor_block_count = internal global i64 0\n");
+    out.push_str("@kor_argc = global i32 0\n");
+    out.push_str("@kor_argv = global ptr null\n\n");
 
     out.push_str(
         "declare i32 @printf(ptr, ...)\n\
@@ -163,6 +171,8 @@ pub fn runtime_module(target: Target) -> String {
          declare i32 @snprintf(ptr, i64, ptr, ...)\n\
          declare i32 @strcmp(ptr, ptr)\n\
          declare i64 @strlen(ptr)\n\
+         declare ptr @getenv(ptr)\n\
+         declare i64 @time(ptr)\n\
          declare i32 @memcmp(ptr, ptr, i64)\n\
          declare i32 @fputs(ptr, ptr)\n\
          declare i32 @fputc(i32, ptr)\n\
@@ -254,11 +264,13 @@ pub fn runtime_module(target: Target) -> String {
             out.push_str(NETSOCK_WINDOWS);
             out.push_str(THREADS_WINDOWS);
             out.push_str(SUBPROCESS_WINDOWS);
+            out.push_str(CLI_WINDOWS);
         }
         Target::Linux => {
             out.push_str(NETSOCK_LINUX);
             out.push_str(THREADS_LINUX);
             out.push_str(SUBPROCESS_LINUX);
+            out.push_str(CLI_LINUX);
         }
     }
     out
@@ -292,6 +304,9 @@ fn platform_streams(target: Target) -> String {
              declare i32 @WaitForSingleObject(ptr, i32)\n\
              declare i32 @CloseHandle(ptr)\n\
              declare void @Sleep(i32)\n\
+             declare i64 @GetTickCount64()\n\
+             declare i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)\n\
+             declare i32 @WideCharToMultiByte(i32, i32, ptr, i32, ptr, i32, ptr, ptr)\n\
              declare void @InitializeCriticalSection(ptr)\n\
              declare void @EnterCriticalSection(ptr)\n\
              declare void @LeaveCriticalSection(ptr)\n\
@@ -325,6 +340,7 @@ fn platform_streams(target: Target) -> String {
              declare i32 @pthread_create(ptr, ptr, ptr, ptr)\n\
              declare i32 @pthread_join(i64, ptr)\n\
              declare i32 @usleep(i32)\n\
+             declare i32 @clock_gettime(i32, ptr)\n\
              declare i32 @pthread_mutex_init(ptr, ptr)\n\
              declare i32 @pthread_mutex_lock(ptr)\n\
              declare i32 @pthread_mutex_unlock(ptr)\n\

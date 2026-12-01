@@ -1,6 +1,6 @@
 [package]
 name = "korc"
-version = "0.15.1"
+version = "0.16.0"
 edition = "2021"
 description = "KOR — компилятор языка KOR: лексер, парсер, проверка типов, байткод и виртуальная машина"
 license = "MIT"

@@ -68,6 +68,7 @@ $lines = Get-Content $temp | Where-Object {
 }
 
 $lines = $lines | ForEach-Object { $_ -replace '@\.str', '@.kor.containers.str' }
+$lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', 'kor_containers_' }
 
 $header = @(
     "; ===== Рантайм контейнеров KOR: list<T> и dict<T> =====",

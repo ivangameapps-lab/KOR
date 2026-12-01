@@ -89,8 +89,9 @@ pub fn link_executable(ir_path: &Path, exe_path: &Path) -> Result<(), String> {
 }
 
 /// Запускает собранную программу, передавая ввод-вывод пользователю.
-pub fn run_executable(exe_path: &Path) -> Result<i32, String> {
+pub fn run_executable(exe_path: &Path, args: &[String]) -> Result<i32, String> {
     let status = Command::new(exe_path)
+        .args(args)
         .status()
         .map_err(|error| format!("Не удалось запустить программу: {}", error))?;
     Ok(status.code().unwrap_or(-1))

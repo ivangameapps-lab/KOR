@@ -21,10 +21,6 @@ fc chunk_sum(ptr<num>:data) -> void {
     data[0] = sum
 }
 
-/// Пауза в миллисекундах.
-fc sleep_ms(num:millis) -> void {
-    thread_sleep(millis)
-}
 
 /// Два потока: суммы двух независимых блоков считаются параллельно.
 fc parallel_sum2(ptr<num>:left, ptr<num>:right) -> num {
