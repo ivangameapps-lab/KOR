@@ -1,0 +1,54 @@
+// Статистика чисел: ввод, сортировка, сумма, среднее, медиана, частоты.
+//
+// Запуск: korc run examples/stats.kor
+// Ввод: числа по одному, пустая строка — конец.
+add: io
+
+fc main() -> void {
+    list<num>:numbers = read_numbers()
+
+    if len(numbers) == 0 {
+        print("Список пуст")
+        return
+    }
+
+    print("Введено:")
+    print(numbers)
+
+    sort(numbers)
+    print("По возрастанию:")
+    print(numbers)
+
+    num:sum = 0
+    for value in numbers {
+        sum = sum + value
+    }
+
+    num:count = len(numbers)
+    num:minimum = numbers[0]
+    num:maximum = numbers[count - 1]
+    num:median = numbers[count / 2]
+
+    // Среднее — дробное: переводим через строку, приведения num→float в языке нет.
+    float:average = to_float(to_str(sum)) / to_float(to_str(count))
+
+    print("Сумма: " + to_str(sum))
+    print("Среднее: " + to_str(average))
+    print("Медиана: " + to_str(median))
+    print("Минимум: " + to_str(minimum))
+    print("Максимум: " + to_str(maximum))
+
+    // Частоты: ключ словаря — число, превращённое в строку.
+    dict<str, num>:frequencies = dict<str, num>()
+    for value in numbers {
+        str:key = to_str(value)
+        if frequencies.has(key) {
+            frequencies.set(key, frequencies.get(key) + 1)
+        } else {
+            frequencies.set(key, 1)
+        }
+    }
+
+    print("Частоты:")
+    print(frequencies)
+}
