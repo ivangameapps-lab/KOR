@@ -571,6 +571,18 @@ static void kor_radix_str(long long *items, long long *buffer, long long left, l
 
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
+
+    /* Уже отсортированный список — не сортируем второй раз. */
+    int ordered = 1;
+    for (long long index = 1; index < list->len; index += 1) {
+        if (kor_word_compare(list->items[index - 1], list->items[index], list->kind) > 0) {
+            ordered = 0;
+            break;
+        }
+    }
+    if (ordered) {
+        return;
+    }
     if (list->kind == KOR_NUM && list->len > 1) {
         qsort(list->items, list->len, (long long)sizeof(long long), kor_num_compare);
         return;

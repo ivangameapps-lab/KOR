@@ -1,0 +1,116 @@
+// Батл №3: ещё 10 базовых задач KOR. Запуск: bench3.exe <тест> <размер>
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) == 0 {
+        print("test?")
+        return
+    }
+
+    str:name = arguments[0]
+    num:limit = 0
+    if len(arguments) > 1 {
+        limit = to_num(arguments[1])
+    }
+
+    num:start = clock_us()
+    num:result = 0
+
+    if name == "upper" {
+        num:index = 0
+        while index < limit {
+            result += len(str_lower("ABCDEFGH"))
+            index += 1
+        }
+    } elif name == "find" {
+        str:haystack = str_repeat("abcdefghij", 100)
+        num:index = 0
+        while index < limit {
+            result += str_find(haystack, "jkl") + 1
+            index += 1
+        }
+    } elif name == "slice" {
+        str:text = str_repeat("abcdefghij", 100)
+        num:index = 0
+        while index < limit {
+            result += len(str_slice(text, 0, 5))
+            index += 1
+        }
+    } elif name == "insert_front" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.insert(0, index)
+            index += 1
+        }
+        result = len(values)
+    } elif name == "remove_mid" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.append(index)
+            index += 1
+        }
+        index = 0
+        while index < limit {
+            values.remove(0)
+            index += 1
+        }
+        result = len(values)
+    } elif name == "dict_remove" {
+        dict<str, num>:data = dict<str, num>()
+        num:index = 0
+        while index < limit {
+            data[to_str(index)] = index
+            index += 1
+        }
+        index = 0
+        while index < limit {
+            data.remove(to_str(index))
+            index += 1
+        }
+        result = len(data)
+    } elif name == "to_str" {
+        num:index = 0
+        while index < limit {
+            result += len(to_str(index))
+            index += 1
+        }
+    } elif name == "sort_sorted" {
+        list<num>:values = list<num>()
+        num:index = 0
+        while index < limit {
+            values.append(index)
+            index += 1
+        }
+        sort(values)
+        result = values[limit / 2]
+    } elif name == "nested3" {
+        num:total = 0
+        num:a = 0
+        while a < limit {
+            num:b = 0
+            while b < limit {
+                num:c = 0
+                while c < limit {
+                    total += (a + b + c) % 7
+                    c += 1
+                }
+                b += 1
+            }
+            a += 1
+        }
+        result = total
+    } elif name == "sum_squares" {
+        num:index = 0
+        while index < limit {
+            result += index * index
+            index += 1
+        }
+    } else {
+        print("unknown: " + name)
+        return
+    }
+
+    print(name + "\t" + to_str(clock_us() - start) + "\t" + to_str(result))
+}
