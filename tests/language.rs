@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use korc::compile_file;
 use korc::compile_to_ir;
 use korc::driver;
 use korc::runtime::Target;
@@ -998,4 +999,181 @@ fc main() -> void {
         "",
     );
     assert_eq!(stdout, "12\n2\n1\n");
+}
+// --- импорт add: ---------------------------------------------------------
+
+/// Создаёт проект из нескольких файлов во временном каталоге.
+fn write_project(files: &[(&str, &str)], main: &str) -> std::path::PathBuf {
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let directory = std::env::temp_dir().join(format!(
+        "kor_proj_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    fs::create_dir_all(&directory).expect("не удалось создать временный каталог");
+    for (name, source) in files {
+        let path = directory.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("не удалось создать каталог модуля");
+        }
+        fs::write(&path, source).expect("не удалось записать файл проекта");
+    }
+    let _ = main;
+    directory
+}
+
+/// Собирает и запускает проект с импортами.
+fn run_project(files: &[(&str, &str)], main: &str, input: &str) -> (String, String, i32) {
+    if driver::find_toolchain().is_none() {
+        panic!("Не найден clang — тесты исполнения невозможны");
+    }
+    let directory = write_project(files, main);
+    let main_path = directory.join(main);
+    let ir = compile_file(&main_path, Target::host())
+        .unwrap_or_else(|error| panic!("Ожидалась успешная компиляция:\n{}", error.render()));
+    let ir_path = directory.join("test.ll");
+    let exe_path = directory.join("test.exe");
+    fs::write(&ir_path, ir).expect("не удалось записать .ll");
+    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать программу");
+    let result = driver::run_executable_with_input(&exe_path, input).expect("не удалось запустить");
+    let _ = fs::remove_dir_all(&directory);
+    let (stdout, stderr, code) = result;
+    (
+        stdout.replace("\r\n", "\n"),
+        stderr.replace("\r\n", "\n"),
+        code,
+    )
+}
+
+/// Компилирует проект и возвращает текст ошибки.
+fn compile_project_error(files: &[(&str, &str)], main: &str) -> String {
+    let directory = write_project(files, main);
+    let main_path = directory.join(main);
+    let result = compile_file(&main_path, Target::host());
+    let _ = fs::remove_dir_all(&directory);
+    match result {
+        Ok(_) => panic!("Ожидалась ошибка компиляции"),
+        Err(error) => error.render(),
+    }
+}
+
+#[test]
+fn импорт_подключает_функции() {
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: \"lib/math.kor\"\n\nfc main() -> void {\n    print(double_it(21))\n}\n",
+            ),
+            (
+                "lib/math.kor",
+                "fc double_it(num:x) -> num {\n    return x * 2\n}\n",
+            ),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "42\n");
+}
+
+#[test]
+fn импорт_короткой_формой() {
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: helper\n\nfc main() -> void {\n    print(greet())\n}\n",
+            ),
+            (
+                "helper.kor",
+                "fc greet() -> str {\n    return \"привет\"\n}\n",
+            ),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "привет\n");
+}
+
+#[test]
+fn импорт_цепочкой() {
+    let (stdout, _, _) = run_project(
+        &[
+            ("main.kor", "add: a\n\nfc main() -> void {\n    print(three())\n}\n"),
+            ("a.kor", "add: b\n\nfc two() -> num {\n    return 2\n}\n"),
+            (
+                "b.kor",
+                "fc one() -> num {\n    return 1\n}\n\nfc three() -> num {\n    return 2 + 1\n}\n",
+            ),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "3\n");
+}
+
+#[test]
+fn импорт_повторная_функция_ошибка() {
+    let error = compile_project_error(
+        &[
+            ("main.kor", "add: lib.kor\n\nfc main() -> void {\n    print(x())\n}\n"),
+            ("lib.kor", "fc x() -> num {\n    return 1\n}\n\nfc x() -> num {\n    return 2\n}\n"),
+        ],
+        "main.kor",
+    );
+    assert!(error.contains("уже объявлена"), "{}", error);
+}
+
+#[test]
+fn импорт_цикл_ошибка() {
+    let error = compile_project_error(
+        &[
+            ("main.kor", "add: a.kor\n\nfc main() -> void {\n    print(1)\n}\n"),
+            ("a.kor", "add: b.kor\n\nfc a() -> num {\n    return 1\n}\n"),
+            ("b.kor", "add: a.kor\n\nfc b() -> num {\n    return 2\n}\n"),
+        ],
+        "main.kor",
+    );
+    assert!(error.contains("Циклический импорт"), "{}", error);
+}
+
+#[test]
+fn импорт_нет_файла() {
+    let error = compile_project_error(
+        &[
+            ("main.kor", "add: \"lib/none.kor\"\n\nfc main() -> void {\n    print(1)\n}\n"),
+        ],
+        "main.kor",
+    );
+    assert!(error.contains("Не удалось прочитать файл"), "{}", error);
+}
+
+#[test]
+fn ввод_отрицательных_чисел() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    num:x = in\n    num:y = in\n    print(x + y)\n}\n",
+        "-3\n-4\n",
+    );
+    assert_eq!(stdout, "-7\n");
+}
+
+#[test]
+fn пример_сортировки_работает() {
+    let main = example("sorted_input.kor");
+    let input = example("lib/input.kor");
+    let sort = example("lib/sort.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            ("main.kor", main.as_str()),
+            ("lib/input.kor", input.as_str()),
+            ("lib/sort.kor", sort.as_str()),
+        ],
+        "main.kor",
+        "3\n9\n2\n5\n",
+    );
+    assert!(stdout.contains("Введено:\n[9, 2, 5]\n"), "{}", stdout);
+    assert!(stdout.contains("По возрастанию:\n[2, 5, 9]\n"), "{}", stdout);
+    assert!(stdout.contains("Минимум: 2"), "{}", stdout);
+    assert!(stdout.contains("Максимум: 9"), "{}", stdout);
 }

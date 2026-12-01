@@ -11,6 +11,7 @@
     { "include": "#constants" },
     { "include": "#keywords" },
     { "include": "#declarations" },
+    { "include": "#imports" },
     { "include": "#methods" },
     { "include": "#calls" },
     { "include": "#operators" }
@@ -99,6 +100,17 @@
           "captures": {
             "1": { "name": "support.type.kor" },
             "2": { "name": "variable.other.kor" }
+          }
+        }
+      ]
+    },
+    "imports": {
+      "patterns": [
+        {
+          "match": "\\b(add)\\s*:\\s*(\"[^\"]*\"|[A-Za-z_][A-Za-z0-9_.]*)",
+          "captures": {
+            "1": { "name": "keyword.control.kor" },
+            "2": { "name": "string.unquoted.kor" }
           }
         }
       ]

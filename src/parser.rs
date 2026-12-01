@@ -11,7 +11,7 @@
 //! block     := '{' statement* '}'
 //! ```
 
-use crate::ast::{BinOp, Block, Expr, FuncDecl, Param, Program, Stmt, UnOp};
+use crate::ast::{BinOp, Block, Expr, FuncDecl, Import, Param, Program, Stmt, UnOp};
 use crate::errors::KorError;
 use crate::lexer::{Token, Tok, UNITS};
 use crate::types::{from_keyword, is_container_keyword, is_type_keyword, Type};
@@ -148,6 +148,7 @@ impl Parser {
 
     pub fn parse_program(&mut self) -> Result<Program, KorError> {
         let mut functions: Vec<FuncDecl> = Vec::new();
+        let mut imports: Vec<Import> = Vec::new();
 
         loop {
             self.skip_newlines();
@@ -172,19 +173,70 @@ impl Parser {
                 functions.push(declaration);
                 continue;
             }
+            // `add: файл` — импорт. Ключевым словом add не является, чтобы
+            // функцию можно было назвать add (см. `fc add(...)` в примерах).
+            if token.ident() == Some("add")
+                && self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":")
+            {
+                imports.push(self.parse_import()?);
+                continue;
+            }
             if token.keyword() == Some("fn") {
                 return Err(self
                     .error("Ключевое слово fn в KOR не используется", &token)
                     .hint("Все функции объявляются через fc. Точка входа: fc main() -> void { ... }"));
             }
             return Err(self
-                .error("На верхнем уровне разрешены только объявления функций", &token)
-                .expected("fc")
+                .error("На верхнем уровне разрешены только объявления функций и add:", &token)
+                .expected("fc | add:")
                 .received(token.describe())
                 .hint("Перенесите код в тело функции fc main() -> void { ... }."));
         }
 
-        Ok(Program { functions })
+        Ok(Program { functions, imports })
+    }
+
+    /// `add: math` (math.kor рядом) или `add: "lib/io.kor"`.
+    fn parse_import(&mut self) -> Result<Import, KorError> {
+        let start = self.current();
+        self.advance(); // add
+        self.expect_op(":")?;
+        let token = self.current();
+        let path = if let Tok::Str(text) = &token.tok {
+            let text = text.clone();
+            self.advance();
+            text
+        } else if let Some(name) = token.ident() {
+            let mut name = name.to_string();
+            self.advance();
+            // Разрешаем `add: math.kor` и `add: math` — второе станет math.kor.
+            while self.current().op() == Some(".") {
+                self.advance();
+                let part = self.expect_ident()?;
+                name.push('.');
+                name.push_str(part.ident().unwrap_or(""));
+            }
+            if !name.ends_with(".kor") {
+                name.push_str(".kor");
+            }
+            name
+        } else {
+            return Err(self
+                .error("После add: ожидается имя файла", &token)
+                .expected("\"файл.kor\" или имя")
+                .received(token.describe())
+                .hint("Пример: add: io — подключит io.kor рядом с программой."));
+        };
+        if path.is_empty() {
+            return Err(self
+                .error("Пустое имя файла в add:", &token)
+                .expected("\"файл.kor\" или имя")
+                .hint("Пример: add: io"));
+        }
+        Ok(Import {
+            path,
+            line: start.line,
+        })
     }
 
     fn parse_func_decl(&mut self) -> Result<FuncDecl, KorError> {

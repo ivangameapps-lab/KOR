@@ -84,7 +84,7 @@ pub fn runtime_module(target: Target) -> String {
         "declare i32 @printf(ptr, ...)\n\
          declare i32 @fprintf(ptr, ptr, ...)\n\
          declare i32 @sscanf(ptr, ptr, ...)\n\
-         declare i64 @strtol(ptr, ptr, i32)\n\
+         declare i64 @strtoll(ptr, ptr, i32)\n\
          declare double @strtod(ptr, ptr)\n\
          declare i32 @fwrite(ptr, i32, i64, ptr)\n\
          declare ptr @fgets(ptr, i32, ptr)\n\
@@ -554,7 +554,7 @@ entry:
 parse:
   %len = call i64 @kor_trim_line(ptr %buf)
   %endp = alloca ptr
-  %value = call i64 @strtol(ptr %buf, ptr %endp, i32 10)
+  %value = call i64 @strtoll(ptr %buf, ptr %endp, i32 10)
   %end = load ptr, ptr %endp
   %parsed = icmp ne ptr %end, %buf
   br i1 %parsed, label %check_tail, label %bad

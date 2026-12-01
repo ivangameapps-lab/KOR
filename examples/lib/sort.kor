@@ -1,0 +1,29 @@
+// Сортировка списка чисел по возрастанию — пузырьком.
+// Подключается короткой формой: add: "lib/sort.kor"
+
+fc sort_numbers(list<num>:items) -> void {
+    num:n = items.len()
+    num:pass = 0
+
+    while pass < n - 1 {
+        bool:swapped = false
+        num:index = 0
+
+        while index < n - 1 - pass {
+            if items[index] > items[index + 1] {
+                num:tmp = items[index]
+                items[index] = items[index + 1]
+                items[index + 1] = tmp
+                swapped = true
+            }
+            index = index + 1
+        }
+
+        // Ни одного обмена — список уже отсортирован, дальше можно не идти.
+        if swapped {
+            pass = pass + 1
+        } else {
+            pass = n
+        }
+    }
+}

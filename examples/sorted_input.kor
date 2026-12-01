@@ -1,0 +1,30 @@
+// Пользователь вводит числа — они складываются в список и сортируются.
+//
+// Запуск:
+//   korc run examples/sorted_input.kor
+//
+// Модули подключаются через add:. Путь считается от текущего файла.
+add: "lib/input.kor"
+add: "lib/sort.kor"
+
+fc main() -> void {
+    num:count = read_count()
+
+    list<num>:numbers = list<num>()
+    num:i = 0
+    while i < count {
+        numbers.append(read_number(i + 1))
+        i = i + 1
+    }
+
+    print("Введено:")
+    print(numbers)
+
+    sort_numbers(numbers)
+
+    print("По возрастанию:")
+    print(numbers)
+
+    print("Минимум: " + to_str(numbers[0]))
+    print("Максимум: " + to_str(numbers[count - 1]))
+}

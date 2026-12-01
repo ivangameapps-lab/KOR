@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use korc::compile_to_ir;
+use korc::compile_file;
 use korc::console::ConsoleUtf8;
 use korc::driver;
 use korc::runtime::Target;
@@ -99,21 +99,7 @@ fn main() -> ExitCode {
 }
 
 fn run_command(command: &str, source_path: &Path, target: Target) -> ExitCode {
-    let source = match std::fs::read_to_string(source_path) {
-        Ok(source) => source,
-        Err(error) => {
-            eprintln!(
-                "KOR ERROR\n\nОшибка компиляции\n\nНе удалось прочитать файл {}: {}\n",
-                source_path.display(),
-                error
-            );
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let file_name = source_path.to_string_lossy().to_string();
-
-    let ir = match compile_to_ir(&source, &file_name, target) {
+    let ir = match compile_file(source_path, target) {
         Ok(ir) => ir,
         Err(error) => {
             eprintln!("{}", error.render());

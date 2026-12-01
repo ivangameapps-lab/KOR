@@ -2,10 +2,19 @@
 
 use crate::types::Type;
 
-/// Программа — набор объявлений функций.
+/// Программа — объявления функций и импорты.
 #[derive(Debug, Clone)]
 pub struct Program {
     pub functions: Vec<FuncDecl>,
+    pub imports: Vec<Import>,
+}
+
+/// `add: "файл.kor"` — подключить другой файл программы.
+#[derive(Debug, Clone)]
+pub struct Import {
+    /// Путь из `add:`: либо строка, либо имя (тогда добавляется `.kor`).
+    pub path: String,
+    pub line: usize,
 }
 
 /// Объявление функции.
