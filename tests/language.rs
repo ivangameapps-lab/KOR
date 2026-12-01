@@ -977,3 +977,25 @@ fc main() -> void {
     );
     assert_eq!(stdout, "3\n3.5\n3\n");
 }
+#[test]
+fn длина_строки_и_контейнеров() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    str:text = "Привет"
+    print(len(text))
+
+    list<num>:xs = list<num>()
+    xs.append(1)
+    xs.append(2)
+    print(len(xs))
+
+    dict<str, num>:d = dict<str, num>()
+    d.set("a", 1)
+    print(len(d))
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "12\n2\n1\n");
+}

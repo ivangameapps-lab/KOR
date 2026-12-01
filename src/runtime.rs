@@ -300,6 +300,14 @@ oom:
   ret ptr null
 }
 
+; --- длина строки в байтах ---
+define i64 @kor_str_len(ptr %s) {
+entry:
+  %lp = getelementptr %kor_str, ptr %s, i32 0, i32 1
+  %len = load i64, ptr %lp
+  ret i64 %len
+}
+
 ; --- счётчик ссылок ---
 define void @kor_str_retain(ptr %s) {
 entry:

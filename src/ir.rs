@@ -2304,6 +2304,55 @@ impl<'a> Emitter<'a> {
     }
 
     fn emit_call(&mut self, name: &str, args: &[Expr], line: usize) -> Result<Value, KorError> {
+        // Длина строки, списка или словаря.
+        if name == "len" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "len принимает ровно один аргумент",
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let value = self.emit_expr(&args[0])?;
+            if value.owned {
+                self.temps.push((value.code.clone(), value.ty.clone()));
+            }
+            let reg = self.reg();
+            match value.ty.clone() {
+                Type::Str => self.line(&format!(
+                    "{} = call i64 @kor_str_len(ptr {})",
+                    reg, value.code
+                )),
+                Type::List(_) => self.line(&format!(
+                    "{} = call i64 @kor_list_len(ptr {})",
+                    reg, value.code
+                )),
+                Type::Dict(_) => self.line(&format!(
+                    "{} = call i64 @kor_dict_len(ptr {})",
+                    reg, value.code
+                )),
+                other => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!("len не определена для типа {}", other.name()),
+                            line,
+                        )
+                        .expected("str | list | dict")
+                        .received(other.name())
+                        .hint("Длина есть у строк, списков и словарей."))
+                }
+            }
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
         // Встроенное преобразование в строку.
         if name == "to_str" {
             if args.len() != 1 {
