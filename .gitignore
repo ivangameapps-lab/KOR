@@ -10,3 +10,5 @@
 !src/containers.ll
 !src/netsock.windows.ll
 !src/threads.windows.ll
+!src/netsock.linux.ll
+!src/threads.linux.ll

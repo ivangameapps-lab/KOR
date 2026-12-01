@@ -2185,3 +2185,42 @@ fn пример_веб_сервера_собирается() {
         Err(error) => panic!("веб-сервер не собрался:\n{}", error.render()),
     }
 }
+#[test]
+fn linux_ir_собирается_в_объект() {
+    let toolchain = match driver::find_toolchain() {
+        Some(toolchain) => toolchain,
+        None => return,
+    };
+
+    let ir = compile_to_ir(
+        "fc main() -> void {\n    print(\"linux\")\n}\n",
+        "test.kor",
+        Target::Linux,
+    )
+    .expect("Linux IR должен собираться");
+
+    assert!(ir.contains("kor_tcp_listen"), "в Linux IR нет сети");
+    assert!(ir.contains("kor_thread_start"), "в Linux IR нет потоков");
+    assert!(ir.contains("pthread_create"), "в Linux IR нет pthread_create");
+
+    let directory = std::env::temp_dir().join(format!("kor_linux_{}", std::process::id()));
+    fs::create_dir_all(&directory).expect("не удалось создать каталог");
+    let ll_path = directory.join("test.ll");
+    let obj_path = directory.join("test.o");
+    fs::write(&ll_path, ir).expect("не удалось записать .ll");
+
+    let status = std::process::Command::new(&toolchain.clang)
+        .arg("-c")
+        .arg("--target=x86_64-unknown-linux-gnu")
+        .arg(&ll_path)
+        .arg("-o")
+        .arg(&obj_path)
+        .status()
+        .expect("не удалось запустить clang");
+
+    let size = fs::metadata(&obj_path).map(|meta| meta.len()).unwrap_or(0);
+    let _ = fs::remove_dir_all(&directory);
+
+    assert!(status.success(), "clang не собрал Linux-объект");
+    assert!(size > 0, "Linux-объект пустой");
+}

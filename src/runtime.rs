@@ -76,7 +76,10 @@ const NETSOCK_WINDOWS: &str = include_str!("netsock.windows.ll");
 /// Потоки под Windows: IR, сгенерированный из tools/threads.c.
 const THREADS_WINDOWS: &str = include_str!("threads.windows.ll");
 
-/// Заглушка потоков для Linux.
+/// Потоки под Linux: IR из tools/threads_linux.c (pthreads).
+const THREADS_LINUX: &str = include_str!("threads.linux.ll");
+
+#[allow(dead_code)]
 const THREADS_LINUX_STUB: &str = r#"
 ; ===== Потоки KOR: заглушка для Linux =====
 define i64 @kor_thread_start(ptr %entry, ptr %data) {
@@ -93,7 +96,10 @@ entry:
 }
 "#;
 
-/// Заглушка сети для Linux: функции есть, но соединений не делают.
+/// Сеть под Linux: IR из tools/netsock_linux.c (BSD-сокеты).
+const NETSOCK_LINUX: &str = include_str!("netsock.linux.ll");
+
+#[allow(dead_code)]
 const NETSOCK_LINUX_STUB: &str = r#"
 ; ===== Сеть KOR: заглушка для Linux =====
 @.kor.net.empty = private unnamed_addr constant [1 x i8] c"\00"
@@ -241,8 +247,8 @@ pub fn runtime_module(target: Target) -> String {
             out.push_str(THREADS_WINDOWS);
         }
         Target::Linux => {
-            out.push_str(NETSOCK_LINUX_STUB);
-            out.push_str(THREADS_LINUX_STUB);
+            out.push_str(NETSOCK_LINUX);
+            out.push_str(THREADS_LINUX);
         }
     }
     out
@@ -282,6 +288,20 @@ fn platform_streams(target: Target) -> String {
             "@kor.stdin = external global ptr\n\
              @kor.stdout = external global ptr\n\
              @kor.stderr = external global ptr\n\
+             declare i32 @socket(i32, i32, i32)\n\
+             declare i32 @connect(i32, ptr, i32)\n\
+             declare i64 @send(i32, ptr, i64, i32)\n\
+             declare i64 @recv(i32, ptr, i64, i32)\n\
+             declare i32 @bind(i32, ptr, i32)\n\
+             declare i32 @listen(i32, i32)\n\
+             declare i32 @accept(i32, ptr, ptr)\n\
+             declare i32 @close(i32)\n\
+             declare i32 @inet_pton(i32, ptr, ptr)\n\
+             declare i16 @htons(i16)\n\
+             declare i32 @setsockopt(i32, i32, i32, ptr, i32)\n\
+             declare i32 @pthread_create(ptr, ptr, ptr, ptr)\n\
+             declare i32 @pthread_join(i64, ptr)\n\
+             declare i32 @usleep(i32)\n\
              define ptr @kor_stdin() {\nentry:\n  %p = load ptr, ptr @kor.stdin\n  ret ptr %p\n}\n\
              define ptr @kor_stdout() {\nentry:\n  %p = load ptr, ptr @kor.stdout\n  ret ptr %p\n}\n\
              define ptr @kor_stderr() {\nentry:\n  %p = load ptr, ptr @kor.stderr\n  ret ptr %p\n}\n"
