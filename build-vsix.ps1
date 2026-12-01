@@ -37,6 +37,20 @@ foreach ($f in $files) {
     }
     [System.IO.File]::Copy($from, $to, $true)
 }
+# 1b. Иконки: логотип расширения и тема иконок файлов.
+$iconDirs = @('assets', 'fileicons')
+foreach ($dir in $iconDirs) {
+    $from = Join-Path $src $dir
+    if (-not [System.IO.Directory]::Exists($from)) { continue }
+    $to = Join-Path $extDir $dir
+    if (-not [System.IO.Directory]::Exists($to)) {
+        [System.IO.Directory]::CreateDirectory($to) | Out-Null
+    }
+    Get-ChildItem $from -File | ForEach-Object {
+        [System.IO.File]::Copy($_.FullName, (Join-Path $to $_.Name), $true)
+    }
+}
+
 Write-Host "Sources synced: vscode-kor -> vsix/extension"
 
 # 2. Сверяем версию в package.json с версией в манифесте.

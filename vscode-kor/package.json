@@ -105,8 +105,8 @@
     "iconThemes": [
       {
         "id": "kor-file-icons",
-        "label": "KOR File Icons",
-        "path": "./fileicons/kor.json"
+        "label": "KOR (Seti + логотип)",
+        "path": "./fileicons/seti-kor.json"
       }
     ]
   },
