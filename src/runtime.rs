@@ -808,6 +808,35 @@ alloc:
   br i1 %is_null, label %oom, label %reg
 reg:
   %cnt = load i64, ptr @kor_block_count
+  br label %scan
+scan:
+  %i = phi i64 [ 0, %reg ], [ %next, %scan_next ]
+  %scan_more = icmp ult i64 %i, %cnt
+  br i1 %scan_more, label %check, label %append
+check:
+  %slot_i = getelementptr %kor_block, ptr @kor_blocks, i64 %i
+  %ptr_i = getelementptr %kor_block, ptr %slot_i, i32 0, i32 0
+  %old = load ptr, ptr %ptr_i
+  %same = icmp eq ptr %old, %data
+  br i1 %same, label %maybe, label %scan_next
+maybe:
+  %freed_p = getelementptr %kor_block, ptr %slot_i, i32 0, i32 2
+  %was_freed = load i1, ptr %freed_p
+  br i1 %was_freed, label %reuse, label %scan_next
+scan_next:
+  %next = add i64 %i, 1
+  br label %scan
+reuse:
+  ; malloc вернул адрес ранее освобождённого блока — переиспользуем запись,
+  ; иначе повторный free увидит старую запись и решит, что память уже свободна.
+  %reuse_size = getelementptr %kor_block, ptr %slot_i, i32 0, i32 1
+  store i64 %size, ptr %reuse_size
+  %reuse_freed = getelementptr %kor_block, ptr %slot_i, i32 0, i32 2
+  store i1 false, ptr %reuse_freed
+  %reuse_line = getelementptr %kor_block, ptr %slot_i, i32 0, i32 3
+  store i32 %line, ptr %reuse_line
+  ret ptr %data
+append:
   %slot = getelementptr %kor_block, ptr @kor_blocks, i64 %cnt
   %dp = getelementptr %kor_block, ptr %slot, i32 0, i32 0
   store ptr %data, ptr %dp
@@ -959,6 +988,20 @@ byte:
 }
 
 ; --- преобразование значений в строку ---
+define ptr @kor_to_str_bool(i1 %v) {
+entry:
+  %text = select i1 %v, ptr @.kor.fmt.true, ptr @.kor.fmt.false
+  %length = select i1 %v, i64 4, i64 5
+  %s = call ptr @kor_str_new(ptr %text, i64 %length)
+  ret ptr %s
+}
+
+define ptr @kor_to_str_none() {
+entry:
+  %s = call ptr @kor_str_new(ptr @.kor.fmt.none, i64 4)
+  ret ptr %s
+}
+
 define ptr @kor_to_str_int(i64 %v) {
 entry:
   %buf = alloca [64 x i8], align 16

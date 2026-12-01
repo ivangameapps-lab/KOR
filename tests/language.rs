@@ -2308,3 +2308,46 @@ fc main() -> void {
     );
     assert!(error.contains("указателем"), "{}", error);
 }
+#[test]
+fn read_lines_алиас() {
+    let path = temp_file_path("alias");
+    let source = format!(
+        "fc main() -> void {{\n    str:path = \"{}\"\n    write_file(path, \"x\\ny\\n\")\n    list<str>:lines = read_lines(path)\n    print(len(lines))\n    print(lines[0] + lines[1])\n    remove_file(path)\n}}\n",
+        path
+    );
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(stdout, "2\nxy\n");
+    let _ = std::fs::remove_file(&path);
+}
+#[test]
+fn to_str_для_bool_и_none() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    print(\"x=\" + to_str(true))\n    print(\"y=\" + to_str(false))\n    print(\"z=\" + to_str(none))\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "x=true\ny=false\nz=none\n");
+}
+#[test]
+fn повторный_alloc_после_free() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:round = 0
+    while round < 100 {
+        ptr<num>:cell = alloc<num>(2)
+        cell[0] = round
+        cell[1] = round * 2
+        if cell[1] != round * 2 {
+            print("bad")
+        }
+        free cell
+        round = round + 1
+    }
+    print("ok")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "ok\n");
+}

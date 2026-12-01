@@ -1,45 +1,81 @@
 add: io
+add: threading_cores
 
-fc check_name() -> str {
-    print("Как тебя зовут?")
-    str:name = in
-    while len(name) == 0 {
-        print("Имя пустое. Введи ещё раз:")
-        name = in
-    }
-    return name
-}
+fc count_primes_in_range(ptr<num>:cell) -> void {
+    num:start = cell[0]
+    num:end = cell[1]
+    num:count = 0
+    num:candidate = start
 
-fc check_age() -> num {
-    print("Сколько тебе лет?")
-    num:age = in
-    bool:valid = false
-    while valid == false {
-        if age < 0 {
-            print("Возраст от 0 до 150. Введи ещё раз:")
-            age = in
-        } else {
-            if age > 150 {
-                print("Возраст от 0 до 150. Введи ещё раз:")
-                age = in
-            } else {
-                valid = true
+    while candidate <= end {
+        if candidate >= 2 {
+            bool:is_prime = true
+            num:divisor = 2
+            while divisor * divisor <= candidate {
+                if candidate % divisor == 0 {
+                    is_prime = false
+                    break
+                }
+                divisor = divisor + 1
+            }
+            if is_prime {
+                count = count + 1
             }
         }
+        candidate = candidate + 1
     }
-    return age
+
+    cell[2] = count
 }
 
 fc main() -> void {
-    str:name = check_name()
-    num:age = check_age()
+    num:total_start = 1
+    num:total_end = 100000
+    num:chunks = 4
+    num:chunk_size = (total_end - total_start + 1) / chunks
 
-    print("Привет, " + name + "!")
+    // Массив указателей: ptr на 4 элемента ptr<num>
+    ptr<ptr<num>>:cells = alloc<ptr<num>>(chunks)
+    list<num>:handles = list<num>()
 
-    if age >= 18 {
-        print("Ты совершеннолетний, проходи.")
-    } else {
-        print("Ты несовершеннолетний.")
-        print("Подожди ещё " + to_str(18 - age) + " лет.")
+    num:i = 0
+    while i < chunks {
+        num:chunk_start = total_start + i * chunk_size
+        num:chunk_end = chunk_start + chunk_size - 1
+        if i == chunks - 1 {
+            chunk_end = total_end
+        }
+
+        ptr<num>:cell = alloc<num>(3)
+        cell[0] = chunk_start
+        cell[1] = chunk_end
+        cell[2] = 0
+
+        cells[i] = cell
+        handles.append(task_start(count_primes_in_range, cell))
+
+        print("Запущена задача " + to_str(i) + ": " + to_str(chunk_start) + ".." + to_str(chunk_end))
+
+        i = i + 1
     }
+
+    for h in handles {
+        await h
+    }
+
+    num:total = 0
+    i = 0
+    while i < chunks {
+        ptr<num>:cell = cells[i]
+        total = total + cell[2]
+        free cell
+        i = i + 1
+    }
+    free cells
+
+    print("Простых чисел от " + to_str(total_start) + " до " + to_str(total_end) + ": " + to_str(total))
+
+    str:report = "primes[" + to_str(total_start) + ".." + to_str(total_end) + "] = " + to_str(total) + "\n"
+    write_file("primes_result.txt", report)
+    print("Отчёт: " + to_str(file_size("primes_result.txt")) + " байт")
 }

@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.15");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.15.1");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await"
         ) {
             return Err(self
                 .error(
@@ -3530,7 +3530,7 @@ impl<'a> Emitter<'a> {
         }
 
         // Файлы: размер и чтение строками.
-        if name == "file_size" || name == "file_lines" {
+        if name == "file_size" || name == "file_lines" || name == "read_lines" {
             if args.len() != 1 {
                 return Err(self
                     .error(
@@ -3744,13 +3744,10 @@ impl<'a> Emitter<'a> {
                     reg, value.code
                 )),
                 Type::Bool => self.line(&format!(
-                    "{} = select i1 {}, ptr @.kor.fmt.true, ptr @.kor.fmt.false",
+                    "{} = call ptr @kor_to_str_bool(i1 {})",
                     reg, value.code
                 )),
-                Type::None => self.line(&format!(
-                    "{} = select i1 true, ptr @.kor.fmt.none, ptr @.kor.fmt.none",
-                    reg
-                )),
+                Type::None => self.line(&format!("{} = call ptr @kor_to_str_none()", reg)),
                 Type::Str => {
                     self.line(&format!("{} = call ptr @kor_str_clone(ptr {})", reg, value.code))
                 }

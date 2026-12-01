@@ -325,7 +325,7 @@ print(text)
 
 ```
 print(file_size(path))            // размер в байтах
-list<str>:lines = file_lines(path) // строки без \n и \r
+list<str>:lines = file_lines(path) // строки без \n и \r (алиас: read_lines)
 print(remove_file(path))          // true, если удалилось
 print(rename_file(path, "new.txt")) // true, если переименовалось
 ```
