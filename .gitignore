@@ -12,3 +12,5 @@
 !src/threads.windows.ll
 !src/netsock.linux.ll
 !src/threads.linux.ll
+!src/subprocess.windows.ll
+!src/subprocess.linux.ll

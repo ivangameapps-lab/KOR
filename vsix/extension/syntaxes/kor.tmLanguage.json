@@ -78,11 +78,11 @@
       "patterns": [
         {
           "name": "keyword.control.kor",
-          "match": "\\b(fc|fn|if|elif|else|while|for|return|in|const)\\b"
+          "match": "\\b(fc|fn|if|elif|else|while|for|return|in|const|await)\\b"
         },
         {
           "name": "keyword.operator.kor",
-          "match": "\\b(and|or|not|div|alloc|free|print|to_str|to_num|to_float|to_u8|to_u16|to_i32|len|sort|read_file|write_file|append_file|file_exists|tcp_connect|tcp_send|tcp_recv|tcp_close|tcp_error|str_find|str_slice|thread_start|thread_join|thread_sleep|tcp_listen|tcp_accept)\\b"
+          "match": "\\b(and|or|not|div|alloc|free|print|to_str|to_num|to_float|to_u8|to_u16|to_i32|len|sort|read_file|write_file|append_file|file_exists|tcp_connect|tcp_send|tcp_recv|tcp_close|tcp_error|str_find|str_slice|thread_start|thread_join|thread_sleep|tcp_listen|tcp_accept|file_size|file_lines|remove_file|rename_file|run_capture|run_status|task_start|task_await)\\b"
         }
       ]
     },

@@ -73,6 +73,12 @@ const CONTAINERS: &str = include_str!("containers.ll");
 /// Сеть под Windows: IR, сгенерированный из tools/netsock.c.
 const NETSOCK_WINDOWS: &str = include_str!("netsock.windows.ll");
 
+/// Subprocess под Windows: IR из tools/subprocess_windows.c.
+const SUBPROCESS_WINDOWS: &str = include_str!("subprocess.windows.ll");
+
+/// Subprocess под Linux: IR из tools/subprocess_linux.c.
+const SUBPROCESS_LINUX: &str = include_str!("subprocess.linux.ll");
+
 /// Потоки под Windows: IR, сгенерированный из tools/threads.c.
 const THREADS_WINDOWS: &str = include_str!("threads.windows.ll");
 
@@ -166,6 +172,8 @@ pub fn runtime_module(target: Target) -> String {
          declare ptr @malloc(i64)\n\
          declare ptr @calloc(i64, i64)\n\
          declare void @free(ptr)\n\
+         declare i32 @remove(ptr)\n\
+         declare i32 @rename(ptr, ptr)\n\
          declare void @exit(i32)\n         declare i32 @fflush(ptr)\n         declare ptr @fopen(ptr, ptr)\n         declare i64 @fread(ptr, i64, i64, ptr)\n         declare i32 @fclose(ptr)\n\n",
     );
 
@@ -245,10 +253,12 @@ pub fn runtime_module(target: Target) -> String {
         Target::Windows => {
             out.push_str(NETSOCK_WINDOWS);
             out.push_str(THREADS_WINDOWS);
+            out.push_str(SUBPROCESS_WINDOWS);
         }
         Target::Linux => {
             out.push_str(NETSOCK_LINUX);
             out.push_str(THREADS_LINUX);
+            out.push_str(SUBPROCESS_LINUX);
         }
     }
     out
@@ -269,6 +279,9 @@ fn platform_streams(target: Target) -> String {
              declare i16 @htons(i16)\n\
              declare i32 @inet_pton(i32, ptr, ptr)\n\
              declare i32 @getaddrinfo(ptr, ptr, ptr, ptr)\n\
+             declare ptr @_popen(ptr, ptr)\n\
+             declare i32 @_pclose(ptr)\n\
+             declare i32 @system(ptr)\n\
              declare void @freeaddrinfo(ptr)\n\
              declare i32 @setsockopt(i64, i32, i32, ptr, i32)\n\
              declare i32 @htonl(i32)\n\
@@ -279,6 +292,13 @@ fn platform_streams(target: Target) -> String {
              declare i32 @WaitForSingleObject(ptr, i32)\n\
              declare i32 @CloseHandle(ptr)\n\
              declare void @Sleep(i32)\n\
+             declare void @InitializeCriticalSection(ptr)\n\
+             declare void @EnterCriticalSection(ptr)\n\
+             declare void @LeaveCriticalSection(ptr)\n\
+             declare i32 @SleepConditionVariableCS(ptr, ptr, i32)\n\
+             declare void @WakeConditionVariable(ptr)\n\
+             declare void @WakeAllConditionVariable(ptr)\n\
+             declare void @InitializeConditionVariable(ptr)\n\
              define ptr @kor_stdin() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 0)\n  ret ptr %p\n}\n\
              define ptr @kor_stdout() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 1)\n  ret ptr %p\n}\n\
              define ptr @kor_stderr() {\nentry:\n  %p = call ptr @__acrt_iob_func(i32 2)\n  ret ptr %p\n}\n"
@@ -299,9 +319,18 @@ fn platform_streams(target: Target) -> String {
              declare i32 @inet_pton(i32, ptr, ptr)\n\
              declare i16 @htons(i16)\n\
              declare i32 @setsockopt(i32, i32, i32, ptr, i32)\n\
+             declare ptr @popen(ptr, ptr)\n\
+             declare i32 @pclose(ptr)\n\
+             declare i32 @system(ptr)\n\
              declare i32 @pthread_create(ptr, ptr, ptr, ptr)\n\
              declare i32 @pthread_join(i64, ptr)\n\
              declare i32 @usleep(i32)\n\
+             declare i32 @pthread_mutex_init(ptr, ptr)\n\
+             declare i32 @pthread_mutex_lock(ptr)\n\
+             declare i32 @pthread_mutex_unlock(ptr)\n\
+             declare i32 @pthread_cond_init(ptr, ptr)\n\
+             declare i32 @pthread_cond_wait(ptr, ptr)\n\
+             declare i32 @pthread_cond_broadcast(ptr)\n\
              define ptr @kor_stdin() {\nentry:\n  %p = load ptr, ptr @kor.stdin\n  ret ptr %p\n}\n\
              define ptr @kor_stdout() {\nentry:\n  %p = load ptr, ptr @kor.stdout\n  ret ptr %p\n}\n\
              define ptr @kor_stderr() {\nentry:\n  %p = load ptr, ptr @kor.stderr\n  ret ptr %p\n}\n"

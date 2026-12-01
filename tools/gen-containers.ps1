@@ -67,6 +67,8 @@ $lines = Get-Content $temp | Where-Object {
     $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', ''
 }
 
+$lines = $lines | ForEach-Object { $_ -replace '@\.str', '@.kor.containers.str' }
+
 $header = @(
     "; ===== Рантайм контейнеров KOR: list<T> и dict<T> =====",
     "; Сгенерировано из tools/containers.c командой tools/gen-containers.ps1.",

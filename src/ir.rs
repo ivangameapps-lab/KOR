@@ -166,7 +166,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     }
 
     let mut out = String::new();
-    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.14");
+    let _ = writeln!(out, "; Сгенерировано korc — компилятор языка KOR 0.15");
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
@@ -289,7 +289,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "run_capture" | "run_status" | "task_start" | "task_await"
         ) {
             return Err(self
                 .error(
@@ -2980,6 +2980,101 @@ impl<'a> Emitter<'a> {
             });
         }
 
+        // Пул задач: task_start(worker, pointer), task_await(handle).
+        if name == "task_start" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "task_start принимает функцию и указатель на данные",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len()))
+                    .hint("Пример: num:t = task_start(worker, data)"));
+            }
+            let worker = match &args[0] {
+                Expr::Var { name, .. } => name.clone(),
+                other => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            "Первым аргументом task_start должно быть имя функции",
+                            other.line(),
+                        )
+                        .hint("Пример: num:t = task_start(worker, data)"))
+                }
+            };
+            let signature = match self.signatures.get(&worker) {
+                Some(signature) => signature.clone(),
+                None => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            format!("Неизвестная функция задачи: {}", worker),
+                            line,
+                        )
+                        .expected("объявленная функция")
+                        .received(worker))
+                }
+            };
+            if signature.return_type != Type::Void || signature.params.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("Функция задачи {} должна быть fc {}(ptr<...>:data) -> void", worker, worker),
+                        line,
+                    )
+                    .expected("один параметр-указатель, возврат void"));
+            }
+            let parameter_type = signature.params[0].1.clone();
+            if !parameter_type.is_pointer() {
+                return Err(self
+                    .error(ErrorKind::Type, "Параметр задачи должен быть указателем", line)
+                    .expected("ptr | ptr<T>")
+                    .received(parameter_type.name()));
+            }
+            let value = self.emit_expr_as(&args[1], &parameter_type)?;
+            if value.ty != parameter_type {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!("Ожидался указатель типа {}", parameter_type.name()),
+                        line,
+                    )
+                    .expected(parameter_type.name())
+                    .received(value.ty.name()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call i64 @kor_task_start(ptr @kor_{}, ptr {})",
+                reg, worker, value.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
+        if name == "task_await" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(ErrorKind::Compile, "task_await принимает handle задачи", line)
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let handle = self.emit_expr_as(&args[0], &Type::Num)?;
+            if handle.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Handle задачи — это число", line)
+                    .expected("num")
+                    .received(handle.ty.name()));
+            }
+            self.line(&format!("call void @kor_task_await(i64 {})", handle.code));
+            return Ok(Self::void_value());
+        }
+
         // Потоки: thread_start(worker, pointer), thread_join, thread_sleep.
         if name == "thread_start" {
             if args.len() != 2 {
@@ -3305,6 +3400,52 @@ impl<'a> Emitter<'a> {
             });
         }
 
+        // Subprocess: запуск внешней команды.
+        if name == "run_capture" || name == "run_status" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает одну команду строкой", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let command = self.emit_expr(&args[0])?;
+            if command.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Команда должна быть строкой", line)
+                    .expected("str")
+                    .received(command.ty.name())
+                    .hint("Пример: run_capture(\"cmd /c echo hello\")"));
+            }
+            if command.owned {
+                self.temps.push((command.code.clone(), command.ty.clone()));
+            }
+            let reg = self.reg();
+            if name == "run_capture" {
+                self.line(&format!(
+                    "{} = call ptr @kor_run_capture(ptr {})",
+                    reg, command.code
+                ));
+                return Ok(Value {
+                    ty: Type::Str,
+                    code: reg,
+                    owned: true,
+                });
+            }
+            self.line(&format!(
+                "{} = call i64 @kor_run_status(ptr {})",
+                reg, command.code
+            ));
+            return Ok(Value {
+                ty: Type::Num,
+                code: reg,
+                owned: false,
+            });
+        }
+
         // Строки: поиск подстроки и срез (в байтах UTF-8).
         if name == "str_find" {
             if args.len() != 2 {
@@ -3385,6 +3526,96 @@ impl<'a> Emitter<'a> {
                 ty: Type::Str,
                 code: reg,
                 owned: true,
+            });
+        }
+
+        // Файлы: размер и чтение строками.
+        if name == "file_size" || name == "file_lines" {
+            if args.len() != 1 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает один путь", name),
+                        line,
+                    )
+                    .expected("1 аргумент")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let path = self.emit_expr(&args[0])?;
+            if path.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "Путь должен быть строкой", line)
+                    .expected("str")
+                    .received(path.ty.name()));
+            }
+            if path.owned {
+                self.temps.push((path.code.clone(), path.ty.clone()));
+            }
+            let reg = self.reg();
+            if name == "file_size" {
+                self.line(&format!(
+                    "{} = call i64 @kor_file_size(ptr {}, ptr @.kor.file, i32 {})",
+                    reg, path.code, line
+                ));
+                return Ok(Value {
+                    ty: Type::Num,
+                    code: reg,
+                    owned: false,
+                });
+            }
+            self.line(&format!(
+                "{} = call ptr @kor_file_read_lines(ptr {}, ptr @.kor.file, i32 {})",
+                reg, path.code, line
+            ));
+            return Ok(Value {
+                ty: Type::List(Box::new(Type::Str)),
+                code: reg,
+                owned: true,
+            });
+        }
+
+        // Файлы: удаление и переименование.
+        if name == "remove_file" || name == "rename_file" {
+            let expected = if name == "remove_file" { 1 } else { 2 };
+            if args.len() != expected {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        format!("{} принимает {} аргумента", name, expected),
+                        line,
+                    )
+                    .expected(format!("{} аргумента", expected))
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let mut codes = Vec::new();
+            for argument in args {
+                let value = self.emit_expr(argument)?;
+                if value.ty != Type::Str {
+                    return Err(self
+                        .error(ErrorKind::Type, "Путь должен быть строкой", line)
+                        .expected("str")
+                        .received(value.ty.name()));
+                }
+                if value.owned {
+                    self.temps.push((value.code.clone(), value.ty.clone()));
+                }
+                codes.push(value.code);
+            }
+            let raw = self.reg();
+            if name == "remove_file" {
+                self.line(&format!("{} = call i64 @kor_file_remove(ptr {})", raw, codes[0]));
+            } else {
+                self.line(&format!(
+                    "{} = call i64 @kor_file_rename(ptr {}, ptr {})",
+                    raw, codes[0], codes[1]
+                ));
+            }
+            let flag = self.reg();
+            self.line(&format!("{} = icmp ne i64 {}, 0", flag, raw));
+            return Ok(Value {
+                ty: Type::Bool,
+                code: flag,
+                owned: false,
             });
         }
 

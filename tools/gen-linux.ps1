@@ -57,6 +57,11 @@ function Build-Blob($source, $output) {
         $_ -replace ',\s*![\w.]+\s*!\d+', '' -replace '\s+![\w.]+\s*!\d+', '' -replace ' #\d+', ''
     }
 
+    # Имена строковых констант делаем уникальными: в один модуль KOR попадает
+    # несколько таких блобов, и глобальные имена .str совпадают.
+    $blob = [System.IO.Path]::GetFileNameWithoutExtension($source)
+    $lines = $lines | ForEach-Object { $_ -replace '@\.str', ("@.kor." + $blob + ".str") }
+
     $header = @(
         "; ===== Linux-рантайм KOR =====",
         ("; Сгенерировано из " + (Split-Path -Leaf $source) + " командой tools/gen-linux.ps1."),

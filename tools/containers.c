@@ -46,6 +46,8 @@ extern int fputc(int symbol, void *stream);
 extern void exit(int code);
 
 extern void *fopen(const char *path, const char *mode);
+extern int remove(const char *path);
+extern int rename(const char *old_path, const char *new_path);
 extern kor_size fread(void *buffer, kor_size size, kor_size count, void *stream);
 extern kor_size fwrite(const void *buffer, kor_size size, kor_size count, void *stream);
 extern int fclose(void *stream);
@@ -623,6 +625,92 @@ void kor_file_write(void *path_handle, void *text_handle, long long append, void
     if (written != (kor_size)text->len || closed != 0) {
         kor_fail("Cannot write file.", (const char *)file, line);
     }
+}
+
+/* Размер файла в байтах. */
+long long kor_file_size(void *path_handle, void *file, int line) {
+    KorStr *path = (KorStr *)path_handle;
+    void *stream = fopen(path->data, "rb");
+    if (stream == 0) {
+        kor_fail("Cannot open file for reading.", (const char *)file, line);
+    }
+
+    long long total = 0;
+    char buffer[4096];
+    while (1) {
+        kor_size got = fread(buffer, 1, sizeof buffer, stream);
+        if (got == 0) {
+            break;
+        }
+        total += (long long)got;
+    }
+    fclose(stream);
+    return total;
+}
+
+/* Удаляет файл: 1 — получилось, 0 — нет. */
+long long kor_file_remove(void *path_handle) {
+    KorStr *path = (KorStr *)path_handle;
+    return remove(path->data) == 0 ? 1 : 0;
+}
+
+/* Переименовывает файл: 1 — получилось, 0 — нет. */
+long long kor_file_rename(void *old_handle, void *new_handle) {
+    KorStr *old_path = (KorStr *)old_handle;
+    KorStr *new_path = (KorStr *)new_handle;
+    return rename(old_path->data, new_path->data) == 0 ? 1 : 0;
+}
+
+/* Читает файл строками (по \\n, \\r отрезается). */
+void *kor_file_read_lines(void *path_handle, void *file, int line) {
+    KorStr *path = (KorStr *)path_handle;
+    void *stream = fopen(path->data, "rb");
+    if (stream == 0) {
+        kor_fail("Cannot open file for reading.", (const char *)file, line);
+    }
+
+    long long capacity = 4096;
+    long long length = 0;
+    char *buffer = (char *)kor_xmalloc((kor_size)capacity + 1, (const char *)file, line);
+    while (1) {
+        if (length == capacity) {
+            long long bigger = capacity * 2;
+            char *next = (char *)kor_xmalloc((kor_size)bigger + 1, (const char *)file, line);
+            memcpy(next, buffer, (kor_size)length);
+            free(buffer);
+            buffer = next;
+            capacity = bigger;
+        }
+        kor_size got = fread(buffer + length, 1, (kor_size)(capacity - length), stream);
+        if (got == 0) {
+            break;
+        }
+        length += (long long)got;
+    }
+    fclose(stream);
+
+    void *lines = kor_list_new(2, 0);
+    long long start = 0;
+    for (long long index = 0; index < length; index += 1) {
+        if (buffer[index] == 10) {
+            long long end = index;
+            if (end > start && buffer[end - 1] == 13) {
+                end -= 1;
+            }
+            void *text = kor_str_new(buffer + start, end - start);
+            kor_list_append(lines, (long long)(kor_size)text, file, line);
+            kor_str_release(text);
+            start = index + 1;
+        }
+    }
+    if (start < length) {
+        void *text = kor_str_new(buffer + start, length - start);
+        kor_list_append(lines, (long long)(kor_size)text, file, line);
+        kor_str_release(text);
+    }
+
+    free(buffer);
+    return lines;
 }
 
 /* Есть ли файл: 1 — есть, 0 — нет. */

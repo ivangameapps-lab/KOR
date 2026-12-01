@@ -1,5 +1,45 @@
 add: io
-set_encoding := utf-8
-fc sorting() -> void {list<num>:numbers = read_numbers()sort(numbers)print(numbers)}
-fc main() ->void{while true{print("enter what do you wahnt:")num:choose=in if choose == 1{sorting()}else {print("nothing")}}}
 
+fc check_name() -> str {
+    print("Как тебя зовут?")
+    str:name = in
+    while len(name) == 0 {
+        print("Имя пустое. Введи ещё раз:")
+        name = in
+    }
+    return name
+}
+
+fc check_age() -> num {
+    print("Сколько тебе лет?")
+    num:age = in
+    bool:valid = false
+    while valid == false {
+        if age < 0 {
+            print("Возраст от 0 до 150. Введи ещё раз:")
+            age = in
+        } else {
+            if age > 150 {
+                print("Возраст от 0 до 150. Введи ещё раз:")
+                age = in
+            } else {
+                valid = true
+            }
+        }
+    }
+    return age
+}
+
+fc main() -> void {
+    str:name = check_name()
+    num:age = check_age()
+
+    print("Привет, " + name + "!")
+
+    if age >= 18 {
+        print("Ты совершеннолетний, проходи.")
+    } else {
+        print("Ты несовершеннолетний.")
+        print("Подожди ещё " + to_str(18 - age) + " лет.")
+    }
+}

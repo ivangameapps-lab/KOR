@@ -897,6 +897,15 @@ impl Parser {
                     })
                 }
                 "alloc" => self.parse_alloc(),
+                "await" => {
+                    self.advance();
+                    let value = self.parse_expr(0)?;
+                    Ok(Expr::Call {
+                        name: "task_await".to_string(),
+                        args: vec![value],
+                        line: token.line,
+                    })
+                }
                 "list" | "dict" => self.parse_container_new(word),
                 _ => Err(self
                     .error("Неожиданный элемент выражения", &token)

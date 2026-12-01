@@ -2224,3 +2224,87 @@ fn linux_ir_собирается_в_объект() {
     assert!(status.success(), "clang не собрал Linux-объект");
     assert!(size > 0, "Linux-объект пустой");
 }
+// --- файлы: размер, строки, переименование -------------------------------
+
+#[test]
+fn файлы_размер_строки_переименование() {
+    let path = temp_file_path("flex");
+    let renamed = format!("{}.renamed", path);
+    let source = format!(
+        "fc main() -> void {{\n    str:path = \"{}\"\n    str:renamed = \"{}\"\n\n    write_file(path, \"a\\nb\\nc\\n\")\n    print(file_size(path))\n\n    list<str>:lines = file_lines(path)\n    print(len(lines))\n    for line in lines {{\n        print(\"[\" + line + \"]\")\n    }}\n\n    print(rename_file(path, renamed))\n    print(file_exists(path))\n    print(remove_file(renamed))\n    print(file_exists(renamed))\n}}\n",
+        path, renamed
+    );
+    let (stdout, _, _) = run(&source, "");
+    assert_eq!(
+        stdout,
+        "6\n3\n[a]\n[b]\n[c]\ntrue\nfalse\ntrue\nfalse\n"
+    );
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&renamed);
+}
+
+// --- subprocess ----------------------------------------------------------
+
+#[test]
+fn subprocess_захват_и_код() {
+    let (stdout, _, _) = run(
+        "fc main() -> void {\n    str:out = run_capture(\"cmd /c echo hi\")\n    print(str_slice(out, 0, 2))\n    print(run_status(\"cmd /c exit 3\"))\n}\n",
+        "",
+    );
+    assert_eq!(stdout, "hi\n3\n");
+}
+
+// --- пул задач и await ---------------------------------------------------
+
+#[test]
+fn пул_задач_и_await() {
+    let (stdout, _, _) = run(
+        r#"
+fc sum_worker(ptr<num>:data) -> void {
+    num:count = data[0]
+    num:sum = 0
+    num:index = 1
+    while index <= count {
+        sum = sum + data[index]
+        index = index + 1
+    }
+    data[0] = sum
+}
+
+fc main() -> void {
+    num:worker = 0
+    while worker < 4 {
+        ptr<num>:cell = alloc<num>(2)
+        cell[0] = 1
+        cell[1] = (worker + 1) * 10
+
+        num:handle = task_start(sum_worker, cell)
+        await handle
+
+        print(cell[0])
+        free cell
+        worker = worker + 1
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "10\n20\n30\n40\n");
+}
+
+#[test]
+fn задача_требует_указатель() {
+    let error = compile_error(
+        r#"
+fc worker(num:value) -> void {
+    print(value)
+}
+
+fc main() -> void {
+    ptr:data = alloc(8)
+    num:handle = task_start(worker, data)
+}
+"#,
+    );
+    assert!(error.contains("указателем"), "{}", error);
+}
