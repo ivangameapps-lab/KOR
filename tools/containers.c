@@ -380,6 +380,58 @@ static int kor_str_compare(const void *left, const void *right) {
     return strcmp(a->data, b->data);
 }
 
+static void kor_merge_str(long long *items, long long *buffer, long long left, long long right) {
+    if (right - left <= 16) {
+        for (long long index = left + 1; index < right; index += 1) {
+            long long value = items[index];
+            long long position = index;
+            while (position > left) {
+                KorStr *previous = (KorStr *)items[position - 1];
+                KorStr *current = (KorStr *)value;
+                if (strcmp(previous->data, current->data) <= 0) {
+                    break;
+                }
+                items[position] = items[position - 1];
+                position -= 1;
+            }
+            items[position] = value;
+        }
+        return;
+    }
+    long long middle = (left + right) / 2;
+    kor_merge_str(items, buffer, left, middle);
+    kor_merge_str(items, buffer, middle, right);
+
+    long long i = left;
+    long long j = middle;
+    long long k = left;
+    while (i < middle && j < right) {
+        KorStr *a = (KorStr *)items[i];
+        KorStr *b = (KorStr *)items[j];
+        if (strcmp(a->data, b->data) <= 0) {
+            buffer[k] = items[i];
+            i += 1;
+        } else {
+            buffer[k] = items[j];
+            j += 1;
+        }
+        k += 1;
+    }
+    while (i < middle) {
+        buffer[k] = items[i];
+        i += 1;
+        k += 1;
+    }
+    while (j < right) {
+        buffer[k] = items[j];
+        j += 1;
+        k += 1;
+    }
+    for (long long m = left; m < right; m += 1) {
+        items[m] = buffer[m];
+    }
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
     if (list->kind == KOR_NUM && list->len > 1) {
@@ -387,8 +439,12 @@ void kor_list_sort(void *handle) {
         return;
     }
     if (list->kind == KOR_STR && list->len > 1) {
-        qsort(list->items, list->len, (long long)sizeof(long long), kor_str_compare);
-        return;
+        long long *buffer = (long long *)malloc((kor_size)list->len * sizeof(long long));
+        if (buffer != 0) {
+            kor_merge_str(list->items, buffer, 0, list->len);
+            free(buffer);
+            return;
+        }
     }
     for (long long gap = list->len / 2; gap > 0; gap /= 2) {
         for (long long index = gap; index < list->len; index += 1) {
