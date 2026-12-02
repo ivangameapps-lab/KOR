@@ -1372,6 +1372,35 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     return parts;
 }
 
+/* Сколько частей даст split — без создания самих строк. Кодоген зовёт это
+ * из len(str_split(...)), чтобы не материализовать список ради счётчика. */
+long long kor_str_split_count(void *text_handle, void *sep_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    KorStr *sep = (KorStr *)sep_handle;
+    if (sep->len <= 0) {
+        return 0;
+    }
+    long long parts = 1;
+    if (sep->len == 1) {
+        unsigned char separator = (unsigned char)sep->data[0];
+        for (long long index = 0; index < text->len; index += 1) {
+            if ((unsigned char)text->data[index] == separator) {
+                parts += 1;
+            }
+        }
+        return parts;
+    }
+    long long index = 0;
+    while (index + sep->len <= text->len) {
+        if (memcmp(text->data + index, sep->data, (kor_size)sep->len) == 0) {
+            parts += 1;
+            index += sep->len;
+        } else {
+            index += 1;
+        }
+    }
+    return parts;
+}
 long long KOR_HOT kor_str_find_from(void *text_handle, void *needle_handle, long long start) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *needle = (KorStr *)needle_handle;

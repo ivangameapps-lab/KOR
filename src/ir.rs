@@ -799,6 +799,7 @@ impl<'a> Emitter<'a> {
                                         .received(right_value.ty.name()));
                                 }
                                 let result = self.reg();
+
                                 self.line(&format!(
                                     "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
                                     result, current, right_value.code
@@ -3440,6 +3441,26 @@ impl<'a> Emitter<'a> {
             // посчитать по зажатым границам и не создавать объект строки.
             if let Some(length) = self.emit_slice_length(&args[0])? {
                 return Ok(length);
+            }
+            // Та же идея для split: длину списка частей считаем по разделителю,
+            // не создавая ни список, ни строки.
+            if let Expr::Call { name: inner, args: inner_args, .. } = &args[0] {
+                if inner == "str_split" && inner_args.len() == 2 {
+                    let text = self.emit_expr_as(&inner_args[0], &Type::Str)?;
+                    if text.owned {
+                        self.temps.push((text.code.clone(), text.ty.clone()));
+                    }
+                    let sep = self.emit_expr_as(&inner_args[1], &Type::Str)?;
+                    if sep.owned {
+                        self.temps.push((sep.code.clone(), sep.ty.clone()));
+                    }
+                    let reg = self.reg();
+                    self.line(&format!(
+                        "{} = call i64 @kor_str_split_count(ptr {}, ptr {})",
+                        reg, text.code, sep.code
+                    ));
+                    return Ok(Value { ty: Type::Num, code: reg, owned: false });
+                }
             }
             let value = self.emit_expr(&args[0])?;
             if value.owned {

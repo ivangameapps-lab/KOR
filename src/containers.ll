@@ -4357,6 +4357,107 @@ define dso_local ptr @kor_str_split(ptr noundef readonly captures(none) %0, ptr 
 }
 
 
+; Function Attrs: nounwind
+define dso_local i64 @kor_str_split_count(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #0 {
+  %3 = getelementptr inbounds nuw i8, ptr %1, i64 8
+  %4 = load i64, ptr %3, align 8
+  %5 = icmp slt i64 %4, 1
+  br i1 %5, label %75, label %6
+
+6:                                                ; preds = %2
+  %7 = icmp eq i64 %4, 1
+  br i1 %7, label %12, label %8
+
+8:                                                ; preds = %6
+  %9 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %10 = load i64, ptr %9, align 8
+  %11 = icmp sgt i64 %4, %10
+  br i1 %11, label %75, label %58
+
+12:                                               ; preds = %6
+  %13 = load ptr, ptr %1, align 8
+  %14 = load i8, ptr %13, align 1
+  %15 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %16 = load i64, ptr %15, align 8
+  %17 = icmp sgt i64 %16, 0
+  br i1 %17, label %18, label %75
+
+18:                                               ; preds = %12
+  %19 = load ptr, ptr %0, align 8
+  %20 = icmp ult i64 %16, 4
+  br i1 %20, label %45, label %21
+
+21:                                               ; preds = %18
+  %22 = and i64 %16, 9223372036854775804
+  %23 = insertelement <2 x i8> poison, i8 %14, i64 0
+  %24 = shufflevector <2 x i8> %23, <2 x i8> poison, <2 x i32> zeroinitializer
+  br label %25
+
+25:                                               ; preds = %25, %21
+  %26 = phi i64 [ 0, %21 ], [ %39, %25 ]
+  %27 = phi <2 x i64> [ <i64 1, i64 0>, %21 ], [ %37, %25 ]
+  %28 = phi <2 x i64> [ zeroinitializer, %21 ], [ %38, %25 ]
+  %29 = getelementptr inbounds nuw i8, ptr %19, i64 %26
+  %30 = getelementptr inbounds nuw i8, ptr %29, i64 2
+  %31 = load <2 x i8>, ptr %29, align 1
+  %32 = load <2 x i8>, ptr %30, align 1
+  %33 = icmp eq <2 x i8> %31, %24
+  %34 = icmp eq <2 x i8> %32, %24
+  %35 = zext <2 x i1> %33 to <2 x i64>
+  %36 = zext <2 x i1> %34 to <2 x i64>
+  %37 = add <2 x i64> %27, %35
+  %38 = add <2 x i64> %28, %36
+  %39 = add nuw i64 %26, 4
+  %40 = icmp eq i64 %39, %22
+  br i1 %40, label %41, label %25
+
+41:                                               ; preds = %25
+  %42 = add <2 x i64> %38, %37
+  %43 = tail call i64 @llvm.vector.reduce.add.v2i64(<2 x i64> %42)
+  %44 = icmp eq i64 %16, %22
+  br i1 %44, label %75, label %45
+
+45:                                               ; preds = %18, %41
+  %46 = phi i64 [ 0, %18 ], [ %22, %41 ]
+  %47 = phi i64 [ 1, %18 ], [ %43, %41 ]
+  br label %48
+
+48:                                               ; preds = %45, %48
+  %49 = phi i64 [ %56, %48 ], [ %46, %45 ]
+  %50 = phi i64 [ %55, %48 ], [ %47, %45 ]
+  %51 = getelementptr inbounds nuw i8, ptr %19, i64 %49
+  %52 = load i8, ptr %51, align 1
+  %53 = icmp eq i8 %52, %14
+  %54 = zext i1 %53 to i64
+  %55 = add nuw nsw i64 %50, %54
+  %56 = add nuw nsw i64 %49, 1
+  %57 = icmp eq i64 %56, %16
+  br i1 %57, label %75, label %48
+
+58:                                               ; preds = %8, %58
+  %59 = phi i64 [ %67, %58 ], [ %4, %8 ]
+  %60 = phi i64 [ %71, %58 ], [ 0, %8 ]
+  %61 = phi i64 [ %69, %58 ], [ 1, %8 ]
+  %62 = load ptr, ptr %0, align 8
+  %63 = getelementptr inbounds i8, ptr %62, i64 %60
+  %64 = load ptr, ptr %1, align 8
+  %65 = tail call i32 @memcmp(ptr noundef %63, ptr noundef %64, i64 noundef %59) #12
+  %66 = icmp eq i32 %65, 0
+  %67 = load i64, ptr %3, align 8
+  %68 = zext i1 %66 to i64
+  %69 = add nuw nsw i64 %61, %68
+  %70 = select i1 %66, i64 %67, i64 1
+  %71 = add nsw i64 %70, %60
+  %72 = add nsw i64 %67, %71
+  %73 = load i64, ptr %9, align 8
+  %74 = icmp sgt i64 %72, %73
+  br i1 %74, label %75, label %58
+
+75:                                               ; preds = %58, %48, %41, %8, %12, %2
+  %76 = phi i64 [ 0, %2 ], [ %55, %48 ], [ 1, %12 ], [ 1, %8 ], [ %43, %41 ], [ %69, %58 ]
+  ret i64 %76
+}
+
 ; Function Attrs: alwaysinline nounwind
 define dso_local i64 @kor_str_find_from(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, i64 noundef %2) local_unnamed_addr #3 {
   %4 = load ptr, ptr %0, align 8
@@ -5486,6 +5587,9 @@ declare i64 @llvm.abs.i64(i64, i1 immarg) #10
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: write)
 declare void @llvm.assume(i1 noundef) #11
+
+; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
+declare i64 @llvm.vector.reduce.add.v2i64(<2 x i64>) #10
 
 attributes #0 = { nounwind "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
 attributes #1 = { mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
