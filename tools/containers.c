@@ -1442,8 +1442,11 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
         if (sep->len == 1 && item->len == 4) {
             unsigned int payload = 0;
             memcpy(&payload, item->data, 4);
-            unsigned long long packed = (unsigned long long)payload |
-                ((unsigned long long)separator << 32);
+            /* Разделитель и 4 байта элемента — одним 8-байтовым стором.
+             * Три лишних байта за записанным куском перекроет следующий
+             * элемент; в конце буфера они лежат за пределами длины строки. */
+            unsigned long long packed = (unsigned long long)separator |
+                ((unsigned long long)payload << 8);
             memcpy(buffer + offset, &packed, 8);
             offset += 5;
         } else {

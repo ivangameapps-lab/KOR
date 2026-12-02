@@ -1,0 +1,24 @@
+fc usage() -> void {
+    print("usage: korsort <input> <output>")
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) < 2 {
+        usage()
+        return
+    }
+    str:input = arguments[0]
+    str:output = arguments[1]
+    if not file_exists(input) {
+        print("korsort: no such file: " + input)
+        return
+    }
+    num:start = clock_us()
+    list<str>:lines = read_lines(input)
+    sort(lines)
+    str:text = str_join(lines, "\n") + "\n"
+    write_file(output, text)
+    num:us = clock_us() - start
+    print("lines " + to_str(len(lines)) + " time " + to_str(us) + " us")
+}

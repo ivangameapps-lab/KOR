@@ -4232,136 +4232,136 @@ define dso_local ptr @kor_str_join(ptr noundef readonly captures(none) %0, ptr n
   %26 = getelementptr inbounds nuw i8, ptr %1, i64 8
   %27 = load i64, ptr %26, align 8
   %28 = icmp sgt i64 %27, 0
-  br i1 %28, label %29, label %34
+  br i1 %28, label %29, label %33
 
 29:                                               ; preds = %25
   %30 = load ptr, ptr %1, align 8
   %31 = load i8, ptr %30, align 1
   %32 = zext i8 %31 to i64
-  %33 = shl nuw nsw i64 %32, 32
-  br label %34
+  br label %33
 
-34:                                               ; preds = %25, %29
-  %35 = phi i64 [ %33, %29 ], [ 0, %25 ]
-  %36 = load i64, ptr %10, align 8
-  %37 = icmp sgt i64 %36, 0
-  br i1 %37, label %38, label %59
+33:                                               ; preds = %25, %29
+  %34 = phi i64 [ %32, %29 ], [ 0, %25 ]
+  %35 = load i64, ptr %10, align 8
+  %36 = icmp sgt i64 %35, 0
+  br i1 %36, label %37, label %58
 
-38:                                               ; preds = %34
-  %39 = load ptr, ptr %0, align 8
-  %40 = load i64, ptr %39, align 8
-  %41 = inttoptr i64 %40 to ptr
-  %42 = icmp eq i64 %40, 0
-  br i1 %42, label %55, label %43
+37:                                               ; preds = %33
+  %38 = load ptr, ptr %0, align 8
+  %39 = load i64, ptr %38, align 8
+  %40 = inttoptr i64 %39 to ptr
+  %41 = icmp eq i64 %39, 0
+  br i1 %41, label %54, label %42
 
-43:                                               ; preds = %38
-  %44 = getelementptr inbounds nuw i8, ptr %41, i64 8
-  %45 = load i64, ptr %44, align 8
-  %46 = icmp eq i64 %45, 4
-  br i1 %46, label %47, label %51
+42:                                               ; preds = %37
+  %43 = getelementptr inbounds nuw i8, ptr %40, i64 8
+  %44 = load i64, ptr %43, align 8
+  %45 = icmp eq i64 %44, 4
+  br i1 %45, label %46, label %50
 
-47:                                               ; preds = %43
+46:                                               ; preds = %42
   call void @llvm.lifetime.start.p0(ptr nonnull %5) #15
   store i32 0, ptr %5, align 4
-  %48 = load ptr, ptr %41, align 8
-  %49 = call ptr @memcpy(ptr noundef nonnull %5, ptr noundef %48, i64 noundef 4) #13
-  %50 = call ptr @memcpy(ptr noundef %22, ptr noundef nonnull %5, i64 noundef 4) #13
+  %47 = load ptr, ptr %40, align 8
+  %48 = call ptr @memcpy(ptr noundef nonnull %5, ptr noundef %47, i64 noundef 4) #13
+  %49 = call ptr @memcpy(ptr noundef %22, ptr noundef nonnull %5, i64 noundef 4) #13
   call void @llvm.lifetime.end.p0(ptr nonnull %5) #15
-  br label %55
+  br label %54
 
-51:                                               ; preds = %43
-  %52 = load ptr, ptr %41, align 8
-  %53 = tail call ptr @memcpy(ptr noundef %22, ptr noundef %52, i64 noundef %45) #13
-  %54 = load i64, ptr %44, align 8
-  br label %55
+50:                                               ; preds = %42
+  %51 = load ptr, ptr %40, align 8
+  %52 = tail call ptr @memcpy(ptr noundef %22, ptr noundef %51, i64 noundef %44) #13
+  %53 = load i64, ptr %43, align 8
+  br label %54
 
-55:                                               ; preds = %47, %51, %38
-  %56 = phi i64 [ 0, %38 ], [ %54, %51 ], [ 4, %47 ]
-  %57 = load i64, ptr %10, align 8
-  %58 = icmp sgt i64 %57, 1
-  br i1 %58, label %71, label %59
+54:                                               ; preds = %46, %50, %37
+  %55 = phi i64 [ 0, %37 ], [ %53, %50 ], [ 4, %46 ]
+  %56 = load i64, ptr %10, align 8
+  %57 = icmp sgt i64 %56, 1
+  br i1 %57, label %70, label %58
 
-59:                                               ; preds = %106, %34, %55
-  %60 = getelementptr inbounds i8, ptr %22, i64 %20
-  store i8 0, ptr %60, align 1
-  %61 = call ptr @kor_pool_alloc(i64 noundef 32) #14
-  %62 = icmp eq ptr %61, null
-  br i1 %62, label %63, label %65
+58:                                               ; preds = %106, %33, %54
+  %59 = getelementptr inbounds i8, ptr %22, i64 %20
+  store i8 0, ptr %59, align 1
+  %60 = call ptr @kor_pool_alloc(i64 noundef 32) #14
+  %61 = icmp eq ptr %60, null
+  br i1 %61, label %62, label %64
 
-63:                                               ; preds = %59
+62:                                               ; preds = %58
   call void @free(ptr noundef nonnull %22) #13
-  %64 = call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.8, i64 noundef 0) #13
-  br label %69
+  %63 = call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.8, i64 noundef 0) #13
+  br label %68
 
-65:                                               ; preds = %59
-  store ptr %22, ptr %61, align 8
-  %66 = getelementptr inbounds nuw i8, ptr %61, i64 8
-  store i64 %20, ptr %66, align 8
-  %67 = getelementptr inbounds nuw i8, ptr %61, i64 16
-  store i64 %21, ptr %67, align 8
-  %68 = getelementptr inbounds nuw i8, ptr %61, i64 24
-  store i64 1, ptr %68, align 8
-  br label %69
+64:                                               ; preds = %58
+  store ptr %22, ptr %60, align 8
+  %65 = getelementptr inbounds nuw i8, ptr %60, i64 8
+  store i64 %20, ptr %65, align 8
+  %66 = getelementptr inbounds nuw i8, ptr %60, i64 16
+  store i64 %21, ptr %66, align 8
+  %67 = getelementptr inbounds nuw i8, ptr %60, i64 24
+  store i64 1, ptr %67, align 8
+  br label %68
 
-69:                                               ; preds = %63, %65
-  %70 = phi ptr [ %64, %63 ], [ %61, %65 ]
-  ret ptr %70
+68:                                               ; preds = %62, %64
+  %69 = phi ptr [ %63, %62 ], [ %60, %64 ]
+  ret ptr %69
 
-71:                                               ; preds = %55, %106
-  %72 = phi i64 [ %108, %106 ], [ 1, %55 ]
-  %73 = phi i64 [ %107, %106 ], [ %56, %55 ]
-  %74 = load ptr, ptr %0, align 8
-  %75 = getelementptr inbounds nuw i64, ptr %74, i64 %72
-  %76 = load i64, ptr %75, align 8
-  %77 = inttoptr i64 %76 to ptr
-  %78 = load i64, ptr %26, align 8
-  %79 = icmp eq i64 %78, 1
-  br i1 %79, label %80, label %93
+70:                                               ; preds = %54, %106
+  %71 = phi i64 [ %108, %106 ], [ 1, %54 ]
+  %72 = phi i64 [ %107, %106 ], [ %55, %54 ]
+  %73 = load ptr, ptr %0, align 8
+  %74 = getelementptr inbounds nuw i64, ptr %73, i64 %71
+  %75 = load i64, ptr %74, align 8
+  %76 = inttoptr i64 %75 to ptr
+  %77 = load i64, ptr %26, align 8
+  %78 = icmp eq i64 %77, 1
+  br i1 %78, label %79, label %93
 
-80:                                               ; preds = %71
-  %81 = getelementptr inbounds nuw i8, ptr %77, i64 8
-  %82 = load i64, ptr %81, align 8
-  %83 = icmp eq i64 %82, 4
-  br i1 %83, label %84, label %93
+79:                                               ; preds = %70
+  %80 = getelementptr inbounds nuw i8, ptr %76, i64 8
+  %81 = load i64, ptr %80, align 8
+  %82 = icmp eq i64 %81, 4
+  br i1 %82, label %83, label %93
 
-84:                                               ; preds = %80
+83:                                               ; preds = %79
   call void @llvm.lifetime.start.p0(ptr nonnull %6) #15
   store i32 0, ptr %6, align 4
-  %85 = load ptr, ptr %77, align 8
-  %86 = call ptr @memcpy(ptr noundef nonnull %6, ptr noundef %85, i64 noundef 4) #13
+  %84 = load ptr, ptr %76, align 8
+  %85 = call ptr @memcpy(ptr noundef nonnull %6, ptr noundef %84, i64 noundef 4) #13
   call void @llvm.lifetime.start.p0(ptr nonnull %7) #15
-  %87 = load i32, ptr %6, align 4
-  %88 = zext i32 %87 to i64
-  %89 = or disjoint i64 %35, %88
+  %86 = load i32, ptr %6, align 4
+  %87 = zext i32 %86 to i64
+  %88 = shl nuw nsw i64 %87, 8
+  %89 = or disjoint i64 %88, %34
   store i64 %89, ptr %7, align 8
-  %90 = getelementptr inbounds i8, ptr %22, i64 %73
+  %90 = getelementptr inbounds i8, ptr %22, i64 %72
   %91 = call ptr @memcpy(ptr noundef %90, ptr noundef nonnull %7, i64 noundef 8) #13
-  %92 = add nsw i64 %73, 5
+  %92 = add nsw i64 %72, 5
   call void @llvm.lifetime.end.p0(ptr nonnull %7) #15
   call void @llvm.lifetime.end.p0(ptr nonnull %6) #15
   br label %106
 
-93:                                               ; preds = %80, %71
-  %94 = getelementptr inbounds i8, ptr %22, i64 %73
+93:                                               ; preds = %79, %70
+  %94 = getelementptr inbounds i8, ptr %22, i64 %72
   %95 = load ptr, ptr %1, align 8
-  %96 = call ptr @memcpy(ptr noundef %94, ptr noundef %95, i64 noundef %78) #13
+  %96 = call ptr @memcpy(ptr noundef %94, ptr noundef %95, i64 noundef %77) #13
   %97 = load i64, ptr %26, align 8
-  %98 = add nsw i64 %97, %73
+  %98 = add nsw i64 %97, %72
   %99 = getelementptr inbounds i8, ptr %22, i64 %98
-  %100 = load ptr, ptr %77, align 8
-  %101 = getelementptr inbounds nuw i8, ptr %77, i64 8
+  %100 = load ptr, ptr %76, align 8
+  %101 = getelementptr inbounds nuw i8, ptr %76, i64 8
   %102 = load i64, ptr %101, align 8
   %103 = call ptr @memcpy(ptr noundef %99, ptr noundef %100, i64 noundef %102) #13
   %104 = load i64, ptr %101, align 8
   %105 = add nsw i64 %104, %98
   br label %106
 
-106:                                              ; preds = %93, %84
-  %107 = phi i64 [ %92, %84 ], [ %105, %93 ]
-  %108 = add nuw nsw i64 %72, 1
+106:                                              ; preds = %93, %83
+  %107 = phi i64 [ %92, %83 ], [ %105, %93 ]
+  %108 = add nuw nsw i64 %71, 1
   %109 = load i64, ptr %10, align 8
   %110 = icmp slt i64 %108, %109
-  br i1 %110, label %71, label %59
+  br i1 %110, label %70, label %58
 }
 
 ; Function Attrs: alwaysinline nounwind

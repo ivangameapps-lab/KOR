@@ -2961,3 +2961,24 @@ fn строки_join_и_repeat() {
         stderr
     );
 }
+
+#[test]
+fn join_строк_по_четыре_символа() {
+    // Быстрый путь join для элементов ровно из 4 байт писал элемент и
+    // разделитель в обратном порядке — строка выходила испорченной.
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    list<str>:parts = list<str>()
+    parts.append("1000")
+    parts.append("2000")
+    parts.append("3000")
+    print(str_join(parts, " "))
+    print(str_join(parts, ""))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "1000 2000 3000\n100020003000\n");
+}
