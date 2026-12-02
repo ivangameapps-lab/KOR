@@ -1023,6 +1023,58 @@ fc main() -> void {
     assert!(stderr.contains("List index is out of bounds"), "{}", stderr);
 }
 
+#[test]
+fn список_заполняется_значением_от_счётчика() {
+    // `v.append(i % 7)` — на каждой итерации своё значение: заполнять список
+    // одним значением нельзя.
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < 10 {
+        v.append(i % 7)
+        i += 1
+    }
+    num:total = 0
+    i = 0
+    while i < 10 {
+        total += v[i]
+        i += 1
+    }
+    print(total)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "24\n");
+}
+
+#[test]
+fn список_меняется_под_другим_именем() {
+    // Второе имя того же списка: чтение через одно имя не должно
+    // пользоваться устаревшей длиной, пока другое имя дописывает элементы.
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    list<num>:a = list<num>()
+    a.append(10)
+    list<num>:b = a
+    num:i = 0
+    while i < 3 {
+        num:seen = a[i]
+        b.append(i)
+        i += 1
+    }
+    print(len(a))
+    print(a[3])
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "4\n2\n");
+}
+
 // --- контейнеры: dict ----------------------------------------------------
 
 #[test]

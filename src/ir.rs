@@ -10,6 +10,7 @@
 //! - `none` → `null`.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::ast::{BinOp, Block, Expr, FuncDecl, Program, Stmt, UnOp};
@@ -86,6 +87,13 @@ struct LoopInfo {
     scope_depth: usize,
 }
 
+/// Поднятые в регистры поля списка: на входе в цикл загружаются один раз.
+#[derive(Clone)]
+struct ListHoist {
+    items: String,
+    len: String,
+}
+
 /// Генератор LLVM IR.
 pub struct Emitter<'a> {
     file: &'a str,
@@ -111,6 +119,13 @@ pub struct Emitter<'a> {
     current_function: String,
     /// Программа запускает потоки — пул строк обязан брать глобальную блокировку.
     uses_threads: bool,
+    /// Кодоген сослался на !0 (маловероятная ветка) — метаданные нужны модулю.
+    needs_prof: bool,
+    /// Списки, чьи items/len подняты в регистры на входе в цикл.
+    hoists: Vec<HashMap<String, ListHoist>>,
+    /// Списки, которые могут измениться под другим именем (переприсваивание,
+    /// передача в вызов, возврат): для них поднимать items/len нельзя.
+    escaped: HashSet<String>,
 }
 
 /// Генерирует модуль LLVM IR для программы.
@@ -135,6 +150,9 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         terminated: false,
         current_function: String::new(),
         uses_threads: false,
+        needs_prof: false,
+        hoists: Vec::new(),
+        escaped: HashSet::new(),
     };
 
     for declaration in &program.functions {
@@ -237,6 +255,11 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         "define i32 @kor_runtime_threaded() alwaysinline {{\nentry:\n  ret i32 {}\n}}",
         threaded
     );
+    // Проверки границ ветвятся в холодный путь: без весов LLVM считает обе
+    // ветки равными и держит вызов с сообщением об ошибке прямо в цикле.
+    if emitter.needs_prof {
+        let _ = writeln!(out, "!0 = !{{!\"branch_weights\", i32 1000000, i32 1}}");
+    }
     Ok(out)
 }
 
@@ -488,6 +511,16 @@ impl<'a> Emitter<'a> {
         self.temps.clear();
         self.current_function = declaration.name.clone();
         self.func_index += 1;
+        self.hoists.clear();
+        // Списки, которые могут измениться под другим именем: параметры
+        // (вызывающий вправе передать один список дважды), переприсваиваемые
+        // и передаваемые наружу. Для них items/len в цикле не поднимаются.
+        self.escaped = escaped_lists(&declaration.body);
+        for parameter in &declaration.params {
+            if parameter.ty.is_reference() {
+                self.escaped.insert(parameter.name.clone());
+            }
+        }
 
         // Программа переключает консоль на UTF-8, чтобы русский текст печатался
         // читаемо в однобайтовой консоли Windows.
@@ -1007,10 +1040,14 @@ impl<'a> Emitter<'a> {
                                 .variable(name));
                         }
                         let word = self.value_to_word(&value);
-                        self.line(&format!(
-                            "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
-                            handle, index.code, word, line
-                        ));
+                        if *element == Type::Num {
+                            self.emit_list_num_set(Some(name), &handle, &index.code, &word, *line);
+                        } else {
+                            self.line(&format!(
+                                "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                                handle, index.code, word, line
+                            ));
+                        }
                     }
                     Type::Dict(element) => {
                         let key = self.emit_expr(index)?;
@@ -1321,6 +1358,7 @@ impl<'a> Emitter<'a> {
                     }
                 }
 
+                let hoisted = self.hoist_list_accesses(body, *line);
                 self.line(&format!("br label %{}", cond_label));
                 self.line(&format!("{}:", cond_label));
                 let condition = self.emit_expr(condition)?;
@@ -1346,6 +1384,9 @@ impl<'a> Emitter<'a> {
                 });
                 let terminated = self.emit_block(body)?;
                 self.loops.pop();
+                if hoisted {
+                    self.hoists.pop();
+                }
                 if !terminated {
                     self.line(&format!("br label %{}", cond_label));
                 }
@@ -1868,13 +1909,19 @@ impl<'a> Emitter<'a> {
     ) -> Result<Value, KorError> {
         let value = self.emit_expr(receiver)?;
         let handle = value.code.clone();
+        let receiver_name = match receiver {
+            Expr::Var { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
         if value.owned {
             // Временный контейнер (например, ages.keys()) живёт до конца
             // утверждения: освободим его вместе с остальными временами.
             self.temps.push((value.code.clone(), value.ty.clone()));
         }
         match value.ty.clone() {
-            Type::List(element) => self.emit_list_method(&handle, &element, method, args, line),
+            Type::List(element) => {
+                self.emit_list_method(receiver_name, &handle, &element, method, args, line)
+            }
             Type::Dict(element) => self.emit_dict_method(&handle, &element, method, args, line),
             other => Err(self
                 .error(
@@ -1938,8 +1985,160 @@ impl<'a> Emitter<'a> {
             owned: false,
         }))
     }
+    /// Чтение элемента `list<num>` без вызова рантайма: одна беззнаковая
+    /// проверка (она же ловит отрицательный индекс) и холодный путь, куда
+    /// уходит сообщение об ошибке. Вызов `kor_list_get_num` внутри горячего
+    /// цикла заставлял LLVM держать в теле цикла вызов и пролив регистров.
+    fn emit_list_num_get(
+        &mut self,
+        name: Option<&str>,
+        handle: &str,
+        index: &str,
+        line: usize,
+    ) -> String {
+        self.needs_prof = true;
+        let (items, len) = match name.and_then(|name| self.hoisted_list(name)) {
+            Some((items, len)) => (items, len),
+            None => self.emit_list_items_len(handle),
+        };
+        let ok = self.reg();
+        self.line(&format!("{} = icmp ult i64 {}, {}", ok, index, len));
+        let ok_label = self.label("list.ok");
+        let cold_label = self.label("list.oob");
+        let merge_label = self.label("list.value");
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}, !prof !0",
+            ok, ok_label, cold_label
+        ));
+        self.line(&format!("{}:", ok_label));
+        let address = self.reg();
+        self.line(&format!(
+            "{} = getelementptr i64, ptr {}, i64 {}",
+            address, items, index
+        ));
+        let hot = self.reg();
+        self.line(&format!("{} = load i64, ptr {}", hot, address));
+        self.line(&format!("br label %{}", merge_label));
+        self.line(&format!("{}:", cold_label));
+        let cold = self.reg();
+        self.line(&format!(
+            "{} = call i64 @kor_list_get_num(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+            cold, handle, index, line
+        ));
+        self.line(&format!("br label %{}", merge_label));
+        self.line(&format!("{}:", merge_label));
+        let value = self.reg();
+        self.line(&format!(
+            "{} = phi i64 [ {}, %{} ], [ {}, %{} ]",
+            value, hot, ok_label, cold, cold_label
+        ));
+        value
+    }
+
+    /// Запись элемента `list<num>`: та же одна проверка границ.
+    fn emit_list_num_set(
+        &mut self,
+        name: Option<&str>,
+        handle: &str,
+        index: &str,
+        word: &str,
+        line: usize,
+    ) {
+        self.needs_prof = true;
+        let (items, len) = match name.and_then(|name| self.hoisted_list(name)) {
+            Some((items, len)) => (items, len),
+            None => self.emit_list_items_len(handle),
+        };
+        let ok = self.reg();
+        self.line(&format!("{} = icmp ult i64 {}, {}", ok, index, len));
+        let ok_label = self.label("list.ok");
+        let cold_label = self.label("list.oob");
+        let merge_label = self.label("list.store");
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}, !prof !0",
+            ok, ok_label, cold_label
+        ));
+        self.line(&format!("{}:", ok_label));
+        let address = self.reg();
+        self.line(&format!(
+            "{} = getelementptr i64, ptr {}, i64 {}",
+            address, items, index
+        ));
+        self.line(&format!("store i64 {}, ptr {}", word, address));
+        self.line(&format!("br label %{}", merge_label));
+        self.line(&format!("{}:", cold_label));
+        self.line(&format!(
+            "call void @kor_list_set_num(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+            handle, index, word, line
+        ));
+        self.line(&format!("br label %{}", merge_label));
+        self.line(&format!("{}:", merge_label));
+    }
+
+    /// Указатель на элементы и длина списка. Поля KorList лежат подряд:
+    /// items (0), len (8).
+    fn emit_list_items_len(&mut self, handle: &str) -> (String, String) {
+        let items = self.reg();
+        self.line(&format!("{} = load ptr, ptr {}", items, handle));
+        let len_ptr = self.reg();
+        self.line(&format!(
+            "{} = getelementptr i8, ptr {}, i64 8",
+            len_ptr, handle
+        ));
+        let len = self.reg();
+        self.line(&format!("{} = load i64, ptr {}", len, len_ptr));
+        (items, len)
+    }
+
+    /// Поднятое поле списка, если оно уже загружено на входе в текущий цикл.
+    fn hoisted_list(&self, name: &str) -> Option<(String, String)> {
+        for map in self.hoists.iter().rev() {
+            if let Some(hoist) = map.get(name) {
+                return Some((hoist.items.clone(), hoist.len.clone()));
+            }
+        }
+        None
+    }
+
+    /// На входе в цикл загружает items/len списков, которые тело только
+    /// читает и которые не могут измениться под другим именем. Иначе LLVM
+    /// перечитывает поля структуры на каждое `v[i]`: стор в чужой список
+    /// может, по её мнению, переписать саму структуру KorList.
+    /// Возвращает true, если что-то поднято (тогда после тела нужен pop).
+    fn hoist_list_accesses(&mut self, body: &Block, line: usize) -> bool {
+        let mut accessed: HashSet<String> = HashSet::new();
+        collect_list_reads_block(body, &mut accessed);
+        if accessed.is_empty() {
+            return false;
+        }
+        let mut names: Vec<String> = accessed.into_iter().collect();
+        names.sort();
+        let mut map: HashMap<String, ListHoist> = HashMap::new();
+        for name in names {
+            if self.escaped.contains(&name) || list_mutated(body, &name) {
+                continue;
+            }
+            let Ok(local) = self.lookup(&name, line) else {
+                continue;
+            };
+            if !matches!(&local.ty, Type::List(element) if **element == Type::Num) {
+                continue;
+            }
+            let handle = self.reg();
+            self.line(&format!("{} = load ptr, ptr %{}", handle, local.slot));
+            let (items, len) = self.emit_list_items_len(&handle);
+            map.insert(name, ListHoist { items, len });
+        }
+        if map.is_empty() {
+            return false;
+        }
+        self.hoists.push(map);
+        true
+    }
+
     fn emit_list_method(
         &mut self,
+        name: Option<&str>,
         handle: &str,
         element: &Type,
         method: &str,
@@ -1967,6 +2166,13 @@ impl<'a> Emitter<'a> {
             }
             "len" => {
                 self.check_arity(method, args, 0, line)?;
+                if let Some((_, len)) = name.and_then(|name| self.hoisted_list(name)) {
+                    return Ok(Value {
+                        ty: Type::Num,
+                        code: len,
+                        owned: false,
+                    });
+                }
                 let reg = self.reg();
                 self.line(&format!("{} = call i64 @kor_list_len(ptr {})", reg, handle));
                 Ok(Value {
@@ -1981,15 +2187,18 @@ impl<'a> Emitter<'a> {
                 if index.ty != Type::Num {
                     return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
                 }
+                if *element == Type::Num {
+                    let word = self.emit_list_num_get(name, handle, &index.code, line);
+                    return Ok(Value {
+                        ty: Type::Num,
+                        code: word,
+                        owned: false,
+                    });
+                }
                 let word = self.reg();
-                let target = if *element == Type::Num {
-                    "kor_list_get_num"
-                } else {
-                    "kor_list_get"
-                };
                 self.line(&format!(
-                    "{} = call i64 @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                    word, target, handle, index.code, line
+                    "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    word, handle, index.code, line
                 ));
                 self.word_to_value(element, &word, line)
             }
@@ -2004,14 +2213,13 @@ impl<'a> Emitter<'a> {
                     return Err(self.method_type_error(method, element, &value.ty, line));
                 }
                 let word = self.value_to_word(&value);
-                let target = if *element == Type::Num {
-                    "kor_list_set_num"
-                } else {
-                    "kor_list_set"
-                };
+                if *element == Type::Num {
+                    self.emit_list_num_set(name, handle, &index.code, &word, line);
+                    return Ok(Self::void_value());
+                }
                 self.line(&format!(
-                    "call void @{}(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
-                    target, handle, index.code, word, line
+                    "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                    handle, index.code, word, line
                 ));
                 Ok(Self::void_value())
             }
@@ -2707,15 +2915,19 @@ impl<'a> Emitter<'a> {
                                 .received(index.ty.name())
                                 .variable(name));
                         }
+                        if *element == Type::Num {
+                            let word =
+                                self.emit_list_num_get(Some(name), &handle, &index.code, *line);
+                            return Ok(Value {
+                                ty: Type::Num,
+                                code: word,
+                                owned: false,
+                            });
+                        }
                         let word = self.reg();
-                        let target = if *element == Type::Num {
-                            "kor_list_get_num"
-                        } else {
-                            "kor_list_get"
-                        };
                         self.line(&format!(
-                            "{} = call i64 @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                            word, target, handle, index.code, line
+                            "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                            word, handle, index.code, line
                         ));
                         self.word_to_value(&element, &word, *line)
                     }
@@ -5433,6 +5645,42 @@ fn expr_calls(expr: &Expr, name: &str) -> bool {
     }
 }
 
+/// Упоминается ли переменная `name` в выражении.
+fn expr_uses(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Var { name: other, .. } => other == name,
+        Expr::Binary { left, right, .. } => expr_uses(left, name) || expr_uses(right, name),
+        Expr::Unary { operand, .. } => expr_uses(operand, name),
+        Expr::Call { args, .. } => args.iter().any(|arg| expr_uses(arg, name)),
+        Expr::Alloc { size, .. } => expr_uses(size, name),
+        Expr::Index { index, .. } => expr_uses(index, name),
+        Expr::ListNew { capacity, .. } => capacity
+            .as_ref()
+            .is_some_and(|value| expr_uses(value, name)),
+        Expr::MethodCall {
+            receiver, args, ..
+        } => expr_uses(receiver, name) || args.iter().any(|arg| expr_uses(arg, name)),
+        Expr::Field { object, .. } => expr_uses(object, name),
+        Expr::StructNew { args, .. } => args.iter().any(|arg| expr_uses(arg, name)),
+        _ => false,
+    }
+}
+
+/// Можно ли вычислить выражение один раз до цикла: литерал или арифметика
+/// над переменными, которые тело цикла не переприсваивает.
+fn expr_loop_invariant(expr: &Expr, body: &Block) -> bool {
+    match expr {
+        Expr::Num { .. } | Expr::Float { .. } | Expr::Str { .. } | Expr::Bool { .. }
+        | Expr::NoneLit { .. } => true,
+        Expr::Var { name, .. } => !block_rebinds(body, name),
+        Expr::Binary { left, right, .. } => {
+            expr_loop_invariant(left, body) && expr_loop_invariant(right, body)
+        }
+        Expr::Unary { operand, .. } => expr_loop_invariant(operand, body),
+        _ => false,
+    }
+}
+
 /// Узнаёт цикл вида `while i < N { ... v.append(...) ...; i += 1 }` и
 /// возвращает имя списка и границу N: тогда компилятор заказывает ёмкость
 /// заранее. Проверка нарочно строгая — один безусловный append верхнего
@@ -5605,16 +5853,22 @@ fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, Stri
                     },
                 ..
             } if method == "append" && args.len() == 1 => {
-                if let Expr::Var { name: list_name, .. } = &**receiver {
-                    list = Some(list_name.clone());
-                    if let Expr::Var { name: arg, .. } = &args[0] {
-                        if *arg != counter {
-                            constant = Some(args[0].clone());
-                        }
-                    } else {
-                        constant = Some(args[0].clone());
-                    }
+                let Expr::Var { name: list_name, .. } = &**receiver else {
+                    return None;
+                };
+                let argument = &args[0];
+                // `v.append(i)` — подряд идущие числа, их заполняет один
+                // проход. Всё остальное, что зависит от счётчика (`i % 1000`),
+                // на каждой итерации своё: одно значение на весь список
+                // записывать нельзя.
+                if matches!(argument, Expr::Var { name, .. } if *name == counter) {
+                    constant = None;
+                } else if expr_uses(argument, &counter) || !expr_loop_invariant(argument, body) {
+                    return None;
+                } else {
+                    constant = Some(argument.clone());
                 }
+                list = Some(list_name.clone());
             }
             _ => {}
         }
@@ -5638,5 +5892,372 @@ fn flatten_string_add<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
         flatten_string_add(right, out);
     } else {
         out.push(expr);
+    }
+}
+
+// --- подъём items/len списка на вход в цикл -------------------------------
+
+/// Методы списка, которые не меняют ни длину, ни адрес элементов.
+fn list_read_method(method: &str) -> bool {
+    matches!(method, "len" | "get" | "set")
+}
+
+/// Собирает списки, к которым тело цикла обращается по индексу или через
+/// len/get/set: только для них есть смысл поднимать items/len.
+fn collect_list_reads_block(block: &Block, out: &mut HashSet<String>) {
+    for statement in &block.statements {
+        collect_list_reads_stmt(statement, out);
+    }
+}
+
+fn collect_list_reads_stmt(statement: &Stmt, out: &mut HashSet<String>) {
+    match statement {
+        Stmt::VarDecl { value, .. } | Stmt::Assign { value, .. } => {
+            collect_list_reads_expr(value, out)
+        }
+        Stmt::IndexAssign { index, value, .. } => {
+            collect_list_reads_expr(index, out);
+            collect_list_reads_expr(value, out);
+        }
+        Stmt::FieldAssign { value, .. } => collect_list_reads_expr(value, out),
+        Stmt::If {
+            branches,
+            else_block,
+            ..
+        } => {
+            for (condition, body) in branches {
+                collect_list_reads_expr(condition, out);
+                collect_list_reads_block(body, out);
+            }
+            if let Some(body) = else_block {
+                collect_list_reads_block(body, out);
+            }
+        }
+        Stmt::While {
+            condition, body, ..
+        } => {
+            collect_list_reads_expr(condition, out);
+            collect_list_reads_block(body, out);
+        }
+        Stmt::For { iterable, body, .. } => {
+            collect_list_reads_expr(iterable, out);
+            collect_list_reads_block(body, out);
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => {
+            collect_list_reads_expr(start, out);
+            collect_list_reads_expr(end, out);
+            collect_list_reads_block(body, out);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(value) = value {
+                collect_list_reads_expr(value, out);
+            }
+        }
+        Stmt::Print { args, .. } => {
+            for arg in args {
+                collect_list_reads_expr(arg, out);
+            }
+        }
+        Stmt::Try {
+            body, except_body, ..
+        } => {
+            collect_list_reads_block(body, out);
+            collect_list_reads_block(except_body, out);
+        }
+        Stmt::ExprStmt { expr, .. } => collect_list_reads_expr(expr, out),
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Free { .. } => {}
+    }
+}
+
+fn collect_list_reads_expr(expr: &Expr, out: &mut HashSet<String>) {
+    match expr {
+        Expr::Index { name, index, .. } => {
+            out.insert(name.clone());
+            collect_list_reads_expr(index, out);
+        }
+        Expr::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            if list_read_method(method) {
+                if let Expr::Var { name, .. } = &**receiver {
+                    out.insert(name.clone());
+                }
+            }
+            collect_list_reads_expr(receiver, out);
+            for arg in args {
+                collect_list_reads_expr(arg, out);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_list_reads_expr(left, out);
+            collect_list_reads_expr(right, out);
+        }
+        Expr::Unary { operand, .. } => collect_list_reads_expr(operand, out),
+        Expr::Call { args, .. } => {
+            for arg in args {
+                collect_list_reads_expr(arg, out);
+            }
+        }
+        Expr::Alloc { size, .. } => collect_list_reads_expr(size, out),
+        Expr::ListNew { capacity, .. } => {
+            if let Some(value) = capacity {
+                collect_list_reads_expr(value, out);
+            }
+        }
+        Expr::Field { object, .. } => collect_list_reads_expr(object, out),
+        Expr::StructNew { args, .. } => {
+            for arg in args {
+                collect_list_reads_expr(arg, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Меняет ли тело длину или адрес элементов списка `name`.
+fn list_mutated(block: &Block, name: &str) -> bool {
+    block.statements.iter().any(|statement| {
+        stmt_mutates_list(statement, name)
+    })
+}
+
+fn stmt_mutates_list(statement: &Stmt, name: &str) -> bool {
+    match statement {
+        Stmt::VarDecl { value, .. } | Stmt::Assign { value, .. } => {
+            expr_mutates_list(value, name)
+        }
+        Stmt::IndexAssign { index, value, .. } => {
+            expr_mutates_list(index, name) || expr_mutates_list(value, name)
+        }
+        Stmt::FieldAssign { value, .. } => expr_mutates_list(value, name),
+        Stmt::If {
+            branches,
+            else_block,
+            ..
+        } => {
+            branches.iter().any(|(condition, body)| {
+                expr_mutates_list(condition, name) || list_mutated(body, name)
+            }) || else_block
+                .as_ref()
+                .is_some_and(|body| list_mutated(body, name))
+        }
+        Stmt::While {
+            condition, body, ..
+        } => expr_mutates_list(condition, name) || list_mutated(body, name),
+        Stmt::For { iterable, body, .. } => {
+            expr_mutates_list(iterable, name) || list_mutated(body, name)
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => {
+            expr_mutates_list(start, name)
+                || expr_mutates_list(end, name)
+                || list_mutated(body, name)
+        }
+        Stmt::Return { value, .. } => value
+            .as_ref()
+            .is_some_and(|value| expr_mutates_list(value, name)),
+        Stmt::Print { args, .. } => args.iter().any(|arg| expr_mutates_list(arg, name)),
+        Stmt::Try {
+            body, except_body, ..
+        } => list_mutated(body, name) || list_mutated(except_body, name),
+        Stmt::Free { name: target, .. } => target == name,
+        Stmt::ExprStmt { expr, .. } => expr_mutates_list(expr, name),
+        Stmt::Break { .. } | Stmt::Continue { .. } => false,
+    }
+}
+
+fn expr_mutates_list(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            let changes = match &**receiver {
+                Expr::Var { name: target, .. } => target == name && !list_read_method(method),
+                _ => false,
+            };
+            changes
+                || expr_mutates_list(receiver, name)
+                || args.iter().any(|arg| expr_mutates_list(arg, name))
+        }
+        Expr::Binary { left, right, .. } => {
+            expr_mutates_list(left, name) || expr_mutates_list(right, name)
+        }
+        Expr::Unary { operand, .. } => expr_mutates_list(operand, name),
+        Expr::Call { name: callee, args, .. } => {
+            callee == "sort" && args.iter().any(|arg| matches!(arg, Expr::Var { name: target, .. } if target == name))
+                || args.iter().any(|arg| expr_mutates_list(arg, name))
+        }
+        Expr::Alloc { size, .. } => expr_mutates_list(size, name),
+        Expr::Index { index, .. } => expr_mutates_list(index, name),
+        Expr::ListNew { capacity, .. } => capacity
+            .as_ref()
+            .is_some_and(|value| expr_mutates_list(value, name)),
+        Expr::Field { object, .. } => expr_mutates_list(object, name),
+        Expr::StructNew { args, .. } => args.iter().any(|arg| expr_mutates_list(arg, name)),
+        _ => false,
+    }
+}
+
+/// Имена, чей контейнер может измениться под другим именем: переменная
+/// переприсваивается, передаётся в вызов, кладётся в контейнер, возвращается
+/// или получается копией другого имени.
+fn escaped_lists(block: &Block) -> HashSet<String> {
+    let mut out = HashSet::new();
+    collect_escapes_block(block, &mut out);
+    out
+}
+
+fn collect_escapes_block(block: &Block, out: &mut HashSet<String>) {
+    for statement in &block.statements {
+        collect_escapes_stmt(statement, out);
+    }
+}
+
+fn collect_escapes_stmt(statement: &Stmt, out: &mut HashSet<String>) {
+    match statement {
+        Stmt::VarDecl { name, value, .. } => {
+            if matches!(value, Expr::Var { .. }) {
+                out.insert(name.clone());
+            }
+            collect_escapes_value(value, out);
+            collect_escapes_expr(value, out);
+        }
+        Stmt::Assign { name, value, .. } => {
+            out.insert(name.clone());
+            collect_escapes_value(value, out);
+            collect_escapes_expr(value, out);
+        }
+        Stmt::IndexAssign { index, value, .. } => {
+            collect_escapes_value(value, out);
+            collect_escapes_expr(index, out);
+            collect_escapes_expr(value, out);
+        }
+        Stmt::FieldAssign { value, .. } => {
+            collect_escapes_value(value, out);
+            collect_escapes_expr(value, out);
+        }
+        Stmt::If {
+            branches,
+            else_block,
+            ..
+        } => {
+            for (condition, body) in branches {
+                collect_escapes_expr(condition, out);
+                collect_escapes_block(body, out);
+            }
+            if let Some(body) = else_block {
+                collect_escapes_block(body, out);
+            }
+        }
+        Stmt::While {
+            condition, body, ..
+        } => {
+            collect_escapes_expr(condition, out);
+            collect_escapes_block(body, out);
+        }
+        Stmt::For { iterable, body, .. } => {
+            collect_escapes_expr(iterable, out);
+            collect_escapes_block(body, out);
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => {
+            collect_escapes_expr(start, out);
+            collect_escapes_expr(end, out);
+            collect_escapes_block(body, out);
+        }
+        Stmt::Return { value, .. } => {
+            if let Some(value) = value {
+                collect_escapes_value(value, out);
+                collect_escapes_expr(value, out);
+            }
+        }
+        Stmt::Print { args, .. } => {
+            for arg in args {
+                collect_escapes_expr(arg, out);
+            }
+        }
+        Stmt::Try {
+            body, except_body, ..
+        } => {
+            collect_escapes_block(body, out);
+            collect_escapes_block(except_body, out);
+        }
+        Stmt::Free { name, .. } => {
+            out.insert(name.clone());
+        }
+        Stmt::ExprStmt { expr, .. } => collect_escapes_expr(expr, out),
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+/// Значение кладётся в переменную, контейнер или возвращается — контейнер
+/// под этим именем может измениться.
+fn collect_escapes_value(expr: &Expr, out: &mut HashSet<String>) {
+    match expr {
+        Expr::Var { name, .. } => {
+            out.insert(name.clone());
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_escapes_value(left, out);
+            collect_escapes_value(right, out);
+        }
+        Expr::Unary { operand, .. } => collect_escapes_value(operand, out),
+        _ => {}
+    }
+}
+
+fn collect_escapes_expr(expr: &Expr, out: &mut HashSet<String>) {
+    match expr {
+        Expr::Call { name, args, .. } => {
+            // len только читает; остальные встроенные и пользовательские
+            // функции вправе сохранить контейнер у себя.
+            if name != "len" {
+                for arg in args {
+                    collect_escapes_value(arg, out);
+                }
+            }
+            for arg in args {
+                collect_escapes_expr(arg, out);
+            }
+        }
+        Expr::MethodCall {
+            receiver, args, ..
+        } => {
+            collect_escapes_expr(receiver, out);
+            for arg in args {
+                collect_escapes_value(arg, out);
+                collect_escapes_expr(arg, out);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_escapes_expr(left, out);
+            collect_escapes_expr(right, out);
+        }
+        Expr::Unary { operand, .. } => collect_escapes_expr(operand, out),
+        Expr::Index { index, .. } => collect_escapes_expr(index, out),
+        Expr::Alloc { size, .. } => collect_escapes_expr(size, out),
+        Expr::ListNew { capacity, .. } => {
+            if let Some(value) = capacity {
+                collect_escapes_expr(value, out);
+            }
+        }
+        Expr::Field { object, .. } => collect_escapes_expr(object, out),
+        Expr::StructNew { args, .. } => {
+            for arg in args {
+                collect_escapes_value(arg, out);
+                collect_escapes_expr(arg, out);
+            }
+        }
+        _ => {}
     }
 }
