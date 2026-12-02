@@ -433,7 +433,7 @@ in_done:
 /// Функции рантайма.
 const FUNCTIONS: &str = r#"
 ; --- создание строки из байтов ---
-define ptr @kor_str_new(ptr %data, i64 %len) {
+define ptr @kor_str_new(ptr %data, i64 %len) alwaysinline {
 entry:
   %nullp = getelementptr %kor_str, ptr null, i32 1
   %ssize = ptrtoint ptr %nullp to i64
@@ -464,7 +464,7 @@ oom:
 }
 
 ; --- длина строки в байтах ---
-define i64 @kor_str_len(ptr %s) {
+define i64 @kor_str_len(ptr %s) alwaysinline {
 entry:
   %lp = getelementptr %kor_str, ptr %s, i32 0, i32 1
   %len = load i64, ptr %lp
@@ -493,7 +493,7 @@ different:
 }
 
 ; --- счётчик ссылок ---
-define void @kor_str_retain(ptr %s) {
+define void @kor_str_retain(ptr %s) alwaysinline {
 entry:
   %is_null = icmp eq ptr %s, null
   br i1 %is_null, label %done, label %work
@@ -516,7 +516,7 @@ entry:
   ret ptr %s
 }
 
-define void @kor_str_release(ptr %s) {
+define void @kor_str_release(ptr %s) alwaysinline {
 entry:
   %is_null = icmp eq ptr %s, null
   br i1 %is_null, label %done, label %work
