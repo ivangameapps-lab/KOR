@@ -1,0 +1,82 @@
+// korwords — частотный анализ текста.
+//
+//   korwords <файл> [сколько слов показать]
+//
+// Считает слова (без учёта регистра), печатает всего/уникальных и топ слов
+// с полосками. Сортировка — поразрядная из рантайма, поэтому топ считается
+// без O(n log n) на строках.
+
+fc bar(num:count, num:maximum) -> str {
+    if maximum <= 0 {
+        return ""
+    }
+    num:width = count * 40 / maximum
+    if width < 1 {
+        width = 1
+    }
+    return str_repeat("#", width)
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) < 1 {
+        print("usage: korwords <file> [top]")
+        return
+    }
+    num:top = 15
+    if len(arguments) > 1 {
+        top = to_num(arguments[1])
+    }
+
+    num:start = clock_us()
+    str:text = str_lower(read_file(arguments[0]))
+
+    dict<str, num>:counts = dict<str, num>()
+    list<str>:words = list<str>()
+    num:total = 0
+
+    list<str>:lines = str_split(text, "\n")
+    num:i = 0
+    while i < len(lines) {
+        list<str>:tokens = str_split(lines[i], " ")
+        num:k = 0
+        while k < len(tokens) {
+            str:word = tokens[k]
+            if len(word) > 0 {
+                if counts.has(word) {
+                    counts[word] = counts[word] + 1
+                } else {
+                    counts[word] = 1
+                    words.append(word)
+                }
+                total += 1
+            }
+            k += 1
+        }
+        i += 1
+    }
+
+    // count * 2^32 + index: одно число на слово, сортируется поразрядно.
+    list<num>:packed = list<num>()
+    num:j = 0
+    while j < len(words) {
+        packed.append(counts[words[j]] * 4294967296 + j)
+        j += 1
+    }
+    sort(packed)
+
+    print("слов: " + to_str(total) + ", уникальных: " + to_str(len(words)) +
+        ", время: " + to_str(clock_us() - start) + " us")
+
+    num:max_count = packed[len(packed) - 1] / 4294967296
+    num:shown = 0
+    num:position = len(packed) - 1
+    while position >= 0 and shown < top {
+        num:item = packed[position]
+        num:count = item / 4294967296
+        num:index = item % 4294967296
+        print(to_str(count) + "\t" + bar(count, max_count) + " " + words[index])
+        position -= 1
+        shown += 1
+    }
+}

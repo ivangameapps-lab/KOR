@@ -1,0 +1,94 @@
+// korchart — горизонтальная диаграмма из CSV вида «подпись,значение».
+//
+//   korchart <csv> [сколько строк показать]
+//
+// Сортирует по значению (поразрядная сортировка чисел из рантайма) и рисует
+// полоски в 40 знакомест с долей от суммы. Полезно для отчётов по метрикам.
+
+fc pad(str:text, num:width) -> str {
+    num:fill = width - len(text)
+    if fill <= 0 {
+        return text
+    }
+    return text + str_repeat(" ", fill)
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) < 1 {
+        print("usage: korchart <csv> [top]")
+        return
+    }
+    num:top = 20
+    if len(arguments) > 1 {
+        top = to_num(arguments[1])
+    }
+
+    num:start = clock_us()
+    list<str>:lines = read_lines(arguments[0])
+    list<str>:labels = list<str>()
+    list<num>:values = list<num>()
+    num:total = 0
+    num:i = 0
+    while i < len(lines) {
+        str:line = lines[i]
+        if len(line) > 0 {
+            list<str>:parts = str_split(line, ",")
+            if len(parts) >= 2 {
+                labels.append(parts[0])
+                num:value = to_num(parts[1])
+                values.append(value)
+                total += value
+            }
+        }
+        i += 1
+    }
+
+    // Значение и номер строки одним числом: сортировка по значению, а по
+    // этому числу потом восстанавливается подпись.
+    list<num>:packed = list<num>()
+    i = 0
+    while i < len(values) {
+        packed.append(values[i] * 4294967296 + i)
+        i += 1
+    }
+    sort(packed)
+
+    num:max_value = packed[len(packed) - 1] / 4294967296
+    num:label_width = 0
+    i = 0
+    while i < len(labels) {
+        if len(labels[i]) > label_width {
+            label_width = len(labels[i])
+        }
+        i += 1
+    }
+
+    print("строк: " + to_str(len(values)) + ", сумма: " + to_str(total) +
+        ", время: " + to_str(clock_us() - start) + " us")
+    print("")
+
+    num:shown = 0
+    num:position = len(packed) - 1
+    while position >= 0 and shown < top {
+        num:item = packed[position]
+        num:value = item / 4294967296
+        num:index = item % 4294967296
+        num:width = value * 40 / max_value
+        if width < 1 {
+            width = 1
+        }
+        num:share = value * 10000 / total
+        num:whole = share / 100
+        num:frac = share % 100
+        str:frac_text = to_str(frac)
+        if frac < 10 {
+            frac_text = "0" + frac_text
+        }
+        print(pad(labels[index], label_width) + "  " + pad(to_str(value), 9) +
+            "  " + str_repeat("#", width) + "  " + to_str(whole) + "." +
+            frac_text + "%")
+        position -= 1
+        shown += 1
+    }
+}

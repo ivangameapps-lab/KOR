@@ -23,3 +23,5 @@ bench/tools/numbers.txt
 bench/tools/out_*.txt
 bench/nums.txt
 bench/out*.txt
+bench/tools/corpus.txt
+bench/tools/metrics*.csv
