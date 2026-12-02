@@ -1,0 +1,11 @@
+fc main() -> void {
+    num:start = clock_us()
+    num:acc = 0
+    num:i = 0
+    while i < 20000000 {
+        acc += (i * 3) ^ (i >> 2)
+        i += 1
+    }
+    num:us = clock_us() - start
+    print("Result: " + to_str(acc) + " | Time: " + to_str(us) + " us")
+}

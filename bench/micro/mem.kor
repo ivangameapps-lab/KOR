@@ -1,0 +1,12 @@
+fc main() -> void {
+    num:start = clock_us()
+    num:i = 0
+    while i < 1000000 {
+        ptr<num>:p = alloc<num>(8)
+        p[0] = i
+        free p
+        i += 1
+    }
+    num:us = clock_us() - start
+    print("Time: " + to_str(us) + " us")
+}
