@@ -20,7 +20,7 @@
 typedef unsigned long long kor_size;
 
 #if defined(__clang__)
-#define KOR_HOT __attribute__((alwaysinline))
+#define KOR_HOT __attribute__((always_inline)) inline
 #else
 #define KOR_HOT
 #endif
@@ -841,7 +841,7 @@ void *kor_dict_keys(void *handle) {
 
 /* --- строки: поиск и срез (байты UTF-8) ----------------------------------- */
 
-long long kor_str_find(void *text_handle, void *needle_handle) {
+long long KOR_HOT kor_str_find(void *text_handle, void *needle_handle) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *needle = (KorStr *)needle_handle;
     if (needle->len == 0) {
@@ -859,7 +859,7 @@ long long kor_str_find(void *text_handle, void *needle_handle) {
     return -1;
 }
 
-void *kor_str_slice(void *text_handle, long long start, long long end) {
+void *KOR_HOT kor_str_slice(void *text_handle, long long start, long long end) {
     KorStr *text = (KorStr *)text_handle;
     if (start < 0) {
         start = 0;
@@ -958,7 +958,7 @@ void kor_pool_free(void *block) {
 static void *kor_str_alloc_empty(void);
 
 /* Конкатенация: дописываем на месте, если строка уникальна (rc == 1). */
-void *kor_str_concat_fast(void *left_handle, void *right_handle) {
+void *KOR_HOT kor_str_concat_fast(void *left_handle, void *right_handle) {
     extern void *kor_str_new(void *data, long long len);
     extern void *realloc(void *block, kor_size size);
     extern void *malloc(kor_size size);
@@ -1040,7 +1040,7 @@ void *kor_str_concat_fast(void *left_handle, void *right_handle) {
 }
 
 /* JSON-строка в кавычках одним проходом: без срезов на каждый символ. */
-void *kor_json_quote(void *text_handle) {
+void *KOR_HOT kor_json_quote(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
     char *buffer = (char *)kor_xmalloc((kor_size)text->len * 2 + 3, "kor_runtime", 0);
     long long offset = 0;
@@ -1072,7 +1072,7 @@ void *kor_json_quote(void *text_handle) {
 }
 
 /* Быстрое целое -> строка, без snprintf. */
-void *kor_int_to_str(long long value) {
+void *KOR_HOT kor_int_to_str(long long value) {
     char buffer[24];
     int length = 0;
     unsigned long long magnitude;
@@ -1167,7 +1167,7 @@ void *kor_str_join(void *list_handle, void *sep_handle, void *file, int line) {
     return kor_str_adopt(buffer, total, total + 8);
 }
 
-void *kor_str_repeat(void *text_handle, long long times, void *file, int line) {
+void *KOR_HOT kor_str_repeat(void *text_handle, long long times, void *file, int line) {
     KorStr *text = (KorStr *)text_handle;
     if (times < 0) {
         times = 0;
@@ -1230,7 +1230,7 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     return parts;
 }
 
-long long kor_str_find_from(void *text_handle, void *needle_handle, long long start) {
+long long KOR_HOT kor_str_find_from(void *text_handle, void *needle_handle, long long start) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *needle = (KorStr *)needle_handle;
 
@@ -1260,7 +1260,7 @@ long long kor_str_find_from(void *text_handle, void *needle_handle, long long st
     return -1;
 }
 
-void *kor_str_lower(void *text_handle) {
+void *KOR_HOT kor_str_lower(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
     char *buffer = (char *)malloc((kor_size)text->len + 1);
     if (buffer == 0) {
@@ -1278,7 +1278,7 @@ void *kor_str_lower(void *text_handle) {
     return result;
 }
 
-void *kor_str_trim(void *text_handle) {
+void *KOR_HOT kor_str_trim(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
     long long start = 0;
     long long end = text->len;
