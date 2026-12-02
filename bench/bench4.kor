@@ -1,0 +1,853 @@
+add: json
+
+// 50 базовых задач: от простых операций до тяжёлых. Запуск:
+//   bench4.exe <тест> <размер>
+// Печатает: тест, микросекунды, контрольная сумма.
+
+fc t_sum(num:n) -> num {
+    num:total = n % 7
+    num:i = 0
+    while i < n {
+        total = (total + i) % 1000000007
+        i += 1
+    }
+    return total
+}
+
+fc t_sum_sq(num:n) -> num {
+    num:total = n % 7
+    num:i = 0
+    while i < n {
+        total = (total + i * i) % 1000000007
+        i += 1
+    }
+    return total
+}
+
+fc t_collatz(num:n) -> num {
+    num:total = 0
+    num:i = 1
+    while i <= n {
+        num:x = i
+        num:steps = 0
+        while x != 1 {
+            if x % 2 == 0 {
+                x = x / 2
+            } else {
+                x = 3 * x + 1
+            }
+            steps += 1
+        }
+        total += steps
+        i += 1
+    }
+    return total
+}
+
+fc t_fact(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:f = 1 + n % 7
+        num:k = 1
+        while k <= 10 {
+            f = (f * k) % 1000000007
+            k += 1
+        }
+        total += f
+        i += 1
+    }
+    return total
+}
+
+fc t_fib_iter(num:n) -> num {
+    num:a = 0
+    num:b = 1
+    num:i = 0
+    while i < n {
+        num:next = a + b
+        a = b
+        b = next
+        i += 1
+    }
+    return a
+}
+
+fc t_prime_one(num:value) -> num {
+    if value < 2 {
+        return 0
+    }
+    num:d = 2
+    while d * d <= value {
+        if value % d == 0 {
+            return 0
+        }
+        d += 1
+    }
+    return 1
+}
+
+fc t_primes(num:n) -> num {
+    num:count = 0
+    num:i = 2
+    while i <= n {
+        count += t_prime_one(i)
+        i += 1
+    }
+    return count
+}
+
+fc t_gcd_one(num:a, num:b) -> num {
+    while b != 0 {
+        num:t = b
+        b = a % b
+        a = t
+    }
+    return a
+}
+
+fc t_gcd(num:n) -> num {
+    num:total = 0
+    num:i = 1
+    while i <= n {
+        total += t_gcd_one(i, 7919)
+        i += 1
+    }
+    return total
+}
+
+fc t_nested(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:j = 0
+        while j < n {
+            total += (i * j) % 7
+            j += 1
+        }
+        i += 1
+    }
+    return total
+}
+
+fc t_nested3(num:n) -> num {
+    num:total = 0
+    num:a = 0
+    while a < n {
+        num:b = 0
+        while b < n {
+            num:c = 0
+            while c < n {
+                total += (a + b + c) % 7
+                c += 1
+            }
+            b += 1
+        }
+        a += 1
+    }
+    return total
+}
+
+fc t_prng(num:n) -> num {
+    num:x = 12345
+    num:total = 0
+    num:i = 0
+    while i < n {
+        x = (x * 48271) % 2147483647
+        total += x % 1000
+        i += 1
+    }
+    return total
+}
+
+fc t_popcount(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:x = i
+        num:bits = 0
+        while x != 0 {
+            bits += x % 2
+            x = x / 2
+        }
+        total += bits
+        i += 1
+    }
+    return total
+}
+
+fc t_revbits(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:x = i
+        num:r = 0
+        num:k = 0
+        while k < 32 {
+            r = r * 2 + x % 2
+            x = x / 2
+            k += 1
+        }
+        total += r % 1000
+        i += 1
+    }
+    return total
+}
+
+fc t_isqrt(num:n) -> num {
+    num:total = 0
+    num:i = 1
+    while i <= n {
+        num:r = 0
+        while (r + 1) * (r + 1) <= i {
+            r += 1
+        }
+        total += r
+        i += 1
+    }
+    return total
+}
+
+fc t_digit_sum(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:x = i
+        while x > 0 {
+            total += x % 10
+            x = x / 10
+        }
+        i += 1
+    }
+    return total
+}
+
+fc t_mod_chain(num:n) -> num {
+    num:x = 42
+    num:total = 0
+    num:i = 0
+    while i < n {
+        x = (x * 1103515245 + 12345) % 2147483648
+        total += x % 1000
+        i += 1
+    }
+    return total
+}
+
+fc t_harmonic(num:n) -> num {
+    float:sum = 0.0
+    num:i = 1
+    while i <= n {
+        sum += 1.0 / to_float(i)
+        i += 1
+    }
+    return to_num(sum * 1000000.0)
+}
+
+fc t_float_mul(num:n) -> num {
+    float:x = 1.0
+    num:i = 0
+    while i < n {
+        x = x * 1.000001
+        i += 1
+    }
+    return to_num(x)
+}
+
+fc t_sqrt_sum(num:n) -> num {
+    float:sum = 0.0
+    num:i = 1
+    while i <= n {
+        sum += to_float(i) / 2.0
+        i += 1
+    }
+    return to_num(sum)
+}
+
+fc t_concat(num:n) -> num {
+    str:text = ""
+    num:i = 0
+    while i < n {
+        text += "x"
+        i += 1
+    }
+    return len(text)
+}
+
+fc t_join(num:n) -> num {
+    list<str>:parts = list<str>()
+    num:i = 0
+    while i < n {
+        parts.append("item")
+        i += 1
+    }
+    str:joined = str_join(parts, ",")
+    return len(joined)
+}
+
+fc t_split(num:n) -> num {
+    list<str>:base = list<str>()
+    num:i = 0
+    while i < 1000 {
+        base.append("chunk")
+        i += 1
+    }
+    str:big = str_join(base, ",")
+    num:total = 0
+    i = 0
+    while i < n {
+        total += len(str_split(big, ","))
+        i += 1
+    }
+    return total
+}
+
+fc t_lower(num:n) -> num {
+    str:word = str_repeat("ABCDEFGH", n % 3 + 1)
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += len(str_lower(word))
+        i += 1
+    }
+    return total
+}
+
+fc t_slice(num:n) -> num {
+    str:text = str_repeat("abcdefghij", 100)
+    num:total = 0
+    num:i = 0
+    while i < n {
+        num:length = 3 + i % 7
+        total += len(str_slice(text, i % 5, i % 5 + length))
+        i += 1
+    }
+    return total
+}
+
+fc t_trim(num:n) -> num {
+    str:text = "   padded text   "
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += len(str_trim(text))
+        i += 1
+    }
+    return total
+}
+
+fc t_find(num:n) -> num {
+    str:haystack = str_repeat("abcdefghij", 100)
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += str_find(haystack, "jkl") + 1
+        i += 1
+    }
+    return total
+}
+
+fc t_replace(num:n) -> num {
+    str:text = str_repeat("a-b-c-d-e-", 50)
+    num:total = 0
+    num:i = 0
+    while i < n {
+        str:out = ""
+        num:k = 0
+        while k < len(text) {
+            if str_slice(text, k, k + 1) == "-" {
+                out += "_"
+            } else {
+                out += str_slice(text, k, k + 1)
+            }
+            k += 1
+        }
+        total += len(out)
+        i += 1
+    }
+    return total
+}
+
+fc t_to_str(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += len(to_str(i))
+        i += 1
+    }
+    return total
+}
+
+fc t_parse(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += to_num(to_str(i))
+        i += 1
+    }
+    return total
+}
+
+fc t_strcmp(num:n) -> num {
+    str:a = to_str(n) + "tail"
+    str:b = to_str(n) + "tail"
+    num:total = 0
+    num:i = 0
+    while i < n {
+        if a == b {
+            total += 1
+        }
+        i += 1
+    }
+    return total
+}
+
+fc t_repeat(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += len(str_repeat("ab", i % 8 + 1))
+        i += 1
+    }
+    return total
+}
+
+fc t_list_append(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    return len(v)
+}
+
+fc t_list_pop(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    num:total = 0
+    while len(v) > 0 {
+        total += v.pop()
+    }
+    return total
+}
+
+fc t_insert_front(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.insert(0, i)
+        i += 1
+    }
+    return v[0]
+}
+
+fc t_remove_front(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    num:total = 0
+    i = 0
+    while i < n {
+        total += v[0]
+        v.remove(0)
+        i += 1
+    }
+    return total
+}
+
+fc t_index_sum(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i % 1000)
+        i += 1
+    }
+    num:total = 0
+    i = 0
+    while i < n {
+        total += v[i]
+        i += 1
+    }
+    return total
+}
+
+fc t_sort_num(num:n) -> num {
+    list<num>:v = list<num>()
+    num:seed = 42
+    num:i = 0
+    while i < n {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        v.append(seed)
+        i += 1
+    }
+    sort(v)
+    return v[n / 2]
+}
+
+fc t_sort_sorted(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    sort(v)
+    return v[n / 2]
+}
+
+fc t_reverse(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    num:left = 0
+    num:right = len(v) - 1
+    while left < right {
+        num:t = v[left]
+        v.set(left, v[right])
+        v.set(right, t)
+        left += 1
+        right -= 1
+    }
+    return v[0] + v[n - 1]
+}
+
+fc t_dict(num:n) -> num {
+    dict<str, num>:d = dict<str, num>()
+    num:i = 0
+    while i < n {
+        d[to_str(i)] = i
+        i += 1
+    }
+    num:total = 0
+    i = 0
+    while i < n {
+        total += d[to_str(i)]
+        i += 1
+    }
+    return total
+}
+
+fc t_dict_remove(num:n) -> num {
+    dict<str, num>:d = dict<str, num>()
+    num:i = 0
+    while i < n {
+        d[to_str(i)] = i
+        i += 1
+    }
+    i = 0
+    while i < n {
+        d.remove(to_str(i))
+        i += 1
+    }
+    return len(d)
+}
+
+fc t_dict_keys(num:n) -> num {
+    dict<str, num>:d = dict<str, num>()
+    num:i = 0
+    while i < n {
+        d["key" + to_str(i)] = i
+        i += 1
+    }
+    list<str>:keys = d.keys()
+    num:total = 0
+    for k in keys {
+        total += len(k)
+    }
+    return total
+}
+
+fc t_dict_str(num:n) -> num {
+    dict<str, str>:d = dict<str, str>()
+    num:i = 0
+    while i < n {
+        d[to_str(i)] = str_repeat("v", i % 5 + 1)
+        i += 1
+    }
+    num:total = 0
+    i = 0
+    while i < n {
+        total += len(d[to_str(i)])
+        i += 1
+    }
+    return total
+}
+
+fc t_json(num:n) -> num {
+    num:total = 0
+    num:i = 0
+    while i < n {
+        dict<str, str>:data = dict<str, str>()
+        data["k"] = to_str(i)
+        str:encoded = json_build(data)
+        dict<str, str>:parsed = json_parse(encoded)
+        total += len(json_get(parsed, "k"))
+        i += 1
+    }
+    return total
+}
+
+fc t_rec_sum(list<num>:values, num:index) -> num {
+    if index == 0 {
+        return values[0]
+    }
+    return values[index] + t_rec_sum(values, index - 1)
+}
+
+fc t_recursion(num:n) -> num {
+    list<num>:v = list<num>()
+    num:i = 0
+    while i < n {
+        v.append(i)
+        i += 1
+    }
+    return t_rec_sum(v, n - 1)
+}
+
+fc t_fib_rec(num:n) -> num {
+    if n < 2 {
+        return n
+    }
+    return t_fib_rec(n - 1) + t_fib_rec(n - 2)
+}
+
+fc t_matmul(num:n) -> num {
+    list<num>:a = list<num>()
+    list<num>:b = list<num>()
+    num:i = 0
+    while i < n * n {
+        a.append(i % 97)
+        b.append((i * 3) % 89)
+        i += 1
+    }
+    list<num>:c = list<num>()
+    i = 0
+    while i < n * n {
+        c.append(0)
+        i += 1
+    }
+    num:row = 0
+    while row < n {
+        num:col = 0
+        while col < n {
+            num:acc = 0
+            num:k = 0
+            while k < n {
+                acc += a[row * n + k] * b[k * n + col]
+                k += 1
+            }
+            c.set(row * n + col, acc % 1000003)
+            col += 1
+        }
+        row += 1
+    }
+    num:total = 0
+    i = 0
+    while i < n * n {
+        total += c[i]
+        i += 1
+    }
+    return total
+}
+
+fc t_file(num:n) -> num {
+    str:chunk = str_repeat("0123456789", 10000)
+    write_file("bench4_tmp.txt", chunk)
+    str:text = read_file("bench4_tmp.txt")
+    num:total = 0
+    num:i = 0
+    while i < n {
+        total += len(text)
+        i += 1
+    }
+    remove_file("bench4_tmp.txt")
+    return total
+}
+
+fc t_sieve(num:n) -> num {
+    list<num>:flags = list<num>()
+    num:i = 0
+    while i <= n {
+        flags.append(1)
+        i += 1
+    }
+    flags.set(0, 0)
+    flags.set(1, 0)
+    num:p = 2
+    while p * p <= n {
+        if flags[p] == 1 {
+            num:m = p * p
+            while m <= n {
+                flags.set(m, 0)
+                m += p
+            }
+        }
+        p += 1
+    }
+    num:count = 0
+    i = 0
+    while i <= n {
+        count += flags[i]
+        i += 1
+    }
+    return count
+}
+
+fc t_bst(num:n) -> num {
+    list<num>:left = list<num>()
+    list<num>:right = list<num>()
+    list<num>:key = list<num>()
+    num:i = 0
+    while i < n {
+        left.append(-1)
+        right.append(-1)
+        key.append(0)
+        i += 1
+    }
+    num:used = 0
+    num:found = 0
+    i = 0
+    while i < n {
+        num:value = (i * 7919) % 100003
+        if used == 0 {
+            key.set(0, value)
+            used = 1
+        } else {
+            num:node = 0
+            while 1 == 1 {
+                if value < key[node] {
+                    if left[node] < 0 {
+                        left.set(node, used)
+                        key.set(used, value)
+                        used += 1
+                        break
+                    }
+                    node = left[node]
+                } else {
+                    if right[node] < 0 {
+                        right.set(node, used)
+                        key.set(used, value)
+                        used += 1
+                        break
+                    }
+                    node = right[node]
+                }
+            }
+        }
+        i += 1
+    }
+    i = 0
+    while i < n {
+        num:value = (i * 7919) % 100003
+        num:node = 0
+        num:hit = 0
+        while node >= 0 {
+            if key[node] == value {
+                hit = 1
+                break
+            }
+            if value < key[node] {
+                node = left[node]
+            } else {
+                node = right[node]
+            }
+        }
+        found += hit
+        i += 1
+    }
+    return found
+}
+
+fc t_builder(num:n) -> num {
+    str:text = ""
+    num:i = 0
+    while i < n {
+        text += "item" + to_str(i) + ";"
+        i += 1
+    }
+    return len(text)
+}
+
+fc main() -> void {
+    list<str>:arguments = args()
+    if len(arguments) == 0 {
+        print("test?")
+        return
+    }
+    str:name = arguments[0]
+    num:limit = 0
+    if len(arguments) > 1 {
+        limit = to_num(arguments[1])
+    }
+
+    num:start = clock_us()
+    num:result = 0
+
+    if name == "sum" { result = t_sum(limit) }
+    elif name == "sum_sq" { result = t_sum_sq(limit) }
+    elif name == "collatz" { result = t_collatz(limit) }
+    elif name == "fact" { result = t_fact(limit) }
+    elif name == "fib_iter" { result = t_fib_iter(limit) }
+    elif name == "primes" { result = t_primes(limit) }
+    elif name == "gcd" { result = t_gcd(limit) }
+    elif name == "nested" { result = t_nested(limit) }
+    elif name == "nested3" { result = t_nested3(limit) }
+    elif name == "prng" { result = t_prng(limit) }
+    elif name == "popcount" { result = t_popcount(limit) }
+    elif name == "revbits" { result = t_revbits(limit) }
+    elif name == "isqrt" { result = t_isqrt(limit) }
+    elif name == "digit_sum" { result = t_digit_sum(limit) }
+    elif name == "mod_chain" { result = t_mod_chain(limit) }
+    elif name == "harmonic" { result = t_harmonic(limit) }
+    elif name == "float_mul" { result = t_float_mul(limit) }
+    elif name == "sqrt_sum" { result = t_sqrt_sum(limit) }
+    elif name == "concat" { result = t_concat(limit) }
+    elif name == "join" { result = t_join(limit) }
+    elif name == "split" { result = t_split(limit) }
+    elif name == "lower" { result = t_lower(limit) }
+    elif name == "slice" { result = t_slice(limit) }
+    elif name == "trim" { result = t_trim(limit) }
+    elif name == "find" { result = t_find(limit) }
+    elif name == "replace" { result = t_replace(limit) }
+    elif name == "to_str" { result = t_to_str(limit) }
+    elif name == "parse" { result = t_parse(limit) }
+    elif name == "strcmp" { result = t_strcmp(limit) }
+    elif name == "repeat" { result = t_repeat(limit) }
+    elif name == "list_append" { result = t_list_append(limit) }
+    elif name == "list_pop" { result = t_list_pop(limit) }
+    elif name == "insert_front" { result = t_insert_front(limit) }
+    elif name == "remove_front" { result = t_remove_front(limit) }
+    elif name == "index_sum" { result = t_index_sum(limit) }
+    elif name == "sort_num" { result = t_sort_num(limit) }
+    elif name == "sort_sorted" { result = t_sort_sorted(limit) }
+    elif name == "reverse" { result = t_reverse(limit) }
+    elif name == "dict" { result = t_dict(limit) }
+    elif name == "dict_remove" { result = t_dict_remove(limit) }
+    elif name == "dict_keys" { result = t_dict_keys(limit) }
+    elif name == "dict_str" { result = t_dict_str(limit) }
+    elif name == "json" { result = t_json(limit) }
+    elif name == "recursion" { result = t_recursion(limit) }
+    elif name == "fib_rec" { result = t_fib_rec(limit) }
+    elif name == "matmul" { result = t_matmul(limit) }
+    elif name == "file" { result = t_file(limit) }
+    elif name == "sieve" { result = t_sieve(limit) }
+    elif name == "bst" { result = t_bst(limit) }
+    elif name == "builder" { result = t_builder(limit) }
+    else {
+        print("unknown: " + name)
+        return
+    }
+
+    print(name + "\t" + to_str(clock_us() - start) + "\t" + to_str(result))
+}

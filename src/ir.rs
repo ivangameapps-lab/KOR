@@ -789,24 +789,35 @@ impl<'a> Emitter<'a> {
                     if let Expr::Binary { op: BinOp::Add, left: left_expr, right, .. } = value {
                         if let Expr::Var { name: left_name, .. } = left_expr.as_ref() {
                             if left_name == name {
-                                let current = self.reg();
+                                // `s += a + b + c` дописываем по кускам: иначе
+                                // сначала строится временная строка a+b+c, а
+                                // потом копируется в s (лишняя аллокация на
+                                // каждый кусок). Конкатенация ассоциативна.
+                                let mut pieces = Vec::new();
+                                flatten_string_add(right, &mut pieces);
+                                let mut current = self.reg();
                                 self.line(&format!("{} = load ptr, ptr %{}", current, local.slot));
-                                let right_value = self.emit_expr(right)?;
-                                if right_value.ty != Type::Str {
-                                    return Err(self
-                                        .error(ErrorKind::Type, "К строке можно прибавить только строку", *line)
-                                        .expected("str")
-                                        .received(right_value.ty.name()));
-                                }
-                                let result = self.reg();
-
-                                self.line(&format!(
-                                    "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
-                                    result, current, right_value.code
-                                ));
-                                self.line(&format!("store ptr {}, ptr %{}", result, local.slot));
-                                if right_value.owned {
-                                    self.temps.push((right_value.code.clone(), right_value.ty.clone()));
+                                for piece in pieces {
+                                    let part = self.emit_expr(piece)?;
+                                    if part.ty != Type::Str {
+                                        return Err(self
+                                            .error(ErrorKind::Type, "К строке можно прибавить только строку", *line)
+                                            .expected("str")
+                                            .received(part.ty.name()));
+                                    }
+                                    let result = self.reg();
+                                    self.line(&format!(
+                                        "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
+                                        result, current, part.code
+                                    ));
+                                    self.line(&format!("store ptr {}, ptr %{}", result, local.slot));
+                                    if part.owned {
+                                        // Кусок уже скопирован: освобождаем сразу
+                                        // в этом же блоке (иначе внутри ветки if
+                                        // release уедет в блок после ветки).
+                                        self.emit_release(&part.ty, &part.code);
+                                    }
+                                    current = result;
                                 }
                                 return Ok(false);
                             }
@@ -5514,4 +5525,20 @@ fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, Stri
         return None;
     }
     filled.map(|list| (counter, bound, list))
+}
+/// Разворачивает цепочку `a + b + c` в список слагаемых, чтобы `s += a+b+c`
+/// можно было дописать по кускам и не строить временную строку.
+fn flatten_string_add<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if let Expr::Binary {
+        op: BinOp::Add,
+        left,
+        right,
+        ..
+    } = expr
+    {
+        flatten_string_add(left, out);
+        flatten_string_add(right, out);
+    } else {
+        out.push(expr);
+    }
 }
