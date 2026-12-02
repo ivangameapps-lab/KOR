@@ -1195,6 +1195,24 @@ impl<'a> Emitter<'a> {
                 let body_label = self.label("while.body");
                 let end_label = self.label("while.end");
 
+                // Список, который наполняется в цикле `while i < N { v.append(x); i += 1 }`,
+                // получает ёмкость N сразу: иначе он растёт удвоением и копирует
+                // примерно 2n элементов (так делают и C++ vector, и Rust Vec, но
+                // у них в этих тестах есть collect с точным reserve).
+                if let Some((list_name, bound)) = append_loop_hint(condition, body) {
+                    if let Ok(local) = self.lookup(&list_name, *line) {
+                        if matches!(local.ty, Type::List(_)) {
+                            let count = self.emit_expr_as(&bound, &Type::Num)?;
+                            let handle = self.reg();
+                            self.line(&format!("{} = load ptr, ptr %{}", handle, local.slot));
+                            self.line(&format!(
+                                "call void @kor_list_reserve(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                                handle, count.code, line
+                            ));
+                        }
+                    }
+                }
+
                 self.line(&format!("br label %{}", cond_label));
                 self.line(&format!("{}:", cond_label));
                 let condition = self.emit_expr(condition)?;
@@ -5137,4 +5155,68 @@ fn expr_calls(expr: &Expr, name: &str) -> bool {
         Expr::StructNew { args, .. } => args.iter().any(|arg| expr_calls(arg, name)),
         _ => false,
     }
+}
+
+/// Узнаёт цикл вида `while i < N { ... v.append(...) ...; i += 1 }` и
+/// возвращает имя списка и границу N: тогда компилятор заказывает ёмкость
+/// заранее. Проверка нарочно строгая — один безусловный append верхнего
+/// уровня и инкремент счётчика; если условие не выполнено, подсказки нет
+/// (переоценить ёмкость безопасно, но лишнюю память тратить не хочется).
+fn append_loop_hint(condition: &Expr, body: &Block) -> Option<(String, Expr)> {
+    let (counter, bound) = match condition {
+        Expr::Binary {
+            op: BinOp::Lt,
+            left,
+            right,
+            ..
+        } => match (&**left, &**right) {
+            (Expr::Var { name, .. }, b @ (Expr::Var { .. } | Expr::Num { .. })) => {
+                (name.clone(), (*b).clone())
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+
+    let mut incremented = false;
+    let mut appended: Option<String> = None;
+    let mut appends = 0;
+    for statement in &body.statements {
+        match statement {
+            Stmt::Assign { name, value, .. } if *name == counter => {
+                if let Expr::Binary {
+                    op: BinOp::Add,
+                    left,
+                    right,
+                    ..
+                } = value
+                {
+                    let same = matches!(&**left, Expr::Var { name: other, .. } if *other == counter);
+                    let unit = matches!(&**right, Expr::Num { value: 1, .. });
+                    if same && unit {
+                        incremented = true;
+                    }
+                }
+            }
+            Stmt::ExprStmt {
+                expr:
+                    Expr::MethodCall {
+                        receiver, method, ..
+                    },
+                ..
+            } if method == "append" => {
+                appends += 1;
+                if let Expr::Var { name, .. } = &**receiver {
+                    appended = Some(name.clone());
+                } else {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !incremented || appends != 1 {
+        return None;
+    }
+    appended.map(|name| (name, bound))
 }

@@ -104,6 +104,44 @@ define dso_local void @kor_list_retain(ptr noundef captures(address_is_null) %0)
   ret void
 }
 
+; Function Attrs: nounwind
+define dso_local void @kor_list_reserve(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #0 {
+  %5 = getelementptr inbounds nuw i8, ptr %0, i64 16
+  %6 = load i64, ptr %5, align 8
+  %7 = icmp sgt i64 %1, %6
+  br i1 %7, label %8, label %22
+
+8:                                                ; preds = %4
+  %9 = icmp eq i64 %6, 0
+  %10 = select i1 %9, i64 8, i64 %6
+  br label %11
+
+11:                                               ; preds = %11, %8
+  %12 = phi i64 [ %10, %8 ], [ %14, %11 ]
+  %13 = icmp slt i64 %12, %1
+  %14 = shl nsw i64 %12, 1
+  br i1 %13, label %11, label %15
+
+15:                                               ; preds = %11
+  %16 = load ptr, ptr %0, align 8
+  %17 = shl i64 %12, 3
+  %18 = tail call ptr @realloc(ptr noundef %16, i64 noundef %17) #12
+  %19 = icmp eq ptr %18, null
+  br i1 %19, label %20, label %21
+
+20:                                               ; preds = %15
+  tail call fastcc void @kor_fail(ptr noundef nonnull @.kor.containers.str.18, ptr noundef %2, i32 noundef %3) #13
+  br label %21
+
+21:                                               ; preds = %15, %20
+  store ptr %18, ptr %0, align 8
+  store i64 %12, ptr %5, align 8
+  br label %22
+
+22:                                               ; preds = %21, %4
+  ret void
+}
+
 ; Function Attrs: alwaysinline nounwind
 define dso_local void @kor_list_release(ptr noundef %0) local_unnamed_addr #3 {
   %2 = icmp eq ptr %0, null

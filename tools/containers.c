@@ -232,6 +232,16 @@ static void kor_list_grow(KorList *list, long long need, const char *file, int l
     list->cap = capacity;
 }
 
+/* Подсказка по ёмкости: кодоген знает, что список наполняется в цикле
+ * с известным пределом, и просит место заранее — без этого список растёт
+ * удвоением и копирует ~2n элементов. */
+void kor_list_reserve(void *handle, long long capacity, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (capacity > list->cap) {
+        kor_list_grow(list, capacity, (const char *)file, line);
+    }
+}
+
 void KOR_HOT kor_list_release(void *handle) {
     KorList *list = (KorList *)handle;
     if (list == 0) {
