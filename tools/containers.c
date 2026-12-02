@@ -20,9 +20,9 @@
 typedef unsigned long long kor_size;
 
 #if defined(__clang__)
-#define KOR_HOT
+#define KOR_HOT __attribute__((always_inline))
 #else
-#define KOR_HOT
+#define KOR_HOT __attribute__((always_inline))
 #endif
 
 typedef struct KorStr {
@@ -62,6 +62,15 @@ extern kor_size fread(void *buffer, kor_size size, kor_size count, void *stream)
 extern kor_size fwrite(const void *buffer, kor_size size, kor_size count, void *stream);
 extern int fclose(void *stream);
 extern void *kor_str_new(void *data, long long len);
+extern void *kor_str_adopt(char *buffer, long long length, long long capacity);
+
+/* 1, если программа может исполняться в нескольких потоках (thread_start /
+ * task_start). Тело функции выдаёт кодогенератор korc: в однопоточных
+ * программах это константа 0, и оптимизатор убирает атомарные операции пула
+ * целиком. Объявлять флаг глобальной переменной нельзя: clang сворачивает её
+ * в константу ещё при генерации этого модуля, и в общем модуле получается
+ * повторное определение. */
+extern int kor_runtime_threaded(void);
 
 #define KOR_NUM 0
 #define KOR_FLOAT 1
@@ -180,7 +189,7 @@ void *kor_list_new(long long kind, long long capacity) {
     return list;
 }
 
-void kor_list_retain(void *handle) {
+void KOR_HOT kor_list_retain(void *handle) {
     KorList *list = (KorList *)handle;
     if (list != 0) {
         list->rc += 1;
@@ -216,7 +225,7 @@ static void kor_list_grow(KorList *list, long long need, const char *file, int l
     list->cap = capacity;
 }
 
-void kor_list_release(void *handle) {
+void KOR_HOT kor_list_release(void *handle) {
     KorList *list = (KorList *)handle;
     if (list == 0) {
         return;
@@ -235,6 +244,43 @@ void kor_list_release(void *handle) {
 long long KOR_HOT kor_list_len(void *handle) {
     KorList *list = (KorList *)handle;
     return list->len;
+}
+
+/* Специализации list<num>: компилятор знает тип элемента и зовёт их вместо
+ * общих версий. Нет ни проверки kind, ни счётчика ссылок на каждом элементе —
+ * ровно то, что делает шаблон vector<long long> в C++. */
+void KOR_HOT kor_list_append_num(void *handle, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (list->len == list->cap) {
+        kor_list_grow(list, list->len + 1, (const char *)file, line);
+    }
+    list->items[list->len] = value;
+    list->len += 1;
+}
+
+long long KOR_HOT kor_list_get_num(void *handle, long long index, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (index < 0 || index >= list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+    return list->items[index];
+}
+
+void KOR_HOT kor_list_set_num(void *handle, long long index, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (index < 0 || index >= list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+    list->items[index] = value;
+}
+
+long long KOR_HOT kor_list_pop_num(void *handle, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (list->len == 0) {
+        kor_fail("Cannot pop from an empty list.", (const char *)file, line);
+    }
+    list->len -= 1;
+    return list->items[list->len];
 }
 
 void KOR_HOT kor_list_append(void *handle, long long value, void *file, int line) {
@@ -276,7 +322,7 @@ void KOR_HOT kor_list_set(void *handle, long long index, long long value, void *
     }
 }
 
-void kor_list_insert(void *handle, long long index, long long value, void *file, int line) {
+void KOR_HOT kor_list_insert(void *handle, long long index, long long value, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (index < 0 || index > list->len) {
         kor_fail("List index is out of bounds.", (const char *)file, line);
@@ -298,7 +344,7 @@ void kor_list_insert(void *handle, long long index, long long value, void *file,
     }
 }
 
-void kor_list_remove(void *handle, long long index, void *file, int line) {
+void KOR_HOT kor_list_remove(void *handle, long long index, void *file, int line) {
     KorList *list = (KorList *)handle;
     kor_list_check(list, index, file, line);
     if (list->kind == KOR_STR) {
@@ -327,7 +373,7 @@ long long KOR_HOT kor_list_pop(void *handle, void *file, int line) {
     return list->items[list->len];
 }
 
-void kor_list_clear(void *handle) {
+void KOR_HOT kor_list_clear(void *handle) {
     KorList *list = (KorList *)handle;
     for (long long index = 0; index < list->len; index += 1) {
         kor_release_word(list->items[index], list->kind);
@@ -891,6 +937,9 @@ static long long kor_pool_left = 0;
 static volatile int kor_pool_lock = 0;
 
 static void kor_pool_enter(void) {
+    if (!kor_runtime_threaded()) {
+        return;
+    }
     while (__sync_lock_test_and_set(&kor_pool_lock, 1)) {
         while (kor_pool_lock) {
         }
@@ -898,6 +947,9 @@ static void kor_pool_enter(void) {
 }
 
 static void kor_pool_leave(void) {
+    if (!kor_runtime_threaded()) {
+        return;
+    }
     __sync_lock_release(&kor_pool_lock);
 }
 
@@ -939,7 +991,7 @@ void *kor_pool_alloc(long long size) {
     return header + 16;
 }
 
-void kor_pool_free(void *block) {
+void KOR_HOT kor_pool_free(void *block) {
     if (block == 0) {
         return;
     }

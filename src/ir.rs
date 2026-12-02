@@ -109,6 +109,8 @@ pub struct Emitter<'a> {
     loops: Vec<LoopInfo>,
     terminated: bool,
     current_function: String,
+    /// Программа запускает потоки — пул строк обязан брать глобальную блокировку.
+    uses_threads: bool,
 }
 
 /// Генерирует модуль LLVM IR для программы.
@@ -132,6 +134,7 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         loops: Vec::new(),
         terminated: false,
         current_function: String::new(),
+        uses_threads: false,
     };
 
     for declaration in &program.functions {
@@ -224,6 +227,16 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     out.push_str(&emitter.globals);
     out.push_str(&struct_types);
     out.push_str(&emitter.functions);
+    // Флаг для пула строк: однопоточная программа не платит за атомарные
+    // операции. Определение обязано быть здесь, в сгенерированном модуле:
+    // в containers.ll для него остаётся только вызов, а clang не может
+    // свернуть его в константу раньше времени.
+    let threaded = if emitter.uses_threads { 1 } else { 0 };
+    let _ = writeln!(
+        out,
+        "define i32 @kor_runtime_threaded() alwaysinline {{\nentry:\n  ret i32 {}\n}}",
+        threaded
+    );
     Ok(out)
 }
 
@@ -497,11 +510,17 @@ impl<'a> Emitter<'a> {
                 },
             );
             if ty.is_reference() {
-                self.scopes[0].ref_locals.push((slot.clone(), ty.clone()));
                 // Параметр — заимствованная ссылка: callee берёт своё владение.
-                let reg = self.reg();
-                self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-                self.emit_retain(&ty, &reg);
+                // Если параметр нигде не переприсваивается, владение не нужно:
+                // аргумент живёт у вызывающего весь вызов. Это снимает
+                // retain/release с каждого вызова и, что важнее, не мешает
+                // оптимизатору сворачивать линейную рекурсию в цикл.
+                if block_rebinds(&declaration.body, &parameter.name) {
+                    self.scopes[0].ref_locals.push((slot.clone(), ty.clone()));
+                    let reg = self.reg();
+                    self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
+                    self.emit_retain(&ty, &reg);
+                }
             }
         }
 
@@ -567,6 +586,11 @@ impl<'a> Emitter<'a> {
 
         let mut text = if is_main {
             format!("define {} @{}({}) {{\n", return_type, name, params.join(", "))
+        } else if block_calls(&declaration.body, &declaration.name) {
+            // Рекурсивную функцию не заставляем инлайнить: инлайн-копия мешает
+            // LLVM свернуть линейную рекурсию в цикл, и вызов уходит в глубину
+            // стека вместо одного прохода.
+            format!("define {} @{}({}) noinline {{\n", return_type, name, params.join(", "))
         } else {
             format!("define {} @{}({}) alwaysinline {{\n", return_type, name, params.join(", "))
         };
@@ -1750,9 +1774,14 @@ impl<'a> Emitter<'a> {
                     return Err(self.method_type_error(method, element, &value.ty, line));
                 }
                 let word = self.value_to_word(&value);
+                let target = if *element == Type::Num {
+                    "kor_list_append_num"
+                } else {
+                    "kor_list_append"
+                };
                 self.line(&format!(
-                    "call void @kor_list_append(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                    handle, word, line
+                    "call void @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    target, handle, word, line
                 ));
                 Ok(Self::void_value())
             }
@@ -1773,9 +1802,14 @@ impl<'a> Emitter<'a> {
                     return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
                 }
                 let word = self.reg();
+                let target = if *element == Type::Num {
+                    "kor_list_get_num"
+                } else {
+                    "kor_list_get"
+                };
                 self.line(&format!(
-                    "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                    word, handle, index.code, line
+                    "{} = call i64 @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    word, target, handle, index.code, line
                 ));
                 self.word_to_value(element, &word, line)
             }
@@ -1790,9 +1824,14 @@ impl<'a> Emitter<'a> {
                     return Err(self.method_type_error(method, element, &value.ty, line));
                 }
                 let word = self.value_to_word(&value);
+                let target = if *element == Type::Num {
+                    "kor_list_set_num"
+                } else {
+                    "kor_list_set"
+                };
                 self.line(&format!(
-                    "call void @kor_list_set(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
-                    handle, index.code, word, line
+                    "call void @{}(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                    target, handle, index.code, word, line
                 ));
                 Ok(Self::void_value())
             }
@@ -1828,9 +1867,14 @@ impl<'a> Emitter<'a> {
             "pop" => {
                 self.check_arity(method, args, 0, line)?;
                 let word = self.reg();
+                let target = if *element == Type::Num {
+                    "kor_list_pop_num"
+                } else {
+                    "kor_list_pop"
+                };
                 self.line(&format!(
-                    "{} = call i64 @kor_list_pop(ptr {}, ptr @.kor.file, i32 {})",
-                    word, handle, line
+                    "{} = call i64 @{}(ptr {}, ptr @.kor.file, i32 {})",
+                    word, target, handle, line
                 ));
                 let mut value = self.word_to_value(element, &word, line)?;
                 // pop отдаёт владение: элемент больше не принадлежит списку.
@@ -2085,9 +2129,14 @@ impl<'a> Emitter<'a> {
         let loop_depth = self.scopes.len() - 1;
         let item_slot = self.declare(var, (*element).clone(), false, line)?;
         let word = self.reg();
+        let target = if *element == Type::Num {
+            "kor_list_get_num"
+        } else {
+            "kor_list_get"
+        };
         self.line(&format!(
-            "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-            word, handle, index, line
+            "{} = call i64 @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+            word, target, handle, index, line
         ));
         let item = self.word_to_value(&element, &word, line)?;
         if element.is_reference() {
@@ -2469,9 +2518,14 @@ impl<'a> Emitter<'a> {
                                 .variable(name));
                         }
                         let word = self.reg();
+                        let target = if *element == Type::Num {
+                            "kor_list_get_num"
+                        } else {
+                            "kor_list_get"
+                        };
                         self.line(&format!(
-                            "{} = call i64 @kor_list_get(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                            word, handle, index.code, line
+                            "{} = call i64 @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                            word, target, handle, index.code, line
                         ));
                         self.word_to_value(&element, &word, *line)
                     }
@@ -3544,6 +3598,7 @@ impl<'a> Emitter<'a> {
                     .received(value.ty.name()));
             }
             let reg = self.reg();
+            self.uses_threads = true;
             self.line(&format!(
                 "{} = call i64 @kor_task_start(ptr @kor_{}, ptr {})",
                 reg, worker, value.code
@@ -3652,6 +3707,7 @@ impl<'a> Emitter<'a> {
                     .received(value.ty.name()));
             }
             let reg = self.reg();
+            self.uses_threads = true;
             self.line(&format!(
                 "{} = call i64 @kor_thread_start(ptr @kor_{}, ptr {})",
                 reg, worker, value.code
@@ -4976,6 +5032,105 @@ fn statement_returns_value(statement: &Stmt) -> bool {
             }
             None => false,
         },
+        _ => false,
+    }
+}
+
+/// Переприсваивается ли переменная `name` внутри блока (включая вложенные).
+/// Нужно, чтобы решить, можно ли передать ссылочный параметр как заимствованный:
+/// если параметр нигде не переприсваивается, функция отдаёт его без retain/release.
+/// Возврат параметра безопасен и без этого: `return` сам делает retain, как и
+/// любое сохранение в переменную, список или словарь.
+fn block_rebinds(block: &Block, name: &str) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::Assign { name: target, .. } => target == name,
+        Stmt::If {
+            branches,
+            else_block,
+            ..
+        } => {
+            branches
+                .iter()
+                .any(|(_, body)| block_rebinds(body, name))
+                || else_block
+                    .as_ref()
+                    .is_some_and(|body| block_rebinds(body, name))
+        }
+        Stmt::While { body, .. }
+        | Stmt::For { body, .. }
+        | Stmt::ForRange { body, .. } => block_rebinds(body, name),
+        Stmt::Try {
+            body, except_body, ..
+        } => block_rebinds(body, name) || block_rebinds(except_body, name),
+        _ => false,
+    })
+}
+
+/// Вызывается ли функция `name` где-то в блоке (то есть рекурсивна ли она).
+fn block_calls(block: &Block, name: &str) -> bool {
+    block
+        .statements
+        .iter()
+        .any(|statement| statement_calls(statement, name))
+}
+
+fn statement_calls(statement: &Stmt, name: &str) -> bool {
+    match statement {
+        Stmt::VarDecl { value, .. } => expr_calls(value, name),
+        Stmt::Assign { value, .. } => expr_calls(value, name),
+        Stmt::IndexAssign { index, value, .. } => {
+            expr_calls(index, name) || expr_calls(value, name)
+        }
+        Stmt::FieldAssign { value, .. } => expr_calls(value, name),
+        Stmt::If {
+            branches,
+            else_block,
+            ..
+        } => {
+            branches.iter().any(|(condition, body)| {
+                expr_calls(condition, name) || block_calls(body, name)
+            }) || else_block
+                .as_ref()
+                .is_some_and(|body| block_calls(body, name))
+        }
+        Stmt::While {
+            condition, body, ..
+        } => expr_calls(condition, name) || block_calls(body, name),
+        Stmt::For { iterable, body, .. } => {
+            expr_calls(iterable, name) || block_calls(body, name)
+        }
+        Stmt::ForRange {
+            start, end, body, ..
+        } => expr_calls(start, name) || expr_calls(end, name) || block_calls(body, name),
+        Stmt::Return { value, .. } => value.as_ref().is_some_and(|v| expr_calls(v, name)),
+        Stmt::Print { args, .. } => args.iter().any(|arg| expr_calls(arg, name)),
+        Stmt::Try {
+            body, except_body, ..
+        } => block_calls(body, name) || block_calls(except_body, name),
+        Stmt::ExprStmt { expr, .. } => expr_calls(expr, name),
+        Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Free { .. } => false,
+    }
+}
+
+fn expr_calls(expr: &Expr, name: &str) -> bool {
+    match expr {
+        Expr::Call { name: callee, args, .. } => {
+            callee == name || args.iter().any(|arg| expr_calls(arg, name))
+        }
+        Expr::Binary { left, right, .. } => {
+            expr_calls(left, name) || expr_calls(right, name)
+        }
+        Expr::Unary { operand, .. } => expr_calls(operand, name),
+        Expr::Alloc { size, .. } => expr_calls(size, name),
+        Expr::Index { index, .. } => expr_calls(index, name),
+        Expr::ListNew { capacity, .. } => capacity
+            .as_ref()
+            .is_some_and(|value| expr_calls(value, name)),
+        Expr::MethodCall {
+            receiver, args, ..
+        } => expr_calls(receiver, name) || args.iter().any(|arg| expr_calls(arg, name)),
+        Expr::Field { object, .. } => expr_calls(object, name),
+        Expr::StructNew { args, .. } => args.iter().any(|arg| expr_calls(arg, name)),
         _ => false,
     }
 }
