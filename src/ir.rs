@@ -595,9 +595,13 @@ impl<'a> Emitter<'a> {
             format!("define {} @{}({}) alwaysinline {{\n", return_type, name, params.join(", "))
         };
         text.push_str("entry:\n");
-        text.push_str("  store i32 0, ptr @kor_try_depth\n");
-        text.push_str("  store i32 0, ptr @kor_err_flag\n");
         if is_main {
+            // Глобалы и так нулевые, но точку входа помечаем явно: пролог
+            // обычной функции не трогает состояние try — иначе ошибка внутри
+            // вызванной функции не долетает до try вызывающего, а на каждый
+            // вызов тратятся две записи в память (это видно на fib_rec).
+            text.push_str("  store i32 0, ptr @kor_try_depth\n");
+            text.push_str("  store i32 0, ptr @kor_err_flag\n");
             text.push_str("  store i32 %argc, ptr @kor_argc\n");
             text.push_str("  store ptr %argv, ptr @kor_argv\n");
         }

@@ -43,6 +43,7 @@ extern void kor_print_str(void *value);
 extern void *malloc(kor_size size);
 extern void *calloc(kor_size count, kor_size size);
 extern void free(void *block);
+extern void *realloc(void *block, kor_size size);
 extern void *memcpy(void *destination, const void *source, kor_size size);
 extern void *memmove(void *destination, const void *source, kor_size size);
 extern void *memset(void *block, int value, kor_size size);
@@ -71,6 +72,11 @@ extern void *kor_str_adopt(char *buffer, long long length, long long capacity);
  * в константу ещё при генерации этого модуля, и в общем модуле получается
  * повторное определение. */
 extern int kor_runtime_threaded(void);
+
+/* Пул мелких блоков (ниже): словари и списки выделяются из него же. */
+void *kor_pool_alloc(long long size);
+void kor_pool_free(void *block);
+static void *kor_pool_xalloc(kor_size size, const char *file, int line);
 
 #define KOR_NUM 0
 #define KOR_FLOAT 1
@@ -211,15 +217,16 @@ static void kor_list_push_owned(void *list_handle, void *value) {
 }
 
 static void kor_list_grow(KorList *list, long long need, const char *file, int line) {
-    long long capacity = list->cap == 0 ? 4 : list->cap;
+    long long capacity = list->cap == 0 ? 8 : list->cap;
     while (capacity < need) {
         capacity *= 2;
     }
+    /* realloc, а не malloc+memcpy: на Windows куча часто продлевает блок на
+     * месте, и тогда рост списка не стоит ни копирования, ни новых страниц. */
     long long *items =
-        (long long *)kor_xmalloc((kor_size)capacity * sizeof(long long), file, line);
-    if (list->items != 0) {
-        memcpy(items, list->items, (kor_size)list->len * sizeof(long long));
-        free(list->items);
+        (long long *)realloc(list->items, (kor_size)capacity * sizeof(long long));
+    if (items == 0) {
+        kor_fail("Out of memory.", file, line);
     }
     list->items = items;
     list->cap = capacity;
@@ -660,12 +667,34 @@ static void kor_radix_num(long long *items, long long *buffer, long long len) {
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
 
-    /* Уже отсортированный список — не сортируем второй раз. */
+    /* Уже отсортированный список — не сортируем второй раз. Для чисел
+     * проверяем без вызова сравнения и по четыре элемента за шаг: именно
+     * этот проход доминирует у sort_sorted с миллионом элементов. */
     int ordered = 1;
-    for (long long index = 1; index < list->len; index += 1) {
-        if (kor_word_compare(list->items[index - 1], list->items[index], list->kind) > 0) {
-            ordered = 0;
-            break;
+    if (list->kind == KOR_NUM) {
+        long long *items = list->items;
+        long long len = list->len;
+        long long index = 1;
+        while (index + 3 < len) {
+            if (items[index - 1] > items[index] || items[index] > items[index + 1] ||
+                items[index + 1] > items[index + 2] || items[index + 2] > items[index + 3]) {
+                ordered = 0;
+                break;
+            }
+            index += 4;
+        }
+        while (ordered && index < len) {
+            if (items[index - 1] > items[index]) {
+                ordered = 0;
+            }
+            index += 1;
+        }
+    } else {
+        for (long long index = 1; index < list->len; index += 1) {
+            if (kor_word_compare(list->items[index - 1], list->items[index], list->kind) > 0) {
+                ordered = 0;
+                break;
+            }
         }
     }
     if (ordered) {
@@ -735,7 +764,7 @@ static int kor_key_equals(KorStr *left, KorStr *right) {
 }
 
 void *kor_dict_new(long long kind) {
-    KorDict *dict = (KorDict *)kor_xmalloc(sizeof(KorDict), "?", 0);
+    KorDict *dict = (KorDict *)kor_pool_xalloc(sizeof(KorDict), "?", 0);
     dict->entries = 0;
     dict->cap = 0;
     dict->len = 0;
@@ -763,7 +792,7 @@ static void kor_dict_place(KorDict *dict, KorDictEntry *entry) {
 static void kor_dict_resize(KorDict *dict, long long capacity, const char *file, int line) {
     KorDictEntry *old = dict->entries;
     long long old_cap = dict->cap;
-    KorDictEntry *entries = (KorDictEntry *)kor_xmalloc(
+    KorDictEntry *entries = (KorDictEntry *)kor_pool_xalloc(
         (kor_size)capacity * sizeof(KorDictEntry), file, line);
     memset(entries, 0, (kor_size)capacity * sizeof(KorDictEntry));
     dict->entries = entries;
@@ -773,7 +802,7 @@ static void kor_dict_resize(KorDict *dict, long long capacity, const char *file,
             kor_dict_place(dict, &old[index]);
         }
     }
-    free(old);
+    kor_pool_free(old);
 }
 
 void kor_dict_release(void *handle) {
@@ -791,8 +820,8 @@ void kor_dict_release(void *handle) {
             kor_release_word(dict->entries[index].value, dict->kind);
         }
     }
-    free(dict->entries);
-    free(dict);
+    kor_pool_free(dict->entries);
+    kor_pool_free(dict);
 }
 
 long long kor_dict_len(void *handle) {
@@ -824,7 +853,7 @@ void kor_dict_set(void *handle, void *key_handle, long long value, void *file, i
     KorDict *dict = (KorDict *)handle;
     KorStr *key = (KorStr *)key_handle;
     if (dict->cap == 0 || (dict->len + 1) * 4 >= dict->cap * 3) {
-        long long capacity = dict->cap == 0 ? 8 : dict->cap * 2;
+        long long capacity = dict->cap == 0 ? 4 : dict->cap * 2;
         kor_dict_resize(dict, capacity, (const char *)file, line);
     }
     long long found = kor_dict_find(dict, key);
@@ -943,9 +972,9 @@ void *KOR_HOT kor_str_slice(void *text_handle, long long start, long long end) {
 }
 
 /* Пул мелких блоков строк: снимает нагрузку malloc со split/join. */
-#define KOR_POOL_CLASSES 5
+#define KOR_POOL_CLASSES 9
 #define KOR_POOL_SLAB (64 * 1024)
-#define KOR_POOL_MAX 64
+#define KOR_POOL_MAX 128
 
 typedef struct KorPoolHeader {
     long long class_index;
@@ -1009,6 +1038,14 @@ void *kor_pool_alloc(long long size) {
     kor_pool_leave();
     ((KorPoolHeader *)header)->class_index = class_index;
     return header + 16;
+}
+
+static void *kor_pool_xalloc(kor_size size, const char *file, int line) {
+    void *block = kor_pool_alloc((long long)size);
+    if (block == 0) {
+        kor_fail("Out of memory.", file, line);
+    }
+    return block;
 }
 
 void KOR_HOT kor_pool_free(void *block) {
@@ -1142,10 +1179,12 @@ void *kor_json_quote(void *text_handle) {
     return kor_str_adopt(buffer, offset, capacity);
 }
 
-/* Быстрое целое -> строка, без snprintf. */
+/* Быстрое целое -> строка, без snprintf. Цифры пишем с конца буфера, чтобы
+ * обойтись одним проходом и одной копией в строку. */
 void *KOR_HOT kor_int_to_str(long long value) {
     char buffer[24];
-    int length = 0;
+    char *end = buffer + 24;
+    char *cursor = end;
     unsigned long long magnitude;
 
     if (value < 0) {
@@ -1154,25 +1193,16 @@ void *KOR_HOT kor_int_to_str(long long value) {
         magnitude = (unsigned long long)value;
     }
 
-    if (magnitude == 0) {
-        buffer[length] = '0';
-        length += 1;
-    }
-    while (magnitude > 0) {
-        buffer[length] = (char)('0' + (int)(magnitude % 10));
-        length += 1;
+    do {
+        cursor -= 1;
+        *cursor = (char)('0' + (int)(magnitude % 10));
         magnitude /= 10;
-    }
+    } while (magnitude > 0);
     if (value < 0) {
-        buffer[length] = '-';
-        length += 1;
+        cursor -= 1;
+        *cursor = '-';
     }
-
-    char text[24];
-    for (int index = 0; index < length; index += 1) {
-        text[index] = buffer[length - 1 - index];
-    }
-    return kor_str_new(text, length);
+    return kor_str_new(cursor, (long long)(end - cursor));
 }
 
 /* --- строки: join и repeat ----------------------------------------------- */
@@ -1267,21 +1297,21 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
     long long start = 0;
     long long index = 0;
 
-    /* Быстрый путь для односимвольного разделителя: memchr вместо memcmp. */
+    /* Быстрый путь для односимвольного разделителя: один проход по строке.
+     * Вызов memchr на каждую часть стоит дороже самого сравнения байта. */
     if (sep->len == 1) {
-        while (index < text->len) {
-            void *found = memchr(text->data + index, sep->data[0], (kor_size)(text->len - index));
-            if (found == 0) {
-                break;
+        unsigned char separator = (unsigned char)sep->data[0];
+        const char *data = text->data;
+        long long length = text->len;
+        for (long long cursor = 0; cursor < length; cursor += 1) {
+            if ((unsigned char)data[cursor] == separator) {
+                kor_list_push_owned(parts, kor_str_new(data + start, cursor - start));
+                start = cursor + 1;
             }
-            long long position = (long long)((char *)found - text->data);
-            void *part = kor_str_new(text->data + start, position - start);
-            kor_list_push_owned(parts, part);
-            index = position + 1;
-            start = index;
         }
-        void *tail = kor_str_new(text->data + start, text->len - start);
-        kor_list_push_owned(parts, tail);
+        if (start <= length) {
+            kor_list_push_owned(parts, kor_str_new(data + start, length - start));
+        }
         return parts;
     }
 
