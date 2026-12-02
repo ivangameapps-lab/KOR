@@ -888,6 +888,21 @@ static void kor_dict_resize(KorDict *dict, long long capacity, const char *file,
     }
 }
 
+/* Вставка с передачей владения: ключ и значение уже наши, retain/release не
+ * нужны (парсер json создаёт их тут же). */
+static void kor_dict_insert_owned(KorDict *dict, KorStr *key, long long value, void *file, int line) {
+    if (dict->cap == 0 || (dict->len + 1) * 4 >= dict->cap * 3) {
+        long long capacity = dict->cap == 0 ? 4 : dict->cap * 2;
+        kor_dict_resize(dict, capacity, (const char *)file, line);
+    }
+    KorDictEntry entry;
+    entry.key = key;
+    entry.hash = (unsigned int)kor_hash_key(key);
+    entry.value = value;
+    entry.state = 1;
+    kor_dict_place(dict, &entry);
+    dict->len += 1;
+}
 void kor_dict_release(void *handle) {
     KorDict *dict = (KorDict *)handle;
     if (dict == 0) {
@@ -1805,9 +1820,7 @@ void *kor_json_parse_native(void *text_handle, void *file, int line) {
             value = kor_str_new(data + value_start, value_end - value_start);
         }
 
-        kor_dict_set(result, key, (long long)(kor_size)value, file, line);
-        kor_str_release(key);
-        kor_str_release(value);
+        kor_dict_insert_owned(result, (KorStr *)key, (long long)(kor_size)value, file, line);
     }
 
     return result;
