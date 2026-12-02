@@ -3150,6 +3150,14 @@ impl<'a> Emitter<'a> {
 
     /// Проверка деления на ноль.
     fn check_zero(&mut self, ty: Type, code: &str, line: usize) {
+        // Литерал-делитель, заведомо не равный нулю, проверять не нужно.
+        if ty == Type::Num {
+            if let Ok(value) = code.trim().parse::<i64>() {
+                if value != 0 {
+                    return;
+                }
+            }
+        }
         let reg = self.reg();
         match ty {
             Type::Num => self.line(&format!("{} = icmp eq i64 {}, 0", reg, code)),
