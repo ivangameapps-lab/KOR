@@ -810,9 +810,9 @@ void kor_list_sort(void *handle) {
 
 typedef struct KorDictEntry {
     KorStr *key;
-    unsigned long long hash;
     long long value;
-    long long state; /* 0 — пусто, 1 — занято, 2 — удалено */
+    unsigned int hash;  /* младшие 32 бита хеша: запись 32 -> 24 байта */
+    unsigned int state; /* 0 — пусто, 1 — занято, 2 — удалено */
 } KorDictEntry;
 
 typedef struct KorDict {
@@ -863,7 +863,7 @@ void kor_dict_retain(void *handle) {
 
 static void kor_dict_place(KorDict *dict, KorDictEntry *entry) {
     unsigned long long mask = (unsigned long long)dict->cap - 1;
-    unsigned long long index = entry->hash & mask;
+    unsigned long long index = (unsigned long long)entry->hash & mask;
     while (dict->entries[index].state == 1) {
         index = (index + 1) & mask;
     }
@@ -927,7 +927,7 @@ static long long kor_dict_find(KorDict *dict, KorStr *key) {
         if (entry->state == 0) {
             return -1;
         }
-        if (entry->state == 1 && entry->hash == hash && kor_key_equals(entry->key, key)) {
+        if (entry->state == 1 && entry->hash == (unsigned int)hash && kor_key_equals(entry->key, key)) {
             return (long long)index;
         }
         index = (index + 1) & mask;
@@ -950,7 +950,7 @@ void kor_dict_set(void *handle, void *key_handle, long long value, void *file, i
     }
     KorDictEntry entry;
     entry.key = key;
-    entry.hash = kor_hash_key(key);
+    entry.hash = (unsigned int)kor_hash_key(key);
     entry.value = value;
     entry.state = 1;
     kor_str_retain(key);
