@@ -72,3 +72,34 @@ C++: 16 побед, 13 ничьих, 20 поражений. Rust: 21 / 6 / 22.
 * 02.12: батл №4 (50 задач), все суммы сходятся. Исправлен баг кодогена
   (временная строка из `+=` внутри ветки if), `s += a+b+c` без временной
   строки — builder 8.3 → 1.6 мс (быстрее C++).
+
+## Как продолжить (для новой сессии)
+
+1. Прочитать этот файл и `bench/RESULTS.md` — там актуальная таблица.
+2. Собрать всё:
+   `korc compile bench\bench4.kor`
+   `clang++ -O3 -fwrapv -std=c++17 bench\bench4.cpp -o bench\bench4_cpp.exe`
+   `rustc -O bench\bench4.rs -o bench\bench4_rs.exe`
+3. Прогнать: `powershell -ExecutionPolicy Bypass -File bench\bench4_run.ps1 -Runs 5`.
+4. Взять худший разрыв и починить его в рантайме/кодогене (не в тесте).
+   Проверять: контрольные суммы должны совпасть, старые батлы (bench2/bench3)
+   не должны замедлиться.
+5. Коммит после каждого шага, таблицу обновлять в `bench/RESULTS.md`.
+
+### Где что лежит
+
+* `src/ir.rs` — кодоген: `emit_builtin` (встроенные функции), `emit_list_method`
+  (методы списка), идиомы циклов (`append_loop_hint`, `repeat_append_loop`,
+  `fill_range_loop`), `emit_slice_length`.
+* `tools/containers.c` — весь рантайм контейнеров и строк (после правки —
+  `tools/gen-containers.ps1`, он пересобирает `src/containers.ll`).
+* `src/runtime.rs` — строковые примитивы на LLVM IR (kor_str_new/len/eq/...).
+
+### Известные ловушки
+
+* `containers.c` собирается clang 22: объявления функций должны быть до
+  использования, иначе генерация IR падает.
+* Файлы в репозитории с CRLF; массовые замены в PowerShell делать после
+  нормализации к LF, иначе замена молча не срабатывает.
+* `run_all.ps1` / `bench4_run.ps1` должны быть с BOM, иначе PowerShell 5
+  ломает кириллицу.
