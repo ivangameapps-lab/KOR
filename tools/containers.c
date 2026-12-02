@@ -1314,7 +1314,20 @@ void *KOR_HOT kor_str_repeat(void *text_handle, long long times, void *file, int
     if (times < 0) {
         times = 0;
     }
+    /* Один раз — это та же строка: отдаём её с ещё одной ссылкой, копию
+     * сделает первый же += (в рантайме copy-on-write по rc). */
+    if (times == 1) {
+        kor_str_retain(text);
+        return text;
+    }
     long long total = text->len * times;
+    if (total <= 128) {
+        char small[129];
+        for (long long index = 0; index < times; index += 1) {
+            memcpy(small + index * text->len, text->data, (kor_size)text->len);
+        }
+        return kor_str_new(small, total);
+    }
     char *buffer = (char *)kor_xmalloc((kor_size)total + 1, (const char *)file, line);
     for (long long index = 0; index < times; index += 1) {
         memcpy(buffer + index * text->len, text->data, (kor_size)text->len);
@@ -1685,8 +1698,12 @@ static void kor_json_put(char *buffer, long long *offset, KorStr *text) {
 
 void *kor_json_build_native(void *dict_handle, void *file, int line) {
     KorDict *dict = (KorDict *)dict_handle;
-    long long capacity = 64;
-    char *buffer = (char *)kor_xmalloc((kor_size)capacity, file, line);
+    /* Мелкий JSON собираем в стековый буфер и отдаём kor_str_new: одна
+     * аллокация вместо malloc + структуры строки. */
+    char local_buffer[256];
+    int heap_buffer = 0;
+    long long capacity = (long long)sizeof(local_buffer);
+    char *buffer = local_buffer;
     long long offset = 0;
     buffer[offset++] = '{';
     int first = 1;
@@ -1700,7 +1717,10 @@ void *kor_json_build_native(void *dict_handle, void *file, int line) {
             long long bigger = capacity * 2;
             char *next = (char *)kor_xmalloc((kor_size)bigger, file, line);
             memcpy(next, buffer, (kor_size)offset);
-            free(buffer);
+            if (heap_buffer) {
+                free(buffer);
+            }
+            heap_buffer = 1;
             buffer = next;
             capacity = bigger;
         }
@@ -1712,6 +1732,8 @@ void *kor_json_build_native(void *dict_handle, void *file, int line) {
     }
 
     buffer[offset++] = '}';
-    char *result_buffer = buffer;
-    return kor_str_adopt(result_buffer, offset, capacity);
+    if (!heap_buffer) {
+        return kor_str_new(buffer, offset);
+    }
+    return kor_str_adopt(buffer, offset, capacity);
 }

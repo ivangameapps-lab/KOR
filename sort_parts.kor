@@ -1,0 +1,16 @@
+fc main() -> void {
+    num:limit = 50000
+    num:t0 = clock_us()
+    list<str>:parts = list<str>()
+    num:seed = 7
+    num:index = 0
+    while index < limit {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        parts.append(str_repeat("k", 1) + to_str(seed))
+        index += 1
+    }
+    num:t1 = clock_us()
+    sort(parts)
+    num:t2 = clock_us()
+    print("build " + to_str(t1 - t0) + " sort " + to_str(t2 - t1) + " " + to_str(len(parts[limit / 2])))
+}
