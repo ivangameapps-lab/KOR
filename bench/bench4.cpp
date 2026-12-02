@@ -196,7 +196,7 @@ static i64 t_find(i64 n) {
     string haystack;
     for (int i = 0; i < 100; ++i) haystack += "abcdefghij";
     i64 total = 0;
-    for (i64 i = 0; i < n; ++i) total += (i64)haystack.find("jkl") + 1;
+    for (i64 i = 0; i < n; ++i) { string needle = to_string(i % 10) + "jkl"; total += (i64)haystack.find(needle) + 1; }
     return total;
 }
 

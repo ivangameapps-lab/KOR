@@ -16,3 +16,4 @@
 !src/subprocess.linux.ll
 !src/cli.windows.ll
 !src/cli.linux.ll
+*.pdb

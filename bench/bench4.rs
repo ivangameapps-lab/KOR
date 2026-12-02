@@ -195,7 +195,7 @@ fn t_trim(n: u64) -> u64 {
 fn t_find(n: u64) -> u64 {
     let haystack = "abcdefghij".repeat(100);
     let mut total = 0u64;
-    for _ in 0..n { total += haystack.find("jkl").map(|p| p as u64 + 1).unwrap_or(0); }
+    for i in 0..n { let needle = format!("{}jkl", i % 10); total += haystack.find(&needle).map(|p| p as u64 + 1).unwrap_or(0); }
     total
 }
 

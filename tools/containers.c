@@ -1007,7 +1007,23 @@ static long long kor_find_bytes(
             return -1;
         }
         index = (long long)(hit - text);
-        if (memcmp(text + index, needle, (kor_size)needle_len) == 0) {
+        /* Короткие иглы сравниваем без вызова memcmp: кандидатов бывает
+         * много, и вызов на каждого дороже самого сравнения. */
+        const char *candidate = text + index;
+        int same = 0;
+        if (needle_len == 1) {
+            same = 1;
+        } else if (needle_len == 2) {
+            same = candidate[1] == needle[1];
+        } else if (needle_len == 3) {
+            same = candidate[1] == needle[1] && candidate[2] == needle[2];
+        } else if (needle_len == 4) {
+            same = candidate[1] == needle[1] && candidate[2] == needle[2] &&
+                   candidate[3] == needle[3];
+        } else {
+            same = memcmp(candidate, needle, (kor_size)needle_len) == 0;
+        }
+        if (same) {
             return index;
         }
         index += 1;

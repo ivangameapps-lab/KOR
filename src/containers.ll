@@ -3308,51 +3308,113 @@ define dso_local i64 @kor_str_find(ptr noundef readonly captures(none) %0, ptr n
   %6 = load ptr, ptr %1, align 8
   %7 = getelementptr inbounds nuw i8, ptr %1, i64 8
   %8 = load i64, ptr %7, align 8
-  %9 = icmp eq i64 %8, 0
-  br i1 %9, label %10, label %12
+  %9 = tail call fastcc i64 @kor_find_bytes(ptr noundef %3, i64 noundef %5, ptr noundef %6, i64 noundef %8, i64 noundef 0) #13
+  ret i64 %9
+}
 
-10:                                               ; preds = %2
-  %11 = ashr i64 %5, 63
-  br label %37
+; Function Attrs: nounwind
+define internal fastcc i64 @kor_find_bytes(ptr noundef %0, i64 noundef %1, ptr noundef %2, i64 noundef %3, i64 noundef %4) unnamed_addr #0 {
+  %6 = tail call i64 @llvm.smax.i64(i64 %4, i64 0)
+  %7 = icmp eq i64 %3, 0
+  %8 = icmp sgt i64 %6, %1
+  br i1 %7, label %9, label %11
 
-12:                                               ; preds = %2
-  %13 = icmp slt i64 %5, 0
-  %14 = icmp sgt i64 %8, %5
-  %15 = or i1 %13, %14
-  br i1 %15, label %37, label %16
+9:                                                ; preds = %5
+  %10 = select i1 %8, i64 -1, i64 %6
+  br label %71
 
-16:                                               ; preds = %12
-  %17 = sub nsw i64 %5, %8
-  %18 = load i8, ptr %6, align 1
-  %19 = zext i8 %18 to i32
-  %20 = add nuw i64 %17, 1
-  %21 = ptrtoint ptr %3 to i64
-  br label %22
+11:                                               ; preds = %5
+  %12 = sub nsw i64 %1, %6
+  %13 = icmp sgt i64 %3, %12
+  %14 = select i1 %8, i1 true, i1 %13
+  br i1 %14, label %71, label %15
 
-22:                                               ; preds = %34, %16
-  %23 = phi i64 [ 0, %16 ], [ %35, %34 ]
-  %24 = getelementptr inbounds i8, ptr %3, i64 %23
-  %25 = sub i64 %20, %23
-  %26 = tail call ptr @memchr(ptr noundef %24, i32 noundef %19, i64 noundef %25) #12
-  %27 = icmp eq ptr %26, null
-  br i1 %27, label %37, label %28
+15:                                               ; preds = %11
+  %16 = sub nsw i64 %1, %3
+  %17 = load i8, ptr %2, align 1
+  %18 = zext i8 %17 to i32
+  %19 = add i64 %16, 1
+  %20 = ptrtoint ptr %0 to i64
+  %21 = getelementptr inbounds nuw i8, ptr %2, i64 1
+  %22 = getelementptr inbounds nuw i8, ptr %2, i64 2
+  %23 = getelementptr inbounds nuw i8, ptr %2, i64 3
+  %24 = icmp sgt i64 %6, %16
+  br i1 %24, label %71, label %25
 
-28:                                               ; preds = %22
-  %29 = ptrtoint ptr %26 to i64
-  %30 = sub i64 %29, %21
-  %31 = getelementptr inbounds i8, ptr %3, i64 %30
-  %32 = tail call i32 @memcmp(ptr noundef %31, ptr noundef nonnull %6, i64 noundef %8) #12
-  %33 = icmp eq i32 %32, 0
-  br i1 %33, label %37, label %34
+25:                                               ; preds = %15, %68
+  %26 = phi i64 [ %69, %68 ], [ %6, %15 ]
+  %27 = getelementptr inbounds i8, ptr %0, i64 %26
+  %28 = sub i64 %19, %26
+  %29 = tail call ptr @memchr(ptr noundef %27, i32 noundef %18, i64 noundef %28) #12
+  %30 = icmp eq ptr %29, null
+  br i1 %30, label %71, label %31
 
-34:                                               ; preds = %28
-  %35 = add nsw i64 %30, 1
-  %36 = icmp slt i64 %30, %17
-  br i1 %36, label %22, label %37
+31:                                               ; preds = %25
+  %32 = ptrtoint ptr %29 to i64
+  %33 = sub i64 %32, %20
+  %34 = getelementptr inbounds i8, ptr %0, i64 %33
+  switch i64 %3, label %65 [
+    i64 1, label %71
+    i64 2, label %35
+    i64 3, label %40
+    i64 4, label %50
+  ]
 
-37:                                               ; preds = %22, %28, %34, %10, %12
-  %38 = phi i64 [ %11, %10 ], [ -1, %12 ], [ -1, %22 ], [ -1, %34 ], [ %30, %28 ]
-  ret i64 %38
+35:                                               ; preds = %31
+  %36 = getelementptr inbounds nuw i8, ptr %34, i64 1
+  %37 = load i8, ptr %36, align 1
+  %38 = load i8, ptr %21, align 1
+  %39 = icmp eq i8 %37, %38
+  br i1 %39, label %71, label %68
+
+40:                                               ; preds = %31
+  %41 = getelementptr inbounds nuw i8, ptr %34, i64 1
+  %42 = load i8, ptr %41, align 1
+  %43 = load i8, ptr %21, align 1
+  %44 = icmp eq i8 %42, %43
+  br i1 %44, label %45, label %68
+
+45:                                               ; preds = %40
+  %46 = getelementptr inbounds nuw i8, ptr %34, i64 2
+  %47 = load i8, ptr %46, align 1
+  %48 = load i8, ptr %22, align 1
+  %49 = icmp eq i8 %47, %48
+  br i1 %49, label %71, label %68
+
+50:                                               ; preds = %31
+  %51 = getelementptr inbounds nuw i8, ptr %34, i64 1
+  %52 = load i8, ptr %51, align 1
+  %53 = load i8, ptr %21, align 1
+  %54 = icmp eq i8 %52, %53
+  br i1 %54, label %55, label %68
+
+55:                                               ; preds = %50
+  %56 = getelementptr inbounds nuw i8, ptr %34, i64 2
+  %57 = load i8, ptr %56, align 1
+  %58 = load i8, ptr %22, align 1
+  %59 = icmp eq i8 %57, %58
+  br i1 %59, label %60, label %68
+
+60:                                               ; preds = %55
+  %61 = getelementptr inbounds nuw i8, ptr %34, i64 3
+  %62 = load i8, ptr %61, align 1
+  %63 = load i8, ptr %23, align 1
+  %64 = icmp eq i8 %62, %63
+  br i1 %64, label %71, label %68
+
+65:                                               ; preds = %31
+  %66 = tail call i32 @memcmp(ptr noundef %34, ptr noundef nonnull %2, i64 noundef %3) #12
+  %67 = icmp eq i32 %66, 0
+  br i1 %67, label %71, label %68
+
+68:                                               ; preds = %50, %55, %40, %65, %35, %60, %45
+  %69 = add nsw i64 %33, 1
+  %70 = icmp slt i64 %33, %16
+  br i1 %70, label %25, label %71
+
+71:                                               ; preds = %45, %60, %35, %65, %68, %25, %31, %15, %11, %9
+  %72 = phi i64 [ %10, %9 ], [ -1, %11 ], [ -1, %15 ], [ %33, %31 ], [ %33, %45 ], [ %33, %60 ], [ %33, %35 ], [ -1, %25 ], [ -1, %68 ], [ %33, %65 ]
+  ret i64 %72
 }
 
 ; Function Attrs: nounwind
@@ -4728,53 +4790,8 @@ define dso_local i64 @kor_str_find_from(ptr noundef readonly captures(none) %0, 
   %7 = load ptr, ptr %1, align 8
   %8 = getelementptr inbounds nuw i8, ptr %1, i64 8
   %9 = load i64, ptr %8, align 8
-  %10 = tail call i64 @llvm.smax.i64(i64 %2, i64 0)
-  %11 = icmp eq i64 %9, 0
-  %12 = icmp sgt i64 %10, %6
-  br i1 %11, label %13, label %15
-
-13:                                               ; preds = %3
-  %14 = select i1 %12, i64 -1, i64 %10
-  br label %40
-
-15:                                               ; preds = %3
-  %16 = sub nsw i64 %6, %10
-  %17 = icmp sgt i64 %9, %16
-  %18 = select i1 %12, i1 true, i1 %17
-  br i1 %18, label %40, label %19
-
-19:                                               ; preds = %15
-  %20 = sub nsw i64 %6, %9
-  %21 = load i8, ptr %7, align 1
-  %22 = zext i8 %21 to i32
-  %23 = add nuw i64 %20, 1
-  %24 = ptrtoint ptr %4 to i64
-  br label %25
-
-25:                                               ; preds = %37, %19
-  %26 = phi i64 [ %10, %19 ], [ %38, %37 ]
-  %27 = getelementptr inbounds i8, ptr %4, i64 %26
-  %28 = sub i64 %23, %26
-  %29 = tail call ptr @memchr(ptr noundef %27, i32 noundef %22, i64 noundef %28) #12
-  %30 = icmp eq ptr %29, null
-  br i1 %30, label %40, label %31
-
-31:                                               ; preds = %25
-  %32 = ptrtoint ptr %29 to i64
-  %33 = sub i64 %32, %24
-  %34 = getelementptr inbounds i8, ptr %4, i64 %33
-  %35 = tail call i32 @memcmp(ptr noundef %34, ptr noundef nonnull %7, i64 noundef %9) #12
-  %36 = icmp eq i32 %35, 0
-  br i1 %36, label %40, label %37
-
-37:                                               ; preds = %31
-  %38 = add nsw i64 %33, 1
-  %39 = icmp slt i64 %33, %20
-  br i1 %39, label %25, label %40
-
-40:                                               ; preds = %25, %31, %37, %13, %15
-  %41 = phi i64 [ %14, %13 ], [ -1, %15 ], [ %33, %31 ], [ -1, %25 ], [ -1, %37 ]
-  ret i64 %41
+  %10 = tail call fastcc i64 @kor_find_bytes(ptr noundef %4, i64 noundef %6, ptr noundef %7, i64 noundef %9, i64 noundef %2) #13
+  ret i64 %10
 }
 
 ; Function Attrs: nounwind
