@@ -1060,6 +1060,16 @@ void *kor_str_append_repeated(void *text_handle, long long byte, long long times
     void *fresh = kor_str_new(text->data, text->len);
     return kor_str_append_repeated(fresh, byte, times);
 }
+/* Один байт строки как строка длины 1: без него любой посимвольный разбор
+ * вынужден звать str_slice и аллоцировать на каждый символ. */
+void *KOR_HOT kor_str_char(void *text_handle, long long index) {
+    KorStr *text = (KorStr *)text_handle;
+    if (index < 0 || index >= text->len) {
+        return kor_str_new("", 0);
+    }
+    return kor_str_new(text->data + index, 1);
+}
+
 void *KOR_HOT kor_str_slice(void *text_handle, long long start, long long end) {
     KorStr *text = (KorStr *)text_handle;
     if (start < 0) {

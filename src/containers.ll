@@ -3456,6 +3456,32 @@ define dso_local ptr @kor_str_append_repeated(ptr noundef %0, i64 noundef %1, i6
 
 
 ; Function Attrs: alwaysinline nounwind
+define dso_local ptr @kor_str_char(ptr noundef readonly captures(none) %0, i64 noundef %1) local_unnamed_addr #3 {
+  %3 = icmp slt i64 %1, 0
+  br i1 %3, label %8, label %4
+
+4:                                                ; preds = %2
+  %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %6 = load i64, ptr %5, align 8
+  %7 = icmp slt i64 %1, %6
+  br i1 %7, label %10, label %8
+
+8:                                                ; preds = %4, %2
+  %9 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.8, i64 noundef 0) #12
+  br label %14
+
+10:                                               ; preds = %4
+  %11 = load ptr, ptr %0, align 8
+  %12 = getelementptr inbounds nuw i8, ptr %11, i64 %1
+  %13 = tail call ptr @kor_str_new(ptr noundef %12, i64 noundef 1) #12
+  br label %14
+
+14:                                               ; preds = %10, %8
+  %15 = phi ptr [ %9, %8 ], [ %13, %10 ]
+  ret ptr %15
+}
+
+; Function Attrs: alwaysinline nounwind
 define dso_local ptr @kor_str_slice(ptr noundef readonly captures(none) %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #3 {
   %4 = tail call i64 @llvm.smax.i64(i64 %1, i64 0)
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8

@@ -401,7 +401,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "json_quote" | "json_parse_native" | "json_build_native" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_char" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "json_quote" | "json_parse_native" | "json_build_native" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -4751,6 +4751,46 @@ impl<'a> Emitter<'a> {
                 ty: Type::Num,
                 code: reg,
                 owned: false,
+            });
+        }
+
+        if name == "str_char" {
+            if args.len() != 2 {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "str_char принимает строку и индекс",
+                        line,
+                    )
+                    .expected("2 аргумента")
+                    .received(format!("{} аргументов", args.len())));
+            }
+            let text = self.emit_expr_as(&args[0], &Type::Str)?;
+            if text.ty != Type::Str {
+                return Err(self
+                    .error(ErrorKind::Type, "str_char принимает строку", line)
+                    .expected("str")
+                    .received(text.ty.name()));
+            }
+            if text.owned {
+                self.temps.push((text.code.clone(), text.ty.clone()));
+            }
+            let index = self.emit_expr_as(&args[1], &Type::Num)?;
+            if index.ty != Type::Num {
+                return Err(self
+                    .error(ErrorKind::Type, "Индекс str_char должен быть числом", line)
+                    .expected("num")
+                    .received(index.ty.name()));
+            }
+            let reg = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_str_char(ptr {}, i64 {})",
+                reg, text.code, index.code
+            ));
+            return Ok(Value {
+                ty: Type::Str,
+                code: reg,
+                owned: true,
             });
         }
 

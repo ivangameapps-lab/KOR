@@ -355,10 +355,11 @@ fc t_replace(num:n) -> num {
         str:out = ""
         num:k = 0
         while k < len(text) {
-            if str_slice(text, k, k + 1) == "-" {
+            str:c = str_char(text, k)
+            if c == "-" {
                 out += "_"
             } else {
-                out += str_slice(text, k, k + 1)
+                out += c
             }
             k += 1
         }
