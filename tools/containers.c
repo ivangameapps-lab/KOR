@@ -291,6 +291,37 @@ void KOR_HOT kor_list_set_num(void *handle, long long index, long long value, vo
     list->items[index] = value;
 }
 
+void KOR_HOT kor_list_insert_num(void *handle, long long index, long long value, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (index < 0 || index > list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+    if (list->len == list->cap) {
+        kor_list_grow(list, list->len + 1, (const char *)file, line);
+    }
+    if (index < list->len) {
+        memmove(
+            list->items + index + 1,
+            list->items + index,
+            (kor_size)(list->len - index) * sizeof(long long));
+    }
+    list->items[index] = value;
+    list->len += 1;
+}
+
+void KOR_HOT kor_list_remove_num(void *handle, long long index, void *file, int line) {
+    KorList *list = (KorList *)handle;
+    if (index < 0 || index >= list->len) {
+        kor_fail("List index is out of bounds.", (const char *)file, line);
+    }
+    if (index + 1 < list->len) {
+        memmove(
+            list->items + index,
+            list->items + index + 1,
+            (kor_size)(list->len - index - 1) * sizeof(long long));
+    }
+    list->len -= 1;
+}
 long long KOR_HOT kor_list_pop_num(void *handle, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (list->len == 0) {

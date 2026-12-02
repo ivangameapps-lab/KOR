@@ -1780,6 +1780,56 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// `len(str_slice(s, a, b))` — длина зажатого среза без создания строки.
+    /// Возвращает None, если аргумент не является вызовом str_slice.
+    fn emit_slice_length(&mut self, expr: &Expr) -> Result<Option<Value>, KorError> {
+        let (slice_args, slice_line) = match expr {
+            Expr::Call { name, args, line } if name == "str_slice" && args.len() == 3 => {
+                (args, *line)
+            }
+            _ => return Ok(None),
+        };
+        let text = self.emit_expr_as(&slice_args[0], &Type::Str)?;
+        if text.ty != Type::Str {
+            return Ok(None);
+        }
+        if text.owned {
+            self.temps.push((text.code.clone(), text.ty.clone()));
+        }
+        let start = self.emit_expr_as(&slice_args[1], &Type::Num)?;
+        let end = self.emit_expr_as(&slice_args[2], &Type::Num)?;
+        if start.ty != Type::Num || end.ty != Type::Num {
+            return Ok(None);
+        }
+        let length = self.reg();
+        self.line(&format!("{} = call i64 @kor_str_len(ptr {})", length, text.code));
+        let negative = self.reg();
+        self.line(&format!("{} = icmp slt i64 {}, 0", negative, start.code));
+        let low = self.reg();
+        self.line(&format!("{} = select i1 {}, i64 0, i64 {}", low, negative, start.code));
+        let too_big = self.reg();
+        self.line(&format!("{} = icmp sgt i64 {}, {}", too_big, low, length));
+        let begin = self.reg();
+        self.line(&format!("{} = select i1 {}, i64 {}, i64 {}", begin, too_big, length, low));
+        let above = self.reg();
+        self.line(&format!("{} = icmp sgt i64 {}, {}", above, end.code, length));
+        let capped = self.reg();
+        self.line(&format!("{} = select i1 {}, i64 {}, i64 {}", capped, above, length, end.code));
+        let below = self.reg();
+        self.line(&format!("{} = icmp slt i64 {}, {}", below, capped, begin));
+        let finish = self.reg();
+        self.line(&format!("{} = select i1 {}, i64 {}, i64 {}", finish, below, begin, capped));
+        let result = self.reg();
+        self.line(&format!(
+            "{} = sub i64 {}, {} ; len(str_slice), строка {}",
+            result, finish, begin, slice_line
+        ));
+        Ok(Some(Value {
+            ty: Type::Num,
+            code: result,
+            owned: false,
+        }))
+    }
     fn emit_list_method(
         &mut self,
         handle: &str,
@@ -1868,9 +1918,14 @@ impl<'a> Emitter<'a> {
                     return Err(self.method_type_error(method, element, &value.ty, line));
                 }
                 let word = self.value_to_word(&value);
+                let target = if *element == Type::Num {
+                    "kor_list_insert_num"
+                } else {
+                    "kor_list_insert"
+                };
                 self.line(&format!(
-                    "call void @kor_list_insert(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
-                    handle, index.code, word, line
+                    "call void @{}(ptr {}, i64 {}, i64 {}, ptr @.kor.file, i32 {})",
+                    target, handle, index.code, word, line
                 ));
                 Ok(Self::void_value())
             }
@@ -1880,9 +1935,14 @@ impl<'a> Emitter<'a> {
                 if index.ty != Type::Num {
                     return Err(self.method_type_error(method, &Type::Num, &index.ty, line));
                 }
+                let target = if *element == Type::Num {
+                    "kor_list_remove_num"
+                } else {
+                    "kor_list_remove"
+                };
                 self.line(&format!(
-                    "call void @kor_list_remove(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
-                    handle, index.code, line
+                    "call void @{}(ptr {}, i64 {}, ptr @.kor.file, i32 {})",
+                    target, handle, index.code, line
                 ));
                 Ok(Self::void_value())
             }
@@ -3375,6 +3435,11 @@ impl<'a> Emitter<'a> {
                     )
                     .expected("1 аргумент")
                     .received(format!("{} аргументов", args.len())));
+            }
+            // len(str_slice(s, a, b)) не требует самой подстроки: длину можно
+            // посчитать по зажатым границам и не создавать объект строки.
+            if let Some(length) = self.emit_slice_length(&args[0])? {
+                return Ok(length);
             }
             let value = self.emit_expr(&args[0])?;
             if value.owned {

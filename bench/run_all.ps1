@@ -180,18 +180,18 @@ Write-Host ("-" * 84)
 
 $winsCpp = 0; $tieCpp = 0; $lossCpp = 0
 $winsRs = 0; $tieRs = 0; $lossRs = 0
-$sumCpp = 0.0; $sumRs = 0.0; $counted = 0
+$sumCpp = 0.0; $sumRs = 0.0; $counted = 0; $ratiosCpp = @(); $ratiosRs = @()
 foreach ($row in $rows) {
     $ratioCpp = if ($row.Cpp -and $row.Kor) { $row.Cpp / $row.Kor } else { $null }
     $ratioRs = if ($row.Rust -and $row.Kor) { $row.Rust / $row.Kor } else { $null }
     if (-not $row.Folded) {
         $counted += 1
         if ($ratioCpp) {
-            $sumCpp += $ratioCpp
+            $sumCpp += $ratioCpp; $ratiosCpp += $ratioCpp
             if ($ratioCpp -gt 1.02) { $winsCpp += 1 } elseif ($ratioCpp -lt 0.98) { $lossCpp += 1 } else { $tieCpp += 1 }
         }
         if ($ratioRs) {
-            $sumRs += $ratioRs
+            $sumRs += $ratioRs; $ratiosRs += $ratioRs
             if ($ratioRs -gt 1.02) { $winsRs += 1 } elseif ($ratioRs -lt 0.98) { $lossRs += 1 } else { $tieRs += 1 }
         }
     }
@@ -208,5 +208,5 @@ Write-Host ("Учтено тестов: {0} (sum/structs/sum_squares/find LLVM �
 Write-Host ("C++:  побед {0}, ничьих {1}, поражений {2}" -f $winsCpp, $tieCpp, $lossCpp)
 Write-Host ("Rust: побед {0}, ничьих {1}, поражений {2}" -f $winsRs, $tieRs, $lossRs)
 if ($counted -gt 0) {
-    Write-Host ("Средний KOR/C++: x{0:N2}; KOR/Rust: x{1:N2}" -f ($sumCpp / $counted), ($sumRs / $counted))
+    $medCpp = ($ratiosCpp | Sort-Object)[[int]($ratiosCpp.Count / 2)]; $medRs = ($ratiosRs | Sort-Object)[[int]($ratiosRs.Count / 2)]; Write-Host ("Медиана KOR/C++: x{0:N2}; KOR/Rust: x{1:N2} (среднее сильно зависит от slice)" -f $medCpp, $medRs)
 }
