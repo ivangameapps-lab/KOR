@@ -1040,9 +1040,10 @@ void *KOR_HOT kor_str_concat_fast(void *left_handle, void *right_handle) {
 }
 
 /* JSON-строка в кавычках одним проходом: без срезов на каждый символ. */
-void *KOR_HOT kor_json_quote(void *text_handle) {
+void *kor_json_quote(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
-    char *buffer = (char *)kor_xmalloc((kor_size)text->len * 2 + 3, "kor_runtime", 0);
+    long long capacity = text->len * 2 + 8;
+    char *buffer = (char *)kor_xmalloc((kor_size)capacity, "kor_runtime", 0);
     long long offset = 0;
     buffer[offset++] = '"';
     for (long long index = 0; index < text->len; index += 1) {
@@ -1066,9 +1067,7 @@ void *KOR_HOT kor_json_quote(void *text_handle) {
         }
     }
     buffer[offset++] = '"';
-    void *result = kor_str_new(buffer, offset);
-    free(buffer);
-    return result;
+    return kor_str_adopt(buffer, offset, capacity);
 }
 
 /* Быстрое целое -> строка, без snprintf. */
@@ -1273,27 +1272,19 @@ void *kor_str_lower(void *text_handle) {
     return result;
 }
 
-void *KOR_HOT kor_str_trim(void *text_handle) {
+void *kor_str_trim(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
-    long long start = 0;
-    long long end = text->len;
-    while (start < end) {
-        char symbol = text->data[start];
-        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') {
-            start += 1;
-        } else {
-            break;
-        }
+    long long begin = 0;
+    long long finish = text->len;
+    while (begin < finish) {
+        char symbol = text->data[begin];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') begin += 1; else break;
     }
-    while (end > start) {
-        char symbol = text->data[end - 1];
-        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') {
-            end -= 1;
-        } else {
-            break;
-        }
+    while (finish > begin) {
+        char symbol = text->data[finish - 1];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') finish -= 1; else break;
     }
-    return kor_str_new(text->data + start, end - start);
+    return kor_str_new(text->data + begin, finish - begin);
 }
 
 /* --- файлы ---------------------------------------------------------------- */
