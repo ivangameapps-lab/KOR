@@ -119,6 +119,25 @@ impl Parser {
             .received(token.describe()))
     }
 
+    /// Закрывающая `>` типа. Лексер склеивает `>>` в оператор сдвига,
+    /// поэтому во вложенном типе (`list<ptr<num>>`) одну `>` отделяем.
+    fn close_type(&mut self) -> Result<(), KorError> {
+        match self.current().op() {
+            Some(">") => {
+                self.advance();
+                Ok(())
+            }
+            Some(">>") => {
+                self.tokens[self.pos].tok = Tok::Op(">".to_string());
+                Ok(())
+            }
+            Some(">>>") => {
+                self.tokens[self.pos].tok = Tok::Op(">>".to_string());
+                Ok(())
+            }
+            _ => self.expect_op(">").map(|_| ()),
+        }
+    }
     fn expect_keyword(&mut self, keyword: &str) -> Result<Token, KorError> {
         let token = self.current();
         if token.keyword() == Some(keyword) {
@@ -543,7 +562,7 @@ impl Parser {
                             .received(value.name())
                             .hint("Вложенные контейнеры пока не поддерживаются."));
                     }
-                    self.expect_op(">")?;
+                    self.close_type()?;
                     return Ok(Type::Dict(Box::new(value)));
                 }
                 if !first.is_scalar_element() {
@@ -556,7 +575,7 @@ impl Parser {
                         .received(first.name())
                         .hint("Вложенные контейнеры пока не поддерживаются."));
                 }
-                self.expect_op(">")?;
+                self.close_type()?;
                 return Ok(Type::List(Box::new(first)));
             }
             if word == "ptr" {
@@ -571,7 +590,7 @@ impl Parser {
                             .received(element.name())
                             .hint("Байтовый блок — это просто ptr: ptr:data = alloc(128)."));
                     }
-                    self.expect_op(">")?;
+                    self.close_type()?;
                     return Ok(Type::PtrOf(Box::new(element)));
                 }
                 return Ok(Type::Ptr);
@@ -1320,7 +1339,7 @@ impl Parser {
                     .received(value.name())
                     .hint("Вложенные контейнеры пока не поддерживаются."));
             }
-            self.expect_op(">")?;
+            self.close_type()?;
             self.expect_op("(")?;
             self.expect_op(")")?;
             return Ok(Expr::DictNew {
@@ -1338,7 +1357,7 @@ impl Parser {
                 .received(first.name())
                 .hint("Вложенные контейнеры пока не поддерживаются."));
         }
-        self.expect_op(">")?;
+        self.close_type()?;
         self.expect_op("(")?;
         // Необязательный запас памяти: list<num>(1024).
         let capacity = if self.current().op() == Some(")") {
@@ -1372,7 +1391,7 @@ impl Parser {
                     .received(ty.name())
                     .hint("Пример: ptr<num>:data = alloc<num>(1024)"));
             }
-            self.expect_op(">")?;
+            self.close_type()?;
             element = Some(ty);
         }
 

@@ -1887,3 +1887,168 @@ void *kor_json_build_native(void *dict_handle, void *file, int line) {
     }
     return kor_str_adopt(buffer, offset, capacity);
 }
+
+/* --- ручная память: alloc / free / ptr[i] ------------------------------- */
+
+/* Блоки, выделенные alloc, учитываются в хеш-таблице по адресу: поиск при
+ * доступе, освобождении и проверке «не освобождён ли» — за O(1) вместо
+ * линейного скана по всем блокам. Освобождённые записи не удаляются: по ним
+ * отличаем двойное освобождение от чужого указателя, а malloc, вернувший тот
+ * же адрес, просто оживляет запись. Таблица растёт по мере надобности, так что
+ * ограничения «не больше 1024 блоков» больше нет. */
+
+typedef struct KorMemEntry {
+    void *ptr;
+    long long size;
+    int line;
+    int state; /* 1 — живой блок, 2 — освобождён */
+} KorMemEntry;
+
+static KorMemEntry *kor_mem_slots = 0;
+static long long kor_mem_capacity = 0;
+static long long kor_mem_used = 0;
+
+static void kor_mem_error(const char *message, const char *file, int line) {
+    void *err = kor_stderr();
+    fputs("KOR ERROR\n\nFile: ", err);
+    fputs(file, err);
+    fputs("\nLine: ", err);
+    kor_put_int(err, line);
+    fputs("\n\n", err);
+    fputs(message, err);
+    fputs("\n", err);
+    exit(1);
+}
+
+static long long kor_mem_slot_for(void *ptr, long long capacity) {
+    return (long long)(((kor_size)ptr >> 4) & (kor_size)(capacity - 1));
+}
+
+static void kor_mem_rehash(void) {
+    long long capacity = kor_mem_capacity == 0 ? 256 : kor_mem_capacity * 2;
+    KorMemEntry *slots = (KorMemEntry *)calloc((kor_size)capacity, sizeof(KorMemEntry));
+    if (slots == 0) {
+        kor_mem_error("Out of memory.", "kor_runtime", 0);
+    }
+    long long index = 0;
+    while (index < kor_mem_capacity) {
+        KorMemEntry *entry = &kor_mem_slots[index];
+        if (entry->state != 0) {
+            long long slot = kor_mem_slot_for(entry->ptr, capacity);
+            while (slots[slot].state != 0) {
+                slot = (slot + 1) & (capacity - 1);
+            }
+            slots[slot] = *entry;
+        }
+        index += 1;
+    }
+    if (kor_mem_slots != 0) {
+        free(kor_mem_slots);
+    }
+    kor_mem_slots = slots;
+    kor_mem_capacity = capacity;
+}
+
+static long long kor_mem_find(void *ptr) {
+    if (kor_mem_capacity == 0) {
+        return -1;
+    }
+    long long mask = kor_mem_capacity - 1;
+    long long slot = kor_mem_slot_for(ptr, kor_mem_capacity);
+    while (kor_mem_slots[slot].state != 0) {
+        if (kor_mem_slots[slot].ptr == ptr) {
+            return slot;
+        }
+        slot = (slot + 1) & mask;
+    }
+    return -1;
+}
+
+static void kor_mem_insert(void *ptr, long long size, int line) {
+    if (kor_mem_capacity == 0 || kor_mem_used * 10 >= kor_mem_capacity * 7) {
+        kor_mem_rehash();
+    }
+    long long mask = kor_mem_capacity - 1;
+    long long slot = kor_mem_slot_for(ptr, kor_mem_capacity);
+    while (kor_mem_slots[slot].state != 0 && kor_mem_slots[slot].ptr != ptr) {
+        slot = (slot + 1) & mask;
+    }
+    if (kor_mem_slots[slot].state == 0) {
+        kor_mem_used += 1;
+    }
+    kor_mem_slots[slot].ptr = ptr;
+    kor_mem_slots[slot].size = size;
+    kor_mem_slots[slot].line = line;
+    kor_mem_slots[slot].state = 1;
+}
+
+static KorMemEntry *kor_mem_live(void *ptr, const char *file, int line) {
+    long long slot = kor_mem_find(ptr);
+    if (slot < 0) {
+        kor_mem_error("Memory error\n\nThis pointer is not linked to an allocated block.", file, line);
+    }
+    if (kor_mem_slots[slot].state == 2) {
+        kor_mem_error("Memory error\n\nUse of freed memory.", file, line);
+    }
+    return &kor_mem_slots[slot];
+}
+
+void *kor_alloc(long long size, const char *file, int line) {
+    if (size < 0) {
+        kor_mem_error("Memory error\n\nIndex out of the memory block bounds.", file, line);
+    }
+    void *data = calloc((kor_size)size, 1);
+    if (data == 0) {
+        kor_mem_error("Out of memory.", file, line);
+    }
+    kor_mem_insert(data, size, line);
+    return data;
+}
+
+void kor_free(void *ptr, const char *file, int line) {
+    long long slot = kor_mem_find(ptr);
+    if (slot < 0) {
+        kor_mem_error("Memory error\n\nThis pointer is not linked to an allocated block.", file, line);
+    }
+    if (kor_mem_slots[slot].state == 2) {
+        kor_mem_error("Memory error\n\nThis memory has already been freed.", file, line);
+    }
+    kor_mem_slots[slot].state = 2;
+    free(ptr);
+}
+
+long long kor_ptr_load(void *ptr, long long index, const char *file, int line) {
+    KorMemEntry *entry = kor_mem_live(ptr, file, line);
+    if (index < 0 || index >= entry->size) {
+        kor_mem_error("Memory error\n\nIndex out of the memory block bounds.", file, line);
+    }
+    return (long long)((unsigned char *)ptr)[index];
+}
+
+void kor_ptr_store(void *ptr, long long index, long long value, const char *file, int line) {
+    KorMemEntry *entry = kor_mem_live(ptr, file, line);
+    if (index < 0 || index >= entry->size) {
+        kor_mem_error("Memory error\n\nIndex out of the memory block bounds.", file, line);
+    }
+    if (value < 0 || value > 255) {
+        kor_mem_error("Type error\n\nExpected: num 0..255\nReceived: out of byte range", file, line);
+    }
+    ((unsigned char *)ptr)[index] = (unsigned char)value;
+}
+
+void kor_report_leaks(const char *file) {
+    long long index = 0;
+    while (index < kor_mem_capacity) {
+        if (kor_mem_slots[index].state == 1) {
+            void *err = kor_stderr();
+            fputs("KOR WARNING\n\nFile: ", err);
+            fputs(file, err);
+            fputs("\nLine: ", err);
+            kor_put_int(err, kor_mem_slots[index].line);
+            fputs("\n\nWarning\n\nMemory block of ", err);
+            kor_put_int(err, kor_mem_slots[index].size);
+            fputs(" bytes was not freed.\n\nHint: add free for the pointer that holds this block.\n", err);
+        }
+        index += 1;
+    }
+}
