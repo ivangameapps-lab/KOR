@@ -19,6 +19,12 @@
 
 typedef unsigned long long kor_size;
 
+#if defined(__clang__)
+#define KOR_HOT __attribute__((alwaysinline))
+#else
+#define KOR_HOT
+#endif
+
 typedef struct KorStr {
     char *data;
     long long len;
@@ -135,13 +141,13 @@ static void kor_print_word(long long value, long long kind) {
     }
 }
 
-static void kor_retain_word(long long value, long long kind) {
+static void KOR_HOT kor_retain_word(long long value, long long kind) {
     if (kind == KOR_STR) {
         kor_str_retain((void *)(kor_size)value);
     }
 }
 
-static void kor_release_word(long long value, long long kind) {
+static void KOR_HOT kor_release_word(long long value, long long kind) {
     if (kind == KOR_STR) {
         kor_str_release((void *)(kor_size)value);
     }
@@ -226,12 +232,12 @@ void kor_list_release(void *handle) {
     free(list);
 }
 
-long long kor_list_len(void *handle) {
+long long KOR_HOT kor_list_len(void *handle) {
     KorList *list = (KorList *)handle;
     return list->len;
 }
 
-void kor_list_append(void *handle, long long value, void *file, int line) {
+void KOR_HOT kor_list_append(void *handle, long long value, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (list->len == list->cap) {
         kor_list_grow(list, list->len + 1, (const char *)file, line);
@@ -250,13 +256,13 @@ static void kor_list_check(KorList *list, long long index, void *file, int line)
     }
 }
 
-long long kor_list_get(void *handle, long long index, void *file, int line) {
+long long KOR_HOT kor_list_get(void *handle, long long index, void *file, int line) {
     KorList *list = (KorList *)handle;
     kor_list_check(list, index, file, line);
     return list->items[index];
 }
 
-void kor_list_set(void *handle, long long index, long long value, void *file, int line) {
+void KOR_HOT kor_list_set(void *handle, long long index, long long value, void *file, int line) {
     KorList *list = (KorList *)handle;
     kor_list_check(list, index, file, line);
     if (list->kind == KOR_STR) {
@@ -308,7 +314,7 @@ void kor_list_remove(void *handle, long long index, void *file, int line) {
     list->len -= 1;
 }
 
-long long kor_list_pop(void *handle, void *file, int line) {
+long long KOR_HOT kor_list_pop(void *handle, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (list->len == 0) {
         kor_fail("Cannot pop from an empty list.", (const char *)file, line);
