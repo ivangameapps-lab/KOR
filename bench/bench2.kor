@@ -11,6 +11,7 @@ fc is_prime(num:value) -> bool {
     while divisor * divisor <= value {
         if value % divisor == 0 {
             prime = false
+            break
         }
         divisor += 1
     }

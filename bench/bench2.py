@@ -13,7 +13,7 @@ def is_prime(value):
     divisor = 2
     while divisor * divisor <= value:
         if value % divisor == 0:
-            prime = False
+            return False
         divisor += 1
     return prime
 
