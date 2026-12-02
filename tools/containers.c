@@ -1109,6 +1109,47 @@ void *kor_str_append_repeated(void *text_handle, long long byte, long long times
     void *fresh = kor_str_new(text->data, text->len);
     return kor_str_append_repeated(fresh, byte, times);
 }
+
+/* Дописать один байт. Как и kor_str_concat_fast, «съедает» ссылку text:
+ * при rc == 1 дописывает на месте, иначе копирует и освобождает исходную.
+ * Байт < 0 — нечего дописывать (str_char за границей строки). */
+void *KOR_HOT kor_str_append_byte(void *text_handle, long long byte) {
+    KorStr *text = (KorStr *)text_handle;
+    if (byte < 0) {
+        return text_handle;
+    }
+    long long total = text->len + 1;
+    if (text->rc == 1) {
+        if (total + 1 > text->cap) {
+            long long capacity = text->cap * 2;
+            if (capacity < total + 1) {
+                capacity = total + 1;
+            }
+            if ((char *)text->data == (char *)text + (long long)sizeof(KorStr)) {
+                char *fresh = (char *)malloc((kor_size)capacity);
+                if (fresh == 0) {
+                    return kor_str_new("", 0);
+                }
+                memcpy(fresh, text->data, (kor_size)text->len);
+                text->data = fresh;
+            } else {
+                char *grown = (char *)realloc(text->data, (kor_size)capacity);
+                if (grown == 0) {
+                    return kor_str_new("", 0);
+                }
+                text->data = grown;
+            }
+            text->cap = capacity;
+        }
+        text->data[text->len] = (char)byte;
+        text->len = total;
+        text->data[total] = 0;
+        return text;
+    }
+    void *copy = kor_str_new(text->data, text->len);
+    kor_str_release(text_handle);
+    return kor_str_append_byte(copy, byte);
+}
 /* Один байт строки как строка длины 1: без него любой посимвольный разбор
  * вынужден звать str_slice и аллоцировать на каждый символ. */
 void *KOR_HOT kor_str_char(void *text_handle, long long index) {

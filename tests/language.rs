@@ -2963,6 +2963,35 @@ fn строки_join_и_repeat() {
 }
 
 #[test]
+fn байтовые_вставки_в_строку() {
+    // s += str_char(t, k) и s += "x" дописывают ровно один байт; символ за
+    // границей строки не дописывает ничего.
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    str:text = "abc"
+    str:out = ""
+    num:k = 0
+    while k < len(text) {
+        if str_char(text, k) == "b" {
+            out += "[B]"
+        } else {
+            out += str_char(text, k)
+        }
+        k += 1
+    }
+    out += str_char(text, 10)
+    print(out)
+    print(len(out))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "a[B]c\n5\n");
+}
+
+#[test]
 fn join_строк_по_четыре_символа() {
     // Быстрый путь join для элементов ровно из 4 байт писал элемент и
     // разделитель в обратном порядке — строка выходила испорченной.

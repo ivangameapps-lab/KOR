@@ -3628,6 +3628,99 @@ define dso_local ptr @kor_str_append_repeated(ptr noundef %0, i64 noundef %1, i6
 
 
 ; Function Attrs: alwaysinline nounwind
+define dso_local ptr @kor_str_append_byte(ptr noundef %0, i64 noundef %1) local_unnamed_addr #3 {
+  %3 = icmp slt i64 %1, 0
+  br i1 %3, label %59, label %4
+
+4:                                                ; preds = %2
+  %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %6 = load i64, ptr %5, align 8
+  %7 = getelementptr inbounds nuw i8, ptr %0, i64 24
+  %8 = load i64, ptr %7, align 8
+  %9 = icmp eq i64 %8, 1
+  br i1 %9, label %10, label %49
+
+10:                                               ; preds = %49, %4
+  %11 = phi ptr [ %0, %4 ], [ %53, %49 ]
+  %12 = phi i64 [ %6, %4 ], [ %55, %49 ]
+  %13 = getelementptr inbounds nuw i8, ptr %11, i64 8
+  %14 = add nsw i64 %12, 1
+  %15 = add nsw i64 %12, 2
+  %16 = getelementptr inbounds nuw i8, ptr %11, i64 16
+  %17 = load i64, ptr %16, align 8
+  %18 = icmp sgt i64 %15, %17
+  %19 = load ptr, ptr %11, align 8
+  br i1 %18, label %20, label %42
+
+20:                                               ; preds = %10
+  %21 = shl nsw i64 %17, 1
+  %22 = tail call i64 @llvm.smax.i64(i64 %21, i64 %15)
+  %23 = getelementptr inbounds nuw i8, ptr %11, i64 32
+  %24 = icmp eq ptr %19, %23
+  br i1 %24, label %25, label %34
+
+25:                                               ; preds = %20
+  %26 = tail call ptr @malloc(i64 noundef %22) #13
+  %27 = icmp eq ptr %26, null
+  br i1 %27, label %28, label %30
+
+28:                                               ; preds = %25
+  %29 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.8, i64 noundef 0) #13
+  br label %59
+
+30:                                               ; preds = %25
+  %31 = load ptr, ptr %11, align 8
+  %32 = load i64, ptr %13, align 8
+  %33 = tail call ptr @memcpy(ptr noundef nonnull %26, ptr noundef %31, i64 noundef %32) #13
+  br label %39
+
+34:                                               ; preds = %20
+  %35 = tail call ptr @realloc(ptr noundef %19, i64 noundef %22) #13
+  %36 = icmp eq ptr %35, null
+  br i1 %36, label %37, label %39
+
+37:                                               ; preds = %34
+  %38 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.8, i64 noundef 0) #13
+  br label %59
+
+39:                                               ; preds = %34, %30
+  %40 = phi ptr [ %26, %30 ], [ %35, %34 ]
+  store ptr %40, ptr %11, align 8
+  store i64 %22, ptr %16, align 8
+  %41 = load i64, ptr %13, align 8
+  br label %42
+
+42:                                               ; preds = %39, %10
+  %43 = phi i64 [ %41, %39 ], [ %12, %10 ]
+  %44 = phi ptr [ %40, %39 ], [ %19, %10 ]
+  %45 = trunc i64 %1 to i8
+  %46 = getelementptr inbounds i8, ptr %44, i64 %43
+  store i8 %45, ptr %46, align 1
+  store i64 %14, ptr %13, align 8
+  %47 = load ptr, ptr %11, align 8
+  %48 = getelementptr inbounds i8, ptr %47, i64 %14
+  store i8 0, ptr %48, align 1
+  br label %59
+
+49:                                               ; preds = %4, %49
+  %50 = phi i64 [ %55, %49 ], [ %6, %4 ]
+  %51 = phi ptr [ %53, %49 ], [ %0, %4 ]
+  %52 = load ptr, ptr %51, align 8
+  %53 = tail call ptr @kor_str_new(ptr noundef %52, i64 noundef %50) #13
+  tail call void @kor_str_release(ptr noundef nonnull %51) #13
+  %54 = getelementptr inbounds nuw i8, ptr %53, i64 8
+  %55 = load i64, ptr %54, align 8
+  %56 = getelementptr inbounds nuw i8, ptr %53, i64 24
+  %57 = load i64, ptr %56, align 8
+  %58 = icmp eq i64 %57, 1
+  br i1 %58, label %10, label %49
+
+59:                                               ; preds = %2, %37, %28, %42
+  %60 = phi ptr [ %38, %37 ], [ %11, %42 ], [ %29, %28 ], [ %0, %2 ]
+  ret ptr %60
+}
+
+; Function Attrs: alwaysinline nounwind
 define dso_local ptr @kor_str_char(ptr noundef readonly captures(none) %0, i64 noundef %1) local_unnamed_addr #3 {
   %3 = icmp slt i64 %1, 0
   br i1 %3, label %8, label %4

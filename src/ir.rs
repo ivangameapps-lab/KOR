@@ -831,6 +831,16 @@ impl<'a> Emitter<'a> {
                                 let mut current = self.reg();
                                 self.line(&format!("{} = load ptr, ptr %{}", current, local.slot));
                                 for piece in pieces {
+                                    if let Some(result) =
+                                        self.try_emit_char_append(piece, &current, *line)?
+                                    {
+                                        self.line(&format!(
+                                            "store ptr {}, ptr %{}",
+                                            result, local.slot
+                                        ));
+                                        current = result;
+                                        continue;
+                                    }
                                     let part = self.emit_expr(piece)?;
                                     if part.ty != Type::Str {
                                         return Err(self
@@ -3127,12 +3137,160 @@ impl<'a> Emitter<'a> {
     ) -> Result<Value, KorError> {
         match op {
             BinOp::And | BinOp::Or => self.emit_short_circuit(op, left, right, line),
+            BinOp::Eq | BinOp::Ne => {
+                if let Some(value) = self.emit_char_compare(op, left, right, line)? {
+                    return Ok(value);
+                }
+                let left_value = self.emit_expr(left)?;
+                let right_value = self.emit_expr(right)?;
+                self.emit_binary_values(op, left_value, right_value, line)
+            }
             _ => {
                 let left_value = self.emit_expr(left)?;
                 let right_value = self.emit_expr(right)?;
                 self.emit_binary_values(op, left_value, right_value, line)
             }
         }
+    }
+
+    /// `data[k]` строки без создания строки: загрузка байта с проверкой
+    /// `k < len`. Возвращает (байт, признак «индекс в границах»).
+    fn emit_str_byte(&mut self, text: &Value, index: &Value) -> (String, String) {
+        let len_ptr = self.reg();
+        self.line(&format!(
+            "{} = getelementptr i8, ptr {}, i64 8",
+            len_ptr, text.code
+        ));
+        let len = self.reg();
+        self.line(&format!("{} = load i64, ptr {}", len, len_ptr));
+        let ok = self.reg();
+        self.line(&format!("{} = icmp ult i64 {}, {}", ok, index.code, len));
+        let safe = self.reg();
+        self.line(&format!(
+            "{} = select i1 {}, i64 {}, i64 0",
+            safe, ok, index.code
+        ));
+        let data = self.reg();
+        self.line(&format!("{} = load ptr, ptr {}", data, text.code));
+        let address = self.reg();
+        self.line(&format!(
+            "{} = getelementptr i8, ptr {}, i64 {}",
+            address, data, safe
+        ));
+        let raw = self.reg();
+        self.line(&format!("{} = load i8, ptr {}", raw, address));
+        let byte = self.reg();
+        self.line(&format!("{} = zext i8 {} to i64", byte, raw));
+        (byte, ok)
+    }
+
+    /// `s += str_char(t, k)` и `s += "x"` — дописать один байт без временной
+    /// строки: на каждый символ не создаётся объект kor_str.
+    fn try_emit_char_append(
+        &mut self,
+        piece: &Expr,
+        current: &str,
+        line: usize,
+    ) -> Result<Option<String>, KorError> {
+        let (text_expr, index_expr) = match piece {
+            Expr::Call { name, args, .. } if name == "str_char" && args.len() == 2 => {
+                (&args[0], &args[1])
+            }
+            Expr::Str { value, .. } if value.len() == 1 => {
+                let byte = value.as_bytes()[0] as i64;
+                let result = self.reg();
+                self.line(&format!(
+                    "{} = call ptr @kor_str_append_byte(ptr {}, i64 {})",
+                    result, current, byte
+                ));
+                return Ok(Some(result));
+            }
+            _ => return Ok(None),
+        };
+        let text = self.emit_expr(text_expr)?;
+        if text.ty != Type::Str {
+            return Ok(None);
+        }
+        let index = self.emit_expr_as(index_expr, &Type::Num)?;
+        if index.ty != Type::Num {
+            return Ok(None);
+        }
+        let (byte, ok) = self.emit_str_byte(&text, &index);
+        let value = self.reg();
+        self.line(&format!(
+            "{} = select i1 {}, i64 {}, i64 -1",
+            value, ok, byte
+        ));
+        let result = self.reg();
+        self.line(&format!(
+            "{} = call ptr @kor_str_append_byte(ptr {}, i64 {})",
+            result, current, value
+        ));
+        if text.owned {
+            self.emit_release(&text.ty, &text.code);
+        }
+        let _ = line;
+        Ok(Some(result))
+    }
+
+    /// `str_char(t, k) == "x"` — сравнение с одним байтом без временной строки.
+    fn emit_char_compare(
+        &mut self,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        line: usize,
+    ) -> Result<Option<Value>, KorError> {
+        let pair = match (left, right) {
+            (Expr::Call { name, args, .. }, Expr::Str { value, .. })
+                if name == "str_char" && args.len() == 2 && value.len() == 1 =>
+            {
+                Some((&args[0], &args[1], value.as_bytes()[0]))
+            }
+            (Expr::Str { value, .. }, Expr::Call { name, args, .. })
+                if name == "str_char" && args.len() == 2 && value.len() == 1 =>
+            {
+                Some((&args[0], &args[1], value.as_bytes()[0]))
+            }
+            _ => None,
+        };
+        let Some((text_expr, index_expr, symbol)) = pair else {
+            return Ok(None);
+        };
+        let text = self.emit_expr(text_expr)?;
+        if text.ty != Type::Str {
+            return Ok(None);
+        }
+        let index = self.emit_expr_as(index_expr, &Type::Num)?;
+        if index.ty != Type::Num {
+            return Ok(None);
+        }
+        let (byte, ok) = self.emit_str_byte(&text, &index);
+        let same = self.reg();
+        self.line(&format!(
+            "{} = icmp eq i64 {}, {}",
+            same, byte, symbol as i64
+        ));
+        let equal = self.reg();
+        self.line(&format!("{} = and i1 {}, {}", equal, ok, same));
+        if text.owned {
+            self.emit_release(&text.ty, &text.code);
+        }
+        let _ = line;
+        if op == BinOp::Ne {
+            let negated = self.reg();
+            self.line(&format!("{} = xor i1 {}, true", negated, equal));
+            return Ok(Some(Value {
+                ty: Type::Bool,
+                code: negated,
+                owned: false,
+            }));
+        }
+        Ok(Some(Value {
+            ty: Type::Bool,
+            code: equal,
+            owned: false,
+        }))
     }
 
     fn emit_short_circuit(
