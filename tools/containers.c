@@ -1260,21 +1260,16 @@ long long KOR_HOT kor_str_find_from(void *text_handle, void *needle_handle, long
     return -1;
 }
 
-void *KOR_HOT kor_str_lower(void *text_handle) {
+void *kor_str_lower(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;
-    char *buffer = (char *)malloc((kor_size)text->len + 1);
-    if (buffer == 0) {
-        return kor_str_new("", 0);
-    }
-    for (long long index = 0; index < text->len; index += 1) {
-        char symbol = text->data[index];
+    void *copy = kor_str_new(text->data, text->len);
+    KorStr *result = (KorStr *)copy;
+    for (long long index = 0; index < result->len; index += 1) {
+        char symbol = result->data[index];
         if (symbol >= 'A' && symbol <= 'Z') {
-            symbol = (char)(symbol + 32);
+            result->data[index] = (char)(symbol + 32);
         }
-        buffer[index] = symbol;
     }
-    void *result = kor_str_new(buffer, text->len);
-    free(buffer);
     return result;
 }
 

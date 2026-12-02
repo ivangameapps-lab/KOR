@@ -3926,47 +3926,39 @@ define dso_local i64 @kor_str_find_from(ptr noundef readonly captures(none) %0, 
 
 ; Function Attrs: nounwind
 define dso_local ptr @kor_str_lower(ptr noundef readonly captures(none) %0) local_unnamed_addr #0 {
-  %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
-  %3 = load i64, ptr %2, align 8
-  %4 = add i64 %3, 1
-  %5 = tail call ptr @malloc(i64 noundef %4) #9
-  %6 = icmp eq ptr %5, null
-  br i1 %6, label %10, label %7
+  %2 = load ptr, ptr %0, align 8
+  %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
+  %4 = load i64, ptr %3, align 8
+  %5 = tail call ptr @kor_str_new(ptr noundef %2, i64 noundef %4) #9
+  %6 = getelementptr inbounds nuw i8, ptr %5, i64 8
+  %7 = load i64, ptr %6, align 8
+  %8 = icmp sgt i64 %7, 0
+  br i1 %8, label %10, label %9
 
-7:                                                ; preds = %1
-  %8 = load i64, ptr %2, align 8
-  %9 = icmp sgt i64 %8, 0
-  br i1 %9, label %15, label %12
+9:                                                ; preds = %21, %1
+  ret ptr %5
 
-10:                                               ; preds = %1
-  %11 = tail call ptr @kor_str_new(ptr noundef nonnull @.kor.containers.str.7, i64 noundef 0) #9
-  br label %28
+10:                                               ; preds = %1, %21
+  %11 = phi i64 [ %22, %21 ], [ %7, %1 ]
+  %12 = phi i64 [ %23, %21 ], [ 0, %1 ]
+  %13 = load ptr, ptr %5, align 8
+  %14 = getelementptr inbounds nuw i8, ptr %13, i64 %12
+  %15 = load i8, ptr %14, align 1
+  %16 = add i8 %15, -65
+  %17 = icmp ult i8 %16, 26
+  br i1 %17, label %18, label %21
 
-12:                                               ; preds = %15, %7
-  %13 = phi i64 [ %8, %7 ], [ %26, %15 ]
-  %14 = tail call ptr @kor_str_new(ptr noundef nonnull %5, i64 noundef %13) #9
-  tail call void @free(ptr noundef nonnull %5) #9
-  br label %28
+18:                                               ; preds = %10
+  %19 = or disjoint i8 %15, 32
+  store i8 %19, ptr %14, align 1
+  %20 = load i64, ptr %6, align 8
+  br label %21
 
-15:                                               ; preds = %7, %15
-  %16 = phi i64 [ %25, %15 ], [ 0, %7 ]
-  %17 = load ptr, ptr %0, align 8
-  %18 = getelementptr inbounds nuw i8, ptr %17, i64 %16
-  %19 = load i8, ptr %18, align 1
-  %20 = add i8 %19, -65
-  %21 = icmp ult i8 %20, 26
-  %22 = or disjoint i8 %19, 32
-  %23 = select i1 %21, i8 %22, i8 %19
-  %24 = getelementptr inbounds nuw i8, ptr %5, i64 %16
-  store i8 %23, ptr %24, align 1
-  %25 = add nuw nsw i64 %16, 1
-  %26 = load i64, ptr %2, align 8
-  %27 = icmp slt i64 %25, %26
-  br i1 %27, label %15, label %12
-
-28:                                               ; preds = %12, %10
-  %29 = phi ptr [ %11, %10 ], [ %14, %12 ]
-  ret ptr %29
+21:                                               ; preds = %18, %10
+  %22 = phi i64 [ %20, %18 ], [ %11, %10 ]
+  %23 = add nuw nsw i64 %12, 1
+  %24 = icmp slt i64 %23, %22
+  br i1 %24, label %10, label %9
 }
 
 ; Function Attrs: nounwind
