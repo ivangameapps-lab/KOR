@@ -569,6 +569,42 @@ static void kor_radix_str(long long *items, long long *buffer, long long left, l
     }
 }
 
+static void kor_radix_num(long long *items, long long *buffer, long long len) {
+    long long *source = items;
+    long long *target = buffer;
+    for (int pass = 0; pass < 8; pass += 1) {
+        long long count[256];
+        for (int index = 0; index < 256; index += 1) {
+            count[index] = 0;
+        }
+        int shift = pass * 8;
+        for (long long index = 0; index < len; index += 1) {
+            unsigned long long key = (unsigned long long)source[index] ^ 0x8000000000000000ULL;
+            count[(key >> shift) & 255ULL] += 1;
+        }
+        long long position = 0;
+        for (int index = 0; index < 256; index += 1) {
+            long long size = count[index];
+            count[index] = position;
+            position += size;
+        }
+        for (long long index = 0; index < len; index += 1) {
+            unsigned long long key = (unsigned long long)source[index] ^ 0x8000000000000000ULL;
+            long long bucket = (long long)((key >> shift) & 255ULL);
+            target[count[bucket]] = source[index];
+            count[bucket] += 1;
+        }
+        long long *swap = source;
+        source = target;
+        target = swap;
+    }
+    if (source != items) {
+        for (long long index = 0; index < len; index += 1) {
+            items[index] = source[index];
+        }
+    }
+}
+
 void kor_list_sort(void *handle) {
     KorList *list = (KorList *)handle;
 
@@ -584,8 +620,12 @@ void kor_list_sort(void *handle) {
         return;
     }
     if (list->kind == KOR_NUM && list->len > 1) {
-        qsort(list->items, list->len, (long long)sizeof(long long), kor_num_compare);
-        return;
+        long long *buffer = (long long *)malloc((kor_size)list->len * sizeof(long long));
+        if (buffer != 0) {
+            kor_radix_num(list->items, buffer, list->len);
+            free(buffer);
+            return;
+        }
     }
     if (list->kind == KOR_STR && list->len > 1) {
         long long *buffer = (long long *)malloc((kor_size)list->len * sizeof(long long));

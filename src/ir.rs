@@ -565,7 +565,11 @@ impl<'a> Emitter<'a> {
             ir_type(&declaration.return_type).to_string()
         };
 
-        let mut text = format!("define {} @{}({}) {{\n", return_type, name, params.join(", "));
+        let mut text = if is_main {
+            format!("define {} @{}({}) {{\n", return_type, name, params.join(", "))
+        } else {
+            format!("define {} @{}({}) alwaysinline {{\n", return_type, name, params.join(", "))
+        };
         text.push_str("entry:\n");
         text.push_str("  store i32 0, ptr @kor_try_depth\n");
         text.push_str("  store i32 0, ptr @kor_err_flag\n");
