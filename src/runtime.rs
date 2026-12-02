@@ -464,7 +464,7 @@ oom:
 }
 
 ; --- длина строки в байтах ---
-define i64 @kor_str_len(ptr %s) alwaysinline {
+define i64 @kor_str_len(ptr %s) alwaysinline nounwind readonly {
 entry:
   %lp = getelementptr %kor_str, ptr %s, i32 0, i32 1
   %len = load i64, ptr %lp
@@ -472,7 +472,7 @@ entry:
 }
 
 ; Сравнение содержимого двух строк (а не указателей на структуры).
-define i1 @kor_str_eq(ptr %a, ptr %b) {
+define i1 @kor_str_eq(ptr %a, ptr %b) nounwind readonly {
 entry:
   %alen_p = getelementptr %kor_str, ptr %a, i32 0, i32 1
   %alen = load i64, ptr %alen_p
