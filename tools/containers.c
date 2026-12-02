@@ -1355,6 +1355,31 @@ void *KOR_HOT kor_int_to_str(long long value) {
     return kor_str_new(cursor, (long long)(end - cursor));
 }
 
+/* Длины без материализации: trim — скан без копии, join — по total_len списка. */
+long long kor_str_trim_len(void *text_handle) {
+    KorStr *text = (KorStr *)text_handle;
+    long long begin = 0;
+    long long finish = text->len;
+    while (begin < finish) {
+        char symbol = text->data[begin];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') begin += 1; else break;
+    }
+    while (finish > begin) {
+        char symbol = text->data[finish - 1];
+        if (symbol == ' ' || symbol == '\t' || symbol == '\r' || symbol == '\n') finish -= 1; else break;
+    }
+    return finish - begin;
+}
+
+long long kor_str_join_len(void *list_handle, void *sep_handle) {
+    KorList *list = (KorList *)list_handle;
+    KorStr *sep = (KorStr *)sep_handle;
+    long long total = list->total_len;
+    if (list->len > 1) {
+        total += sep->len * (list->len - 1);
+    }
+    return total;
+}
 /* --- строки: join и repeat ----------------------------------------------- */
 
 void *kor_str_adopt(char *buffer, long long length, long long capacity) {

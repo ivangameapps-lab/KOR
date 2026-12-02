@@ -3544,7 +3544,50 @@ impl<'a> Emitter<'a> {
                     .expected("1 аргумент")
                     .received(format!("{} аргументов", args.len())));
             }
-            // len(str_slice(s, a, b)) не требует самой подстроки: длину можно
+            // Длины строковых построений считаем, не создавая значение.
+            if let Expr::Call { name: inner, args: inner_args, .. } = &args[0] {
+                match (inner.as_str(), inner_args.len()) {
+                    ("str_repeat", 2) => {
+                        let text = self.emit_expr_as(&inner_args[0], &Type::Str)?;
+                        if text.owned {
+                            self.temps.push((text.code.clone(), text.ty.clone()));
+                        }
+                        let times = self.emit_expr_as(&inner_args[1], &Type::Num)?;
+                        let length = self.reg();
+                        self.line(&format!("{} = call i64 @kor_str_len(ptr {})", length, text.code));
+                        let nonneg = self.reg();
+                        self.line(&format!("{} = icmp sgt i64 {}, 0", nonneg, times.code));
+                        let safe = self.reg();
+                        self.line(&format!("{} = select i1 {}, i64 {}, i64 0", safe, nonneg, times.code));
+                        let result = self.reg();
+                        self.line(&format!("{} = mul i64 {}, {}", result, length, safe));
+                        return Ok(Value { ty: Type::Num, code: result, owned: false });
+                    }
+                    ("str_trim", 1) => {
+                        let text = self.emit_expr_as(&inner_args[0], &Type::Str)?;
+                        if text.owned {
+                            self.temps.push((text.code.clone(), text.ty.clone()));
+                        }
+                        let result = self.reg();
+                        self.line(&format!(
+                            "{} = call i64 @kor_str_trim_len(ptr {})",
+                            result, text.code
+                        ));
+                        return Ok(Value { ty: Type::Num, code: result, owned: false });
+                    }
+                    ("str_join", 2) => {
+                        let list = self.emit_expr_as(&inner_args[0], &Type::List(Box::new(Type::Str)))?;
+                        let sep = self.emit_expr_as(&inner_args[1], &Type::Str)?;
+                        let result = self.reg();
+                        self.line(&format!(
+                            "{} = call i64 @kor_str_join_len(ptr {}, ptr {})",
+                            result, list.code, sep.code
+                        ));
+                        return Ok(Value { ty: Type::Num, code: result, owned: false });
+                    }
+                    _ => {}
+                }
+            }            // len(str_slice(s, a, b)) не требует самой подстроки: длину можно
             // посчитать по зажатым границам и не создавать объект строки.
             if let Some(length) = self.emit_slice_length(&args[0])? {
                 return Ok(length);
