@@ -20,7 +20,7 @@
 typedef unsigned long long kor_size;
 
 #if defined(__clang__)
-#define KOR_HOT __attribute__((always_inline)) inline
+#define KOR_HOT
 #else
 #define KOR_HOT
 #endif
@@ -1479,4 +1479,105 @@ void kor_dict_print(void *handle) {
         kor_print_word(dict->entries[index].value, dict->kind);
     }
     fputs("}", out);
+}
+
+/* --- JSON на C: плоский объект, без промежуточных строк на каждый символ --- */
+
+void *kor_json_parse_native(void *text_handle, void *file, int line) {
+    KorStr *text = (KorStr *)text_handle;
+    void *result = kor_dict_new(KOR_STR);
+    const char *data = text->data;
+    long long length = text->len;
+    long long index = 0;
+
+    while (index < length && data[index] != '{') index += 1;
+    if (index >= length) return result;
+    index += 1;
+
+    while (index < length) {
+        while (index < length && (data[index] == ' ' || data[index] == ',' ||
+               data[index] == '\n' || data[index] == '\r' || data[index] == '\t')) index += 1;
+        if (index >= length || data[index] == '}') break;
+        if (data[index] != '"') break;
+        index += 1;
+        long long key_start = index;
+        while (index < length && data[index] != '"') index += 1;
+        void *key = kor_str_new(data + key_start, index - key_start);
+        if (index < length) index += 1;
+
+        while (index < length && data[index] != ':') index += 1;
+        index += 1;
+        while (index < length && (data[index] == ' ' || data[index] == '\t')) index += 1;
+
+        void *value;
+        if (index < length && data[index] == '"') {
+            index += 1;
+            long long value_start = index;
+            while (index < length && data[index] != '"') index += 1;
+            value = kor_str_new(data + value_start, index - value_start);
+            if (index < length) index += 1;
+        } else {
+            long long value_start = index;
+            while (index < length && data[index] != ',' && data[index] != '}') index += 1;
+            long long value_end = index;
+            while (value_end > value_start && (data[value_end - 1] == ' ' || data[value_end - 1] == '\t')) value_end -= 1;
+            value = kor_str_new(data + value_start, value_end - value_start);
+        }
+
+        kor_dict_set(result, key, (long long)(kor_size)value, file, line);
+        kor_str_release(key);
+        kor_str_release(value);
+    }
+
+    return result;
+}
+
+static void kor_json_put(char *buffer, long long *offset, KorStr *text) {
+    buffer[(*offset)++] = '"';
+    for (long long index = 0; index < text->len; index += 1) {
+        unsigned char symbol = (unsigned char)text->data[index];
+        if (symbol == '"' || symbol == '\\') {
+            buffer[(*offset)++] = '\\';
+            buffer[(*offset)++] = (char)symbol;
+        } else if (symbol == '\n') {
+            buffer[(*offset)++] = '\\';
+            buffer[(*offset)++] = 'n';
+        } else {
+            buffer[(*offset)++] = (char)symbol;
+        }
+    }
+    buffer[(*offset)++] = '"';
+}
+
+void *kor_json_build_native(void *dict_handle, void *file, int line) {
+    KorDict *dict = (KorDict *)dict_handle;
+    long long capacity = 64;
+    char *buffer = (char *)kor_xmalloc((kor_size)capacity, file, line);
+    long long offset = 0;
+    buffer[offset++] = '{';
+    int first = 1;
+
+    for (long long index = 0; index < dict->cap; index += 1) {
+        if (dict->entries[index].state != 1) continue;
+        KorStr *key = dict->entries[index].key;
+        KorStr *value = (KorStr *)(kor_size)dict->entries[index].value;
+        long long need = offset + (key->len + value->len) * 2 + 8;
+        while (need > capacity) {
+            long long bigger = capacity * 2;
+            char *next = (char *)kor_xmalloc((kor_size)bigger, file, line);
+            memcpy(next, buffer, (kor_size)offset);
+            free(buffer);
+            buffer = next;
+            capacity = bigger;
+        }
+        if (!first) buffer[offset++] = ',';
+        first = 0;
+        kor_json_put(buffer, &offset, key);
+        buffer[offset++] = ':';
+        kor_json_put(buffer, &offset, value);
+    }
+
+    buffer[offset++] = '}';
+    char *result_buffer = buffer;
+    return kor_str_adopt(result_buffer, offset, capacity);
 }
