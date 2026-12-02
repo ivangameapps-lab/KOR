@@ -167,8 +167,8 @@ fc t_popcount(num:n) -> num {
         num:x = i
         num:bits = 0
         while x != 0 {
-            bits += x % 2
-            x = x / 2
+            bits += x & 1
+            x = x >>> 1
         }
         total += bits
         i += 1
@@ -184,8 +184,8 @@ fc t_revbits(num:n) -> num {
         num:r = 0
         num:k = 0
         while k < 32 {
-            r = r * 2 + x % 2
-            x = x / 2
+            r = r * 2 + (x & 1)
+            x = x >>> 1
             k += 1
         }
         total += r % 1000

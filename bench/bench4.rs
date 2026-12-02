@@ -87,7 +87,7 @@ fn t_popcount(n: u64) -> u64 {
     for i in 0..n {
         let mut x = i;
         let mut bits = 0u64;
-        while x != 0 { bits += x % 2; x /= 2; }
+        while x != 0 { bits += x & 1; x >>= 1; }
         total += bits;
     }
     total
@@ -98,7 +98,7 @@ fn t_revbits(n: u64) -> u64 {
     for i in 0..n {
         let mut x = i;
         let mut r = 0u64;
-        for _ in 0..32 { r = r * 2 + x % 2; x /= 2; }
+        for _ in 0..32 { r = r * 2 + (x & 1); x >>= 1; }
         total += r % 1000;
     }
     total

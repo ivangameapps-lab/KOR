@@ -2797,6 +2797,28 @@ impl<'a> Emitter<'a> {
                             owned: false,
                         })
                     }
+                    UnOp::BitNot => {
+                        if !value.ty.is_integer() {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    format!(
+                                        "Побитовое отрицание работает только с целыми, а получен {}",
+                                        value.ty.name()
+                                    ),
+                                    *line,
+                                )
+                                .expected("num")
+                                .received(value.ty.name()));
+                        }
+                        let reg = self.reg();
+                        self.line(&format!("{} = xor i64 {}, -1", reg, value.code));
+                        Ok(Value {
+                            ty: value.ty,
+                            code: reg,
+                            owned: false,
+                        })
+                    }
                 }
             }
             Expr::Binary {
@@ -3344,6 +3366,55 @@ impl<'a> Emitter<'a> {
                 }
                 Ok(Value {
                     ty: Type::Bool,
+                    code: reg,
+                    owned: false,
+                })
+            }
+
+            BinOp::Shl
+            | BinOp::Shr
+            | BinOp::UShr
+            | BinOp::BitAnd
+            | BinOp::BitOr
+            | BinOp::BitXor => {
+                if !left.ty.is_integer() || !right.ty.is_integer() {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!(
+                                "Битовые операции работают только с целыми, а получены {} и {}",
+                                left.ty.name(),
+                                right.ty.name()
+                            ),
+                            line,
+                        )
+                        .expected("num")
+                        .received(format!("{} и {}", left.ty.name(), right.ty.name())));
+                }
+                let (left_code, right_code) = self.to_common_type(left, right, Type::Num);
+                let (op_name, shift) = match op {
+                    BinOp::Shl => ("shl", true),
+                    BinOp::Shr => ("ashr", true),
+                    BinOp::UShr => ("lshr", true),
+                    BinOp::BitAnd => ("and", false),
+                    BinOp::BitOr => ("or", false),
+                    _ => ("xor", false),
+                };
+                let reg = self.reg();
+                if shift {
+                    // Счётчик сдвига — по модулю 64, как у long в Java: сдвиг
+                    // на 64 и больше не является неопределённым поведением.
+                    let count = self.reg();
+                    self.line(&format!("{} = and i64 {}, 63", count, right_code));
+                    self.line(&format!("{} = {} i64 {}, {}", reg, op_name, left_code, count));
+                } else {
+                    self.line(&format!(
+                        "{} = {} i64 {}, {}",
+                        reg, op_name, left_code, right_code
+                    ));
+                }
+                Ok(Value {
+                    ty: Type::Num,
                     code: reg,
                     owned: false,
                 })

@@ -146,6 +146,27 @@ fc main() -> void {
 }
 
 #[test]
+fn битовые_операции_и_сдвиги() {
+    let (stdout, _, _) = run(
+        r#"
+fc main() -> void {
+    num:x = 13
+    print(x & 7)
+    print(x | 8)
+    print(x ^ 1)
+    print(x << 2)
+    print(x >> 2)
+    print(-13 >> 2)
+    print(x >>> 1)
+    print(~x)
+}
+"#,
+        "",
+    );
+    assert_eq!(stdout, "5\n13\n12\n52\n3\n-4\n6\n-14\n");
+}
+
+#[test]
 fn неизвестная_переменная() {
     let error = compile_error(
         r#"

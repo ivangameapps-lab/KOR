@@ -88,15 +88,18 @@ pub const UNITS: &[(&str, u64)] = &[
 /// Операторы, после которых выражение продолжается на следующей строке.
 const CONTINUATION_OPS: &[&str] = &[
     "+", "-", "*", "/", "%", "=", "==", "!=", "<", ">", "<=", ">=", "and", "or", "not", ",", "(",
-    "[",
+    "[", "|", "&", "^", "<<", ">>", ">>>",
 ];
 
 /// Двухсимвольные операторы.
-const TWO_CHAR_OPS: &[&str] = &["==", "!=", ">=", "<=", "->", ":=", "..", "+=", "-=", "*=", "%="];
+const TWO_CHAR_OPS: &[&str] = &[
+    "==", "!=", ">=", "<=", "->", ":=", "..", "+=", "-=", "*=", "%=", "<<", ">>",
+];
 
 /// Односимвольные операторы и разделители.
 const ONE_CHAR_OPS: &[&str] = &[
     "+", "-", "*", "/", "%", "=", ":", ",", "(", ")", "{", "}", "[", "]", ";", "<", ">", ".",
+    "&", "|", "^", "~",
 ];
 
 /// Лексер KOR.
@@ -240,6 +243,17 @@ impl Lexer {
         let line = self.line;
         let col = self.col;
         let current = self.chars[self.pos];
+        // `>>>` — беззнаковый сдвиг, проверяем до двухсимвольных.
+        let three: String = self.chars[self.pos..(self.pos + 3).min(self.chars.len())]
+            .iter()
+            .collect();
+        if three == ">>>" {
+            self.advance();
+            self.advance();
+            self.advance();
+            self.push(Tok::Op(three), line, col, None);
+            return Ok(());
+        }
         let two: String = self.chars[self.pos..(self.pos + 2).min(self.chars.len())].iter().collect();
         if TWO_CHAR_OPS.contains(&two.as_str()) {
             self.advance();

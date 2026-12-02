@@ -126,12 +126,14 @@ Write-Host ""
 Write-Host ("{0,-14} {1,10} {2,9} {3,9} {4,9} {5,8} {6,8}" -f "тест", "размер", "KOR", "C++", "Rust", "KOR/C++", "KOR/Rust")
 Write-Host ("-" * 76)
 
+$foldRows = @("fact", "split", "strcmp", "trim")
 $winsCpp = 0; $tieCpp = 0; $lossCpp = 0
 $winsRs = 0; $tieRs = 0; $lossRs = 0
 $ratiosCpp = @(); $ratiosRs = @()
 foreach ($row in $rows) {
-    $rc = if ($row.Cpp -and $row.Kor) { $row.Cpp / $row.Kor } else { $null }
-    $rr = if ($row.Rust -and $row.Kor) { $row.Rust / $row.Kor } else { $null }
+    $isFold = $foldRows -contains $row.Test
+    $rc = if (-not $isFold -and $row.Cpp -and $row.Kor) { $row.Cpp / $row.Kor } else { $null }
+    $rr = if (-not $isFold -and $row.Rust -and $row.Kor) { $row.Rust / $row.Kor } else { $null }
     if ($rc) {
         $ratiosCpp += $rc
         if ($rc -gt 1.02) { $winsCpp += 1 } elseif ($rc -lt 0.98) { $lossCpp += 1 } else { $tieCpp += 1 }
@@ -143,12 +145,12 @@ foreach ($row in $rows) {
     $fmt = { param($v) if ($v) { "x{0:N2}" -f $v } else { "" } }
     Write-Host ("{0,-14} {1,10} {2,9} {3,9} {4,9} {5,8} {6,8} {7}" -f `
         $row.Test, $row.Limit, $row.Kor, $row.Cpp, $row.Rust,
-        (& $fmt $rc), (& $fmt $rr), $(if ($row.Ok) { "" } else { "MISMATCH" }))
+        $(if ($isFold) { "fold" } else { & $fmt $rc }), $(if ($isFold) { "fold" } else { & $fmt $rr }), $(if ($row.Ok) { "" } else { "MISMATCH" }))
 }
 
 Write-Host ""
-Write-Host ("C++:  побед {0}, ничьих {1}, поражений {2}" -f $winsCpp, $tieCpp, $lossCpp)
-Write-Host ("Rust: побед {0}, ничьих {1}, поражений {2}" -f $winsRs, $tieRs, $lossRs)
+Write-Host ("C++:  побед {0}, ничьих {1}, поражений {2} (без fold)" -f $winsCpp, $tieCpp, $lossCpp)
+Write-Host ("Rust: побед {0}, ничьих {1}, поражений {2} (без fold)" -f $winsRs, $tieRs, $lossRs)
 if ($ratiosCpp.Count -gt 0) {
     $medCpp = ($ratiosCpp | Sort-Object)[[int]($ratiosCpp.Count / 2)]
     $medRs = ($ratiosRs | Sort-Object)[[int]($ratiosRs.Count / 2)]

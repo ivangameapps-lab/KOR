@@ -24,14 +24,21 @@ fn precedence(op: &str) -> Option<u8> {
         "or" => 1,
         "and" => 2,
         "==" | "!=" | "<" | "<=" | ">" | ">=" => 4,
-        "+" | "-" => 5,
-        "*" | "/" | "%" | "div" => 6,
+        "|" => 5,
+        "^" => 6,
+        "&" => 7,
+        "<<" | ">>" | ">>>" => 8,
+        "+" | "-" => 9,
+        "*" | "/" | "%" | "div" => 10,
         _ => return None,
     })
 }
 
 /// Приоритет префиксного оператора `not`.
 const NOT_PRECEDENCE: u8 = 3;
+
+/// Приоритет унарных `-`, `+`, `~`: выше любого бинарного.
+const UNARY_PRECEDENCE: u8 = 11;
 
 /// Парсер KOR.
 pub struct Parser {
@@ -1043,6 +1050,12 @@ impl Parser {
                     "/" => BinOp::Div,
                     "%" => BinOp::Mod,
                     "div" => BinOp::IDiv,
+                    "<<" => BinOp::Shl,
+                    ">>" => BinOp::Shr,
+                    ">>>" => BinOp::UShr,
+                    "&" => BinOp::BitAnd,
+                    "|" => BinOp::BitOr,
+                    "^" => BinOp::BitXor,
                     "==" => BinOp::Eq,
                     "!=" => BinOp::Ne,
                     "<" => BinOp::Lt,
@@ -1130,10 +1143,14 @@ impl Parser {
                     .received(token.describe())),
             },
             Tok::Op(op) => match op.as_str() {
-                "-" | "+" => {
-                    let operator = if op == "-" { UnOp::Neg } else { UnOp::Pos };
+                "-" | "+" | "~" => {
+                    let operator = match op.as_str() {
+                        "-" => UnOp::Neg,
+                        "+" => UnOp::Pos,
+                        _ => UnOp::BitNot,
+                    };
                     self.advance();
-                    let operand = self.parse_expr(7)?;
+                    let operand = self.parse_expr(UNARY_PRECEDENCE)?;
                     Ok(Expr::Unary {
                         op: operator,
                         operand: Box::new(operand),

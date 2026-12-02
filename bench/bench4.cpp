@@ -82,8 +82,8 @@ static i64 t_prng(i64 n) {
 static i64 t_popcount(i64 n) {
     i64 total = 0;
     for (i64 i = 0; i < n; ++i) {
-        i64 x = i, bits = 0;
-        while (x != 0) { bits += x % 2; x /= 2; }
+        u64 x = (u64)i, bits = 0;
+        while (x != 0) { bits += x & 1; x >>= 1; }
         total += bits;
     }
     return total;
@@ -92,9 +92,9 @@ static i64 t_popcount(i64 n) {
 static i64 t_revbits(i64 n) {
     i64 total = 0;
     for (i64 i = 0; i < n; ++i) {
-        i64 x = i, r = 0;
-        for (int k = 0; k < 32; ++k) { r = r * 2 + x % 2; x /= 2; }
-        total += r % 1000;
+        u64 x = (u64)i, r = 0;
+        for (int k = 0; k < 32; ++k) { r = r * 2 + (x & 1); x >>= 1; }
+        total += (i64)(r % 1000);
     }
     return total;
 }
