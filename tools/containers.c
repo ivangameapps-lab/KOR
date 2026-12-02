@@ -292,6 +292,24 @@ void kor_list_fill_num(void *handle, long long start, long long count) {
     }
     list->len += count;
 }
+/* Заполнить список одним значением: цикл `while i < N { v.append(c); i += 1 }`
+ * сводится к одному проходу. */
+void kor_list_fill_const(void *handle, long long value, long long count) {
+    KorList *list = (KorList *)handle;
+    if (count <= 0) {
+        return;
+    }
+    if (list->len + count > list->cap) {
+        kor_list_grow(list, list->len + count, "kor_runtime", 0);
+    }
+    long long *items = list->items;
+    long long index = list->len + count;
+    while (index > list->len) {
+        index -= 1;
+        items[index] = value;
+    }
+    list->len += count;
+}
 long long KOR_HOT kor_list_get_num(void *handle, long long index, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (index < 0 || index >= list->len) {

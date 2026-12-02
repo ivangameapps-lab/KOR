@@ -1209,7 +1209,7 @@ impl<'a> Emitter<'a> {
 
                 // `while i < N { v.append(i); i += 1 }` — заполнение подряд
                 // идущими числами: один проход вместо N вызовов append.
-                if let Some((counter, bound, list_var)) = fill_range_loop(condition, body) {
+                if let Some((counter, bound, list_var, constant)) = fill_range_loop(condition, body) {
                     let counter_local = self.lookup(&counter, *line).ok();
                     let list_local = self.lookup(&list_var, *line).ok();
                     if let (Some(counter_local), Some(list_local)) = (counter_local, list_local) {
@@ -1232,10 +1232,21 @@ impl<'a> Emitter<'a> {
                                     "{} = load ptr, ptr %{}",
                                     handle, list_local.slot
                                 ));
-                                self.line(&format!(
-                                    "call void @kor_list_fill_num(ptr {}, i64 {}, i64 {})",
-                                    handle, current, count
-                                ));
+                                match constant {
+                                    Some(value_expr) => {
+                                        let value = self.emit_expr_as(&value_expr, &Type::Num)?;
+                                        self.line(&format!(
+                                            "call void @kor_list_fill_const(ptr {}, i64 {}, i64 {})",
+                                            handle, value.code, count
+                                        ));
+                                    }
+                                    None => {
+                                        self.line(&format!(
+                                            "call void @kor_list_fill_num(ptr {}, i64 {}, i64 {})",
+                                            handle, current, count
+                                        ));
+                                    }
+                                }
                                 let ran = self.reg();
                                 self.line(&format!("{} = icmp sgt i64 {}, 0", ran, count));
                                 let final_value = self.reg();
@@ -5503,7 +5514,7 @@ fn repeat_append_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, S
 }
 /// Узнаёт цикл `while i < N { v.append(i); i += 1 }`: список заполняется
 /// подряд идущими числами, значит его можно заполнить одним проходом.
-fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, String)> {
+fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, String, Option<Expr>)> {
     let (counter, bound) = match condition {
         Expr::Binary {
             op: BinOp::Lt,
@@ -5522,7 +5533,8 @@ fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, Stri
         return None;
     }
     let mut incremented = false;
-    let mut filled: Option<String> = None;
+    let mut list: Option<String> = None;
+    let mut constant: Option<Expr> = None;
     for statement in &body.statements {
         match statement {
             Stmt::Assign { name, value, .. } if *name == counter => {
@@ -5550,11 +5562,14 @@ fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, Stri
                     },
                 ..
             } if method == "append" && args.len() == 1 => {
-                if let (Expr::Var { name: list_name, .. }, Expr::Var { name: arg, .. }) =
-                    (&**receiver, &args[0])
-                {
-                    if *arg == counter {
-                        filled = Some(list_name.clone());
+                if let Expr::Var { name: list_name, .. } = &**receiver {
+                    list = Some(list_name.clone());
+                    if let Expr::Var { name: arg, .. } = &args[0] {
+                        if *arg != counter {
+                            constant = Some(args[0].clone());
+                        }
+                    } else {
+                        constant = Some(args[0].clone());
                     }
                 }
             }
@@ -5564,7 +5579,7 @@ fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, Stri
     if !incremented {
         return None;
     }
-    filled.map(|list| (counter, bound, list))
+    list.map(|name| (counter, bound, name, constant))
 }
 /// Разворачивает цепочку `a + b + c` в список слагаемых, чтобы `s += a+b+c`
 /// можно было дописать по кускам и не строить временную строку.
