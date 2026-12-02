@@ -887,22 +887,42 @@ void *kor_dict_keys(void *handle) {
 
 /* --- строки: поиск и срез (байты UTF-8) ----------------------------------- */
 
+/* Поиск подстроки с первого байта через memchr: он векторизован, а наивный
+ * memcmp в цикле на каждой позиции стоит дороже самого сравнения. */
+static long long kor_find_bytes(
+    const char *text, long long text_len,
+    const char *needle, long long needle_len,
+    long long start) {
+    if (start < 0) {
+        start = 0;
+    }
+    if (needle_len == 0) {
+        return start <= text_len ? start : -1;
+    }
+    if (start > text_len || needle_len > text_len - start) {
+        return -1;
+    }
+    long long last = text_len - needle_len;
+    long long index = start;
+    unsigned char first = (unsigned char)needle[0];
+    while (index <= last) {
+        const char *hit = (const char *)memchr(text + index, first, (kor_size)(last - index + 1));
+        if (hit == 0) {
+            return -1;
+        }
+        index = (long long)(hit - text);
+        if (memcmp(text + index, needle, (kor_size)needle_len) == 0) {
+            return index;
+        }
+        index += 1;
+    }
+    return -1;
+}
+
 long long KOR_HOT kor_str_find(void *text_handle, void *needle_handle) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *needle = (KorStr *)needle_handle;
-    if (needle->len == 0) {
-        return 0;
-    }
-    if (needle->len > text->len) {
-        return -1;
-    }
-    long long last = text->len - needle->len;
-    for (long long index = 0; index <= last; index += 1) {
-        if (memcmp(text->data + index, needle->data, (kor_size)needle->len) == 0) {
-            return index;
-        }
-    }
-    return -1;
+    return kor_find_bytes(text->data, text->len, needle->data, needle->len, 0);
 }
 
 void *KOR_HOT kor_str_slice(void *text_handle, long long start, long long end) {
@@ -1284,31 +1304,7 @@ void *kor_str_split(void *text_handle, void *sep_handle, void *file, int line) {
 long long KOR_HOT kor_str_find_from(void *text_handle, void *needle_handle, long long start) {
     KorStr *text = (KorStr *)text_handle;
     KorStr *needle = (KorStr *)needle_handle;
-
-    if (start < 0) {
-        start = 0;
-    }
-    if (start > text->len) {
-        return -1;
-    }
-    if (needle->len == 0) {
-        return start;
-    }
-    if (needle->len == 1) {
-        void *found = memchr(text->data + start, needle->data[0], (kor_size)(text->len - start));
-        if (found == 0) {
-            return -1;
-        }
-        return (long long)((char *)found - text->data);
-    }
-
-    long long last = text->len - needle->len;
-    for (long long index = start; index <= last; index += 1) {
-        if (memcmp(text->data + index, needle->data, (kor_size)needle->len) == 0) {
-            return index;
-        }
-    }
-    return -1;
+    return kor_find_bytes(text->data, text->len, needle->data, needle->len, start);
 }
 
 void *kor_str_lower(void *text_handle) {
