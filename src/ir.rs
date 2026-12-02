@@ -1196,6 +1196,91 @@ impl<'a> Emitter<'a> {
                 let body_label = self.label("while.body");
                 let end_label = self.label("while.end");
 
+                // `while i < N { v.append(i); i += 1 }` — заполнение подряд
+                // идущими числами: один проход вместо N вызовов append.
+                if let Some((counter, bound, list_var)) = fill_range_loop(condition, body) {
+                    let counter_local = self.lookup(&counter, *line).ok();
+                    let list_local = self.lookup(&list_var, *line).ok();
+                    if let (Some(counter_local), Some(list_local)) = (counter_local, list_local) {
+                        if counter_local.ty == Type::Num {
+                            if matches!(&list_local.ty, Type::List(element) if **element == Type::Num)
+                            {
+                                let current = self.reg();
+                                self.line(&format!(
+                                    "{} = load i64, ptr %{}",
+                                    current, counter_local.slot
+                                ));
+                                let limit = self.emit_expr_as(&bound, &Type::Num)?;
+                                let count = self.reg();
+                                self.line(&format!(
+                                    "{} = sub i64 {}, {}",
+                                    count, limit.code, current
+                                ));
+                                let handle = self.reg();
+                                self.line(&format!(
+                                    "{} = load ptr, ptr %{}",
+                                    handle, list_local.slot
+                                ));
+                                self.line(&format!(
+                                    "call void @kor_list_fill_num(ptr {}, i64 {}, i64 {})",
+                                    handle, current, count
+                                ));
+                                let ran = self.reg();
+                                self.line(&format!("{} = icmp sgt i64 {}, 0", ran, count));
+                                let final_value = self.reg();
+                                self.line(&format!(
+                                    "{} = select i1 {}, i64 {}, i64 {}",
+                                    final_value, ran, limit.code, current
+                                ));
+                                self.line(&format!(
+                                    "store i64 {}, ptr %{}",
+                                    final_value, counter_local.slot
+                                ));
+                                return Ok(false);
+                            }
+                        }
+                    }
+                }
+
+                // `while i < N { s += "x"; i += 1 }` — это N одинаковых байтов:
+                // один разлив вместо N итераций с проверками ссылок.
+                if let Some((counter, bound, text_var, byte)) = repeat_append_loop(condition, body) {
+                    let counter_local = self.lookup(&counter, *line).ok();
+                    let text_local = self.lookup(&text_var, *line).ok();
+                    if let (Some(counter_local), Some(text_local)) = (counter_local, text_local) {
+                        if counter_local.ty == Type::Num && text_local.ty == Type::Str {
+                            let current = self.reg();
+                            self.line(&format!(
+                                "{} = load i64, ptr %{}",
+                                current, counter_local.slot
+                            ));
+                            let limit = self.emit_expr_as(&bound, &Type::Num)?;
+                            let count = self.reg();
+                            self.line(&format!("{} = sub i64 {}, {}", count, limit.code, current));
+                            let text = self.reg();
+                            self.line(&format!("{} = load ptr, ptr %{}", text, text_local.slot));
+                            let result = self.reg();
+                            self.line(&format!(
+                                "{} = call ptr @kor_str_append_repeated(ptr {}, i64 {}, i64 {})",
+                                result, text, byte as i64, count
+                            ));
+                            self.line(&format!("store ptr {}, ptr %{}", result, text_local.slot));
+                            let ran = self.reg();
+                            self.line(&format!("{} = icmp sgt i64 {}, 0", ran, count));
+                            let final_value = self.reg();
+                            self.line(&format!(
+                                "{} = select i1 {}, i64 {}, i64 {}",
+                                final_value, ran, limit.code, current
+                            ));
+                            self.line(&format!(
+                                "store i64 {}, ptr %{}",
+                                final_value, counter_local.slot
+                            ));
+                            return Ok(false);
+                        }
+                    }
+                }
+
                 // Список, который наполняется в цикле `while i < N { v.append(x); i += 1 }`,
                 // получает ёмкость N сразу: иначе он растёт удвоением и копирует
                 // примерно 2n элементов (так делают и C++ vector, и Rust Vec, но
@@ -5305,4 +5390,128 @@ fn append_loop_hint(condition: &Expr, body: &Block) -> Option<(String, Expr)> {
         return None;
     }
     appended.map(|name| (name, bound))
+}
+/// Узнаёт цикл `while i < N { s += "x"; i += 1 }` (ровно два утверждения):
+/// его можно заменить одним разливом байта. Возвращает счётчик, границу,
+/// имя строки и сам байт.
+fn repeat_append_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, String, u8)> {
+    let (counter, bound) = match condition {
+        Expr::Binary {
+            op: BinOp::Lt,
+            left,
+            right,
+            ..
+        } => match (&**left, &**right) {
+            (Expr::Var { name, .. }, b @ (Expr::Var { .. } | Expr::Num { .. })) => {
+                (name.clone(), (*b).clone())
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if body.statements.len() != 2 {
+        return None;
+    }
+    let mut incremented = false;
+    let mut appended: Option<(String, u8)> = None;
+    for statement in &body.statements {
+        if let Stmt::Assign { name, value, .. } = statement {
+            let Expr::Binary {
+                op: BinOp::Add,
+                left,
+                right,
+                ..
+            } = value
+            else {
+                continue;
+            };
+            if *name == counter {
+                let same = matches!(&**left, Expr::Var { name: other, .. } if *other == counter);
+                let unit = matches!(&**right, Expr::Num { value: 1, .. });
+                if same && unit {
+                    incremented = true;
+                }
+                continue;
+            }
+            if let (Expr::Var { name: text_name, .. }, Expr::Str { value: literal, .. }) =
+                (&**left, &**right)
+            {
+                if **text_name == *name {
+                    let bytes = literal.as_bytes();
+                    if bytes.len() == 1 {
+                        appended = Some((name.clone(), bytes[0]));
+                    }
+                }
+            }
+        }
+    }
+    if !incremented {
+        return None;
+    }
+    appended.map(|(text, byte)| (counter, bound, text, byte))
+}
+/// Узнаёт цикл `while i < N { v.append(i); i += 1 }`: список заполняется
+/// подряд идущими числами, значит его можно заполнить одним проходом.
+fn fill_range_loop(condition: &Expr, body: &Block) -> Option<(String, Expr, String)> {
+    let (counter, bound) = match condition {
+        Expr::Binary {
+            op: BinOp::Lt,
+            left,
+            right,
+            ..
+        } => match (&**left, &**right) {
+            (Expr::Var { name, .. }, b @ (Expr::Var { .. } | Expr::Num { .. })) => {
+                (name.clone(), (*b).clone())
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if body.statements.len() != 2 {
+        return None;
+    }
+    let mut incremented = false;
+    let mut filled: Option<String> = None;
+    for statement in &body.statements {
+        match statement {
+            Stmt::Assign { name, value, .. } if *name == counter => {
+                if let Expr::Binary {
+                    op: BinOp::Add,
+                    left,
+                    right,
+                    ..
+                } = value
+                {
+                    let same = matches!(&**left, Expr::Var { name: other, .. } if *other == counter);
+                    let unit = matches!(&**right, Expr::Num { value: 1, .. });
+                    if same && unit {
+                        incremented = true;
+                    }
+                }
+            }
+            Stmt::ExprStmt {
+                expr:
+                    Expr::MethodCall {
+                        receiver,
+                        method,
+                        args,
+                        ..
+                    },
+                ..
+            } if method == "append" && args.len() == 1 => {
+                if let (Expr::Var { name: list_name, .. }, Expr::Var { name: arg, .. }) =
+                    (&**receiver, &args[0])
+                {
+                    if *arg == counter {
+                        filled = Some(list_name.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !incremented {
+        return None;
+    }
+    filled.map(|list| (counter, bound, list))
 }

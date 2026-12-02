@@ -275,6 +275,23 @@ void KOR_HOT kor_list_append_num(void *handle, long long value, void *file, int 
     list->len += 1;
 }
 
+/* Заполнить список подряд идущими числами: цикл
+ * `while i < N { v.append(i); i += 1 }` превращается в один проход. */
+void kor_list_fill_num(void *handle, long long start, long long count) {
+    KorList *list = (KorList *)handle;
+    if (count <= 0) {
+        return;
+    }
+    if (list->len + count > list->cap) {
+        kor_list_grow(list, list->len + count, "kor_runtime", 0);
+    }
+    long long *items = list->items;
+    long long index = list->len;
+    for (long long step = 0; step < count; step += 1) {
+        items[index + step] = start + step;
+    }
+    list->len += count;
+}
 long long KOR_HOT kor_list_get_num(void *handle, long long index, void *file, int line) {
     KorList *list = (KorList *)handle;
     if (index < 0 || index >= list->len) {
@@ -786,6 +803,10 @@ typedef struct KorDict {
     long long len;
     long long rc;
     long long kind;
+    /* Мелкие словари живут в собственных двух слотах: словарь на одну-две
+     * записи не выделяет таблицу вовсе (json создаёт такой словарь на
+     * каждой итерации). */
+    KorDictEntry inline_entries[2];
 } KorDict;
 
 static unsigned long long kor_hash_key(KorStr *key) {
@@ -806,8 +827,9 @@ static int kor_key_equals(KorStr *left, KorStr *right) {
 
 void *kor_dict_new(long long kind) {
     KorDict *dict = (KorDict *)kor_pool_xalloc(sizeof(KorDict), "?", 0);
-    dict->entries = 0;
-    dict->cap = 0;
+    dict->entries = dict->inline_entries;
+    dict->cap = 2;
+    memset(dict->inline_entries, 0, sizeof(dict->inline_entries));
     dict->len = 0;
     dict->rc = 1;
     dict->kind = kind;
@@ -843,7 +865,9 @@ static void kor_dict_resize(KorDict *dict, long long capacity, const char *file,
             kor_dict_place(dict, &old[index]);
         }
     }
-    kor_pool_free(old);
+    if (old != dict->inline_entries) {
+        kor_pool_free(old);
+    }
 }
 
 void kor_dict_release(void *handle) {
@@ -861,7 +885,9 @@ void kor_dict_release(void *handle) {
             kor_release_word(dict->entries[index].value, dict->kind);
         }
     }
-    kor_pool_free(dict->entries);
+    if (dict->entries != dict->inline_entries) {
+        kor_pool_free(dict->entries);
+    }
     kor_pool_free(dict);
 }
 
@@ -995,6 +1021,45 @@ long long KOR_HOT kor_str_find(void *text_handle, void *needle_handle) {
     return kor_find_bytes(text->data, text->len, needle->data, needle->len, 0);
 }
 
+/* Дописать байт times раз: цикл `while i < N { s += "x"; i += 1 }` превращается
+ * в один memcpy-залив. */
+void *kor_str_append_repeated(void *text_handle, long long byte, long long times) {
+    KorStr *text = (KorStr *)text_handle;
+    if (times <= 0) {
+        kor_str_retain(text);
+        return text;
+    }
+    long long total = text->len + times;
+    if (text->rc == 1) {
+        if (total + 1 > text->cap) {
+            long long capacity = text->cap * 2;
+            if (capacity < total + 1) {
+                capacity = total + 1;
+            }
+            if ((char *)text->data == (char *)text + (long long)sizeof(KorStr)) {
+                char *fresh = (char *)malloc((kor_size)capacity);
+                if (fresh == 0) {
+                    return kor_str_new("", 0);
+                }
+                memcpy(fresh, text->data, (kor_size)text->len);
+                text->data = fresh;
+            } else {
+                char *grown = (char *)realloc(text->data, (kor_size)capacity);
+                if (grown == 0) {
+                    return kor_str_new("", 0);
+                }
+                text->data = grown;
+            }
+            text->cap = capacity;
+        }
+        memset(text->data + text->len, (int)(unsigned char)byte, (kor_size)times);
+        text->len = total;
+        text->data[total] = 0;
+        return text;
+    }
+    void *fresh = kor_str_new(text->data, text->len);
+    return kor_str_append_repeated(fresh, byte, times);
+}
 void *KOR_HOT kor_str_slice(void *text_handle, long long start, long long end) {
     KorStr *text = (KorStr *)text_handle;
     if (start < 0) {
