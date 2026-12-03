@@ -5,23 +5,25 @@ add: json
 // Печатает: тест, микросекунды, контрольная сумма.
 
 fc t_sum(num:n) -> num {
-    num:total = n % 7
-    num:i = 0
-    while i < n {
+    u64:total = to_u64(n % 7)
+    u64:limit = to_u64(n)
+    u64:i = 0
+    while i < limit {
         total = (total + i) % 1000000007
         i += 1
     }
-    return total
+    return to_num(total)
 }
 
 fc t_sum_sq(num:n) -> num {
-    num:total = n % 7
-    num:i = 0
-    while i < n {
+    u64:total = to_u64(n % 7)
+    u64:limit = to_u64(n)
+    u64:i = 0
+    while i < limit {
         total = (total + i * i) % 1000000007
         i += 1
     }
-    return total
+    return to_num(total)
 }
 
 fc t_collatz(num:n) -> num {
@@ -195,17 +197,18 @@ fc t_revbits(num:n) -> num {
 }
 
 fc t_isqrt(num:n) -> num {
-    num:total = 0
-    num:i = 1
-    while i <= n {
-        num:r = 0
+    u64:total = 0
+    u64:limit = to_u64(n)
+    u64:i = 1
+    while i <= limit {
+        u64:r = 0
         while (r + 1) * (r + 1) <= i {
             r += 1
         }
         total += r
         i += 1
     }
-    return total
+    return to_num(total)
 }
 
 fc t_digit_sum(num:n) -> num {
@@ -466,14 +469,15 @@ fc t_remove_front(num:n) -> num {
 
 fc t_index_sum(num:n) -> num {
     list<num>:v = list<num>()
-    num:i = 0
-    while i < n {
-        v.append(i % 1000)
+    u64:limit = to_u64(n)
+    u64:i = 0
+    while i < limit {
+        v.append(to_num(i % 1000))
         i += 1
     }
     num:total = 0
     i = 0
-    while i < n {
+    while i < limit {
         total += v[i]
         i += 1
     }

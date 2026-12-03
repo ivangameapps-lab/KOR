@@ -15,9 +15,9 @@ using namespace std;
 using i64 = long long;
 using u64 = unsigned long long;
 
-static i64 t_sum(i64 n) { i64 t = n % 7; for (i64 i = 0; i < n; ++i) t = (t + i) % 1000000007; return t; }
+static i64 t_sum(i64 n) { u64 t = (u64)(n % 7); for (u64 i = 0; i < (u64)n; ++i) t = (t + i) % 1000000007; return (i64)t; }
 
-static i64 t_sum_sq(i64 n) { i64 t = n % 7; for (i64 i = 0; i < n; ++i) t = (t + i * i) % 1000000007; return t; }
+static i64 t_sum_sq(i64 n) { u64 t = (u64)(n % 7); for (u64 i = 0; i < (u64)n; ++i) t = (t + i * i) % 1000000007; return (i64)t; }
 
 static i64 t_collatz(i64 n) {
     i64 total = 0;
@@ -100,9 +100,9 @@ static i64 t_revbits(i64 n) {
 }
 
 static i64 t_isqrt(i64 n) {
-    i64 total = 0;
-    for (i64 i = 1; i <= n; ++i) { i64 r = 0; while ((r + 1) * (r + 1) <= i) ++r; total += r; }
-    return total;
+    u64 total = 0;
+    for (u64 i = 1; i <= (u64)n; ++i) { u64 r = 0; while ((r + 1) * (r + 1) <= i) ++r; total += r; }
+    return (i64)total;
 }
 
 static i64 t_digit_sum(i64 n) {
@@ -270,10 +270,10 @@ static i64 t_remove_front(i64 n) {
 
 static i64 t_index_sum(i64 n) {
     vector<i64> v;
-    v.reserve(n);
-    for (i64 i = 0; i < n; ++i) v.push_back(i % 1000);
+    v.reserve((size_t)n);
+    for (u64 i = 0; i < (u64)n; ++i) v.push_back((i64)(i % 1000));
     i64 total = 0;
-    for (i64 i = 0; i < n; ++i) total += v[i];
+    for (u64 i = 0; i < (u64)n; ++i) total += v[(size_t)i];
     return total;
 }
 

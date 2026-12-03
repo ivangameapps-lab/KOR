@@ -40,6 +40,7 @@ fn main() -> ExitCode {
             let command = args[0].clone();
             let rest = &args[1..];
             let mut target = Target::host();
+            let mut native = false;
             let mut source_path: Option<PathBuf> = None;
             let mut program_args: Vec<String> = Vec::new();
 
@@ -49,6 +50,10 @@ fn main() -> ExitCode {
                     "--" => {
                         program_args = rest[index + 1..].to_vec();
                         break;
+                    }
+                    "--native" => {
+                        native = true;
+                        index += 1;
                     }
                     "--target" => {
                         let value = match rest.get(index + 1) {
@@ -91,7 +96,7 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            run_command(&command, &source_path, target, &program_args)
+            run_command(&command, &source_path, target, native, &program_args)
         }
         other => {
             eprintln!(
@@ -103,7 +108,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_command(command: &str, source_path: &Path, target: Target, program_args: &[String]) -> ExitCode {
+fn run_command(command: &str, source_path: &Path, target: Target, native: bool, program_args: &[String]) -> ExitCode {
     let ir = match compile_file(source_path, target) {
         Ok(ir) => ir,
         Err(error) => {
@@ -138,7 +143,7 @@ fn run_command(command: &str, source_path: &Path, target: Target, program_args: 
     }
 
     let exe_path = directory.join(format!("{}.exe", stem));
-    if let Err(error) = driver::link_executable(&ir_path, &exe_path) {
+    if let Err(error) = driver::link_executable(&ir_path, &exe_path, native) {
         eprintln!("KOR ERROR\n\nОшибка сборки\n\n{}\n", error);
         return ExitCode::FAILURE;
     }
@@ -168,7 +173,7 @@ fn print_usage() {
         "korc {} — компилятор языка KOR\n\
          \n\
          Использование:\n  \
-         korc build   <файл.kor> [--target windows|linux]   проверить типы и сгенерировать LLVM IR (.ll)\n  \
+         korc build   <файл.kor> [--target windows|linux] [--native]   проверить типы и сгенерировать LLVM IR (.ll)\n  \
          korc compile <файл.kor> [--target windows|linux]   сгенерировать .ll и собрать исполняемый файл\n  \
          korc run     <файл.kor> [--target windows|linux]   собрать и запустить программу\n",
         env!("CARGO_PKG_VERSION")

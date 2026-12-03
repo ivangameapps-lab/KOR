@@ -53,7 +53,7 @@ fn find_in_path(program: &str) -> Option<PathBuf> {
 }
 
 /// Собирает `.ll` в исполняемый файл.
-pub fn link_executable(ir_path: &Path, exe_path: &Path) -> Result<(), String> {
+pub fn link_executable(ir_path: &Path, exe_path: &Path, native: bool) -> Result<(), String> {
     let toolchain = find_toolchain().ok_or_else(|| {
         "Не найден clang — он нужен, чтобы собрать .ll в исполняемый файл.\n\
          Установи LLVM (https://llvm.org) и добавь его bin в PATH."
@@ -68,6 +68,10 @@ pub fn link_executable(ir_path: &Path, exe_path: &Path) -> Result<(), String> {
         // KOR — язык для скорости: программы собираются с оптимизацией.
         .arg("-O3")
         .arg("-Wno-override-module");
+    if native {
+        // Сборка под конкретный процессор: AVX2/AVX-512 и прочие наборы команд.
+        command.arg("-march=native");
+    }
 
     if cfg!(windows) {
         command.arg("-fuse-ld=lld");

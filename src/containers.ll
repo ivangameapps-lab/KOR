@@ -4222,6 +4222,34 @@ define dso_local ptr @kor_int_to_str(i64 noundef %0) local_unnamed_addr #3 {
   ret ptr %23
 }
 
+; Function Attrs: alwaysinline nounwind
+define dso_local ptr @kor_uint_to_str(i64 noundef %0) local_unnamed_addr #3 {
+  %2 = alloca [24 x i8], align 16
+  call void @llvm.lifetime.start.p0(ptr nonnull %2) #15
+  %3 = getelementptr inbounds nuw i8, ptr %2, i64 24
+  br label %4
+
+4:                                                ; preds = %4, %1
+  %5 = phi ptr [ %3, %1 ], [ %7, %4 ]
+  %6 = phi i64 [ %0, %1 ], [ %11, %4 ]
+  %7 = getelementptr inbounds i8, ptr %5, i64 -1
+  %8 = urem i64 %6, 10
+  %9 = trunc nuw nsw i64 %8 to i8
+  %10 = or disjoint i8 %9, 48
+  store i8 %10, ptr %7, align 1
+  %11 = udiv i64 %6, 10
+  %12 = icmp ult i64 %6, 10
+  br i1 %12, label %13, label %4
+
+13:                                               ; preds = %4
+  %14 = ptrtoint ptr %3 to i64
+  %15 = ptrtoint ptr %7 to i64
+  %16 = sub i64 %14, %15
+  %17 = call ptr @kor_str_new(ptr noundef nonnull %7, i64 noundef %16) #13
+  call void @llvm.lifetime.end.p0(ptr nonnull %2) #15
+  ret ptr %17
+}
+
 ; Function Attrs: nofree norecurse nosync nounwind memory(read, inaccessiblemem: none, target_mem0: none, target_mem1: none)
 define dso_local i64 @kor_str_trim_len(ptr noundef readonly captures(none) %0) local_unnamed_addr #8 {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8

@@ -19,10 +19,26 @@ use crate::lexer::UNITS;
 use crate::runtime::{runtime_module, Target};
 use crate::types::Type;
 
+/// Целочисленный литерал в выражении, если это он: `42`, `-7`.
+fn literal_int(expr: &Expr) -> Option<i64> {
+    match expr {
+        Expr::Num { value, unit: None, .. } => Some(*value),
+        Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+            ..
+        } => match &**operand {
+            Expr::Num { value, unit: None, .. } => Some(-*value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Тип значения в IR.
 fn ir_type(ty: &Type) -> String {
     match ty {
-        Type::Num | Type::U8 | Type::U16 | Type::I32 => "i64".to_string(),
+        Type::Num | Type::U64 | Type::U8 | Type::U16 | Type::I32 => "i64".to_string(),
         Type::Float => "double".to_string(),
         Type::Bool => "i1".to_string(),
         Type::Str | Type::Ptr | Type::PtrOf(_) | Type::None => "ptr".to_string(),
@@ -424,7 +440,7 @@ impl<'a> Emitter<'a> {
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
         if matches!(
             declaration.name.as_str(),
-            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_char" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "json_quote" | "json_parse_native" | "json_build_native" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
+            "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u64" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_char" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "json_quote" | "json_parse_native" | "json_build_native" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
         ) {
             return Err(self
                 .error(
@@ -1021,7 +1037,7 @@ impl<'a> Emitter<'a> {
                     }
                     Type::List(element) => {
                         let index = self.emit_expr(index)?;
-                        if index.ty != Type::Num {
+                        if index.ty != Type::Num && index.ty != Type::U64 {
                             return Err(self
                                 .error(
                                     ErrorKind::Type,
@@ -1523,6 +1539,9 @@ impl<'a> Emitter<'a> {
                         self.temps.push((value.code.clone(), value.ty.clone()));
                     }
                     match value.ty {
+                        Type::U64 => {
+                            self.line(&format!("call void @kor_print_uint(i64 {})", value.code))
+                        }
                         Type::Num | Type::U8 | Type::U16 | Type::I32 => {
                             self.line(&format!("call void @kor_print_int(i64 {})", value.code))
                         }
@@ -1734,6 +1753,7 @@ impl<'a> Emitter<'a> {
     fn value_to_word(&mut self, value: &Value) -> String {
         match &value.ty {
             Type::Num => value.code.clone(),
+            Type::U64 => value.code.clone(),
             Type::Float => {
                 let reg = self.reg();
                 self.line(&format!("{} = bitcast double {} to i64", reg, value.code));
@@ -1758,6 +1778,11 @@ impl<'a> Emitter<'a> {
         match ty {
             Type::Num => Ok(Value {
                 ty: Type::Num,
+                code: word.to_string(),
+                owned: false,
+            }),
+            Type::U64 => Ok(Value {
+                ty: Type::U64,
                 code: word.to_string(),
                 owned: false,
             }),
@@ -1832,6 +1857,24 @@ impl<'a> Emitter<'a> {
                     return Ok(Value {
                         ty: Type::Float,
                         code: format!("{:?}", value as f64),
+                        owned: false,
+                    });
+                }
+                Type::U64 => {
+                    if value < 0 {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!("{} не влезает в u64", value),
+                                line,
+                            )
+                            .expected("u64")
+                            .received(value.to_string())
+                            .hint("u64 — беззнаковый: отрицательные значения не подходят."));
+                    }
+                    return Ok(Value {
+                        ty: Type::U64,
+                        code: value.to_string(),
                         owned: false,
                     });
                 }
@@ -2936,7 +2979,7 @@ impl<'a> Emitter<'a> {
                     }
                     Type::List(element) => {
                         let index = self.emit_expr(index)?;
-                        if index.ty != Type::Num {
+                        if index.ty != Type::Num && index.ty != Type::U64 {
                             return Err(self
                                 .error(
                                     ErrorKind::Type,
@@ -3146,8 +3189,39 @@ impl<'a> Emitter<'a> {
                 self.emit_binary_values(op, left_value, right_value, line)
             }
             _ => {
+                // Литерал рядом с u64 сам становится u64: `x / 2` для u64 x.
                 let left_value = self.emit_expr(left)?;
+                if left_value.ty == Type::U64 {
+                    if let Some(integer) = literal_int(right) {
+                        if integer < 0 {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "u64 беззнаковый: отрицательный литерал не подходит",
+                                    line,
+                                )
+                                .hint("Возьми to_u64(x) для битового представления или to_num(x)."));
+                        }
+                        let right_value = self.emit_expr_as(right, &Type::U64)?;
+                        return self.emit_binary_values(op, left_value, right_value, line);
+                    }
+                }
                 let right_value = self.emit_expr(right)?;
+                if right_value.ty == Type::U64 {
+                    if let Some(integer) = literal_int(left) {
+                        if integer < 0 {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "u64 беззнаковый: отрицательный литерал не подходит",
+                                    line,
+                                )
+                                .hint("Возьми to_u64(x) для битового представления или to_num(x)."));
+                        }
+                        let left_value = self.emit_expr_as(left, &Type::U64)?;
+                        return self.emit_binary_values(op, left_value, right_value, line);
+                    }
+                }
                 self.emit_binary_values(op, left_value, right_value, line)
             }
         }
@@ -3387,6 +3461,24 @@ impl<'a> Emitter<'a> {
         })
     }
 
+    /// `num` и `u64` не смешиваются в одной операции: у них разная
+    /// семантика деления, остатка и сравнений.
+    fn check_unsigned_mix(&self, left: &Value, right: &Value, line: usize) -> Result<(), KorError> {
+        let mixed = (left.ty == Type::U64) != (right.ty == Type::U64);
+        if mixed && left.ty.is_integer() && right.ty.is_integer() {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!("num и u64 не смешиваются: {} и {}", left.ty.name(), right.ty.name()),
+                    line,
+                )
+                .expected(left.ty.name())
+                .received(right.ty.name())
+                .hint("Приведи значение явно: to_u64(x) или to_num(x)."));
+        }
+        Ok(())
+    }
+
     fn emit_binary_values(
         &mut self,
         op: BinOp,
@@ -3394,6 +3486,7 @@ impl<'a> Emitter<'a> {
         right: Value,
         line: usize,
     ) -> Result<Value, KorError> {
+        self.check_unsigned_mix(&left, &right, line)?;
         match op {
             BinOp::And | BinOp::Or => {
                 // Логические операторы обрабатываются отдельно — короткое замыкание.
@@ -3484,11 +3577,12 @@ impl<'a> Emitter<'a> {
                     BinOp::Gt => "ogt",
                     _ => "oge",
                 };
+                let unsigned = left.ty == Type::U64 || right.ty == Type::U64;
                 let int_predicate = match op {
-                    BinOp::Lt => "slt",
-                    BinOp::Le => "sle",
-                    BinOp::Gt => "sgt",
-                    _ => "sge",
+                    BinOp::Lt => if unsigned { "ult" } else { "slt" },
+                    BinOp::Le => if unsigned { "ule" } else { "sle" },
+                    BinOp::Gt => if unsigned { "ugt" } else { "sgt" },
+                    _ => if unsigned { "uge" } else { "sge" },
                 };
                 match (left.ty.clone(), right.ty.clone()) {
                     (Type::Str, Type::Str) => {
@@ -3689,7 +3783,8 @@ impl<'a> Emitter<'a> {
                     // когда хотя бы один операнд float, либо явным `div`.
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
-                    self.line(&format!("{} = sdiv i64 {}, {}", reg, left.code, right.code));
+                    let div_op = if result == Type::U64 { "udiv" } else { "sdiv" };
+                    self.line(&format!("{} = {} i64 {}, {}", reg, div_op, left.code, right.code));
                     let code = self.truncate_to(&result, reg);
                     Ok(Value {
                         ty: result,
@@ -3729,7 +3824,8 @@ impl<'a> Emitter<'a> {
                 if result.is_integer() {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
-                    self.line(&format!("{} = sdiv i64 {}, {}", reg, left.code, right.code));
+                    let div_op = if result == Type::U64 { "udiv" } else { "sdiv" };
+                    self.line(&format!("{} = {} i64 {}, {}", reg, div_op, left.code, right.code));
                     let code = self.truncate_to(&result, reg);
                     Ok(Value {
                         ty: result,
@@ -3773,7 +3869,8 @@ impl<'a> Emitter<'a> {
                 if result.is_integer() {
                     self.check_zero(Type::Num, &right.code, line);
                     let reg = self.reg();
-                    self.line(&format!("{} = srem i64 {}, {}", reg, left.code, right.code));
+                    let mod_op = if result == Type::U64 { "urem" } else { "srem" };
+                    self.line(&format!("{} = {} i64 {}, {}", reg, mod_op, left.code, right.code));
                     let code = self.truncate_to(&result, reg);
                     Ok(Value {
                         ty: result,
@@ -4131,6 +4228,7 @@ impl<'a> Emitter<'a> {
             || name == "to_u8"
             || name == "to_u16"
             || name == "to_i32"
+            || name == "to_u64"
         {
             if args.len() != 1 {
                 return Err(self
@@ -4213,6 +4311,13 @@ impl<'a> Emitter<'a> {
             if name == "to_num" {
                 return Ok(Value {
                     ty: Type::Num,
+                    code: raw,
+                    owned: false,
+                });
+            }
+            if name == "to_u64" {
+                return Ok(Value {
+                    ty: Type::U64,
                     code: raw,
                     owned: false,
                 });
@@ -5538,6 +5643,10 @@ impl<'a> Emitter<'a> {
             }
             let reg = self.reg();
             match value.ty {
+                Type::U64 => self.line(&format!(
+                    "{} = call ptr @kor_uint_to_str(i64 {})",
+                    reg, value.code
+                )),
                 Type::Num | Type::U8 | Type::U16 | Type::I32 => self.line(&format!(
                     "{} = call ptr @kor_int_to_str(i64 {})",
                     reg, value.code

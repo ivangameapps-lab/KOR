@@ -190,6 +190,7 @@ pub fn runtime_module(target: Target) -> String {
 
     // Форматные строки.
     out.push_str(&string_constant(".kor.fmt.int", "%lld"));
+    out.push_str(&string_constant(".kor.fmt.uint", "%llu"));
     out.push_str(&string_constant(".kor.fmt.float1", "%.1f"));
     out.push_str(&string_constant(".kor.fmt.float", "%g"));
     out.push_str(&string_constant(".kor.fmt.bool", "%s"));
@@ -591,6 +592,12 @@ oom:
 define void @kor_print_int(i64 %v) {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.int, i64 %v)
+  ret void
+}
+
+define void @kor_print_uint(i64 %v) {
+entry:
+  %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.uint, i64 %v)
   ret void
 }
 

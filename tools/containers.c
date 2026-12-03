@@ -1411,6 +1411,20 @@ void *KOR_HOT kor_int_to_str(long long value) {
     return kor_str_new(cursor, (long long)(end - cursor));
 }
 
+/* То же для беззнакового 64-битного: значение приходит битами в long long. */
+void *KOR_HOT kor_uint_to_str(long long value) {
+    char buffer[24];
+    char *end = buffer + 24;
+    char *cursor = end;
+    unsigned long long magnitude = (unsigned long long)value;
+
+    do {
+        cursor -= 1;
+        *cursor = (char)('0' + (int)(magnitude % 10));
+        magnitude /= 10;
+    } while (magnitude > 0);
+    return kor_str_new(cursor, (long long)(end - cursor));
+}
 /* Длины без материализации: trim — скан без копии, join — по total_len списка. */
 long long kor_str_trim_len(void *text_handle) {
     KorStr *text = (KorStr *)text_handle;

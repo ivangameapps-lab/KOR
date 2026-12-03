@@ -10,6 +10,8 @@
 pub enum Type {
     /// Целое число (64 бита).
     Num,
+    /// Беззнаковое 64-битное: деление, остаток и сравнения — беззнаковые.
+    U64,
     /// Беззнаковое 8-битное: байт.
     U8,
     /// Беззнаковое 16-битное.
@@ -43,6 +45,7 @@ impl Type {
     pub fn name(&self) -> String {
         match self {
             Type::Num => "num".to_string(),
+            Type::U64 => "u64".to_string(),
             Type::U8 => "u8".to_string(),
             Type::U16 => "u16".to_string(),
             Type::I32 => "i32".to_string(),
@@ -74,7 +77,7 @@ impl Type {
 
     /// Числовой ли тип (целые и float).
     pub fn is_numeric(&self) -> bool {
-        matches!(self, Type::Num | Type::U8 | Type::U16 | Type::I32 | Type::Float)
+        matches!(self, Type::Num | Type::U64 | Type::U8 | Type::U16 | Type::I32 | Type::Float)
     }
 
     /// Дробный ли тип.
@@ -84,7 +87,7 @@ impl Type {
 
     /// Целый ли тип (num, u8, u16, i32).
     pub fn is_integer(&self) -> bool {
-        matches!(self, Type::Num | Type::U8 | Type::U16 | Type::I32)
+        matches!(self, Type::Num | Type::U64 | Type::U8 | Type::U16 | Type::I32)
     }
 
     /// Размер одного элемента в байтах — для ptr<T>.
@@ -177,6 +180,7 @@ impl Type {
 pub fn from_keyword(word: &str) -> Option<Type> {
     match word {
         "num" => Some(Type::Num),
+        "u64" => Some(Type::U64),
         "u8" => Some(Type::U8),
         "u16" => Some(Type::U16),
         "i32" => Some(Type::I32),
@@ -194,7 +198,7 @@ pub fn from_keyword(word: &str) -> Option<Type> {
 pub fn is_type_keyword(word: &str) -> bool {
     matches!(
         word,
-        "num" | "u8" | "u16" | "i32" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
+        "num" | "u64" | "u8" | "u16" | "i32" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
     )
 }
 

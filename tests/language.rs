@@ -46,7 +46,7 @@ fn run(source: &str, input: &str) -> (String, String, i32) {
     let ir_path = directory.join("test.ll");
     let exe_path = directory.join("test.exe");
     fs::write(&ir_path, ir).expect("не удалось записать .ll");
-    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать программу");
+    driver::link_executable(&ir_path, &exe_path, false).expect("не удалось собрать программу");
 
     let result = driver::run_executable_with_input(&exe_path, input).expect("не удалось запустить");
     let _ = fs::remove_dir_all(&directory);
@@ -164,6 +164,51 @@ fc main() -> void {
         "",
     );
     assert_eq!(stdout, "5\n13\n12\n52\n3\n-4\n6\n-14\n");
+}
+
+#[test]
+fn беззнаковый_u64() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    u64:a = to_u64(-1)
+    print(a)
+    print(a / 2)
+    print(a % 10)
+    print(a > 1)
+    u64:sum = 0
+    num:i = 0
+    while i < 10 {
+        sum += to_u64(i)
+        i += 1
+    }
+    print(sum)
+    print(to_str(sum))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "18446744073709551615\n9223372036854775807\n5\ntrue\n45\n45\n"
+    );
+}
+
+#[test]
+fn u64_не_смешивается_с_num() {
+    let error = compile_error(
+        r#"
+fc main() -> void {
+    u64:a = 1
+    num:b = 2
+    num:c = b + to_num(a)
+    print(c)
+    print(a + b)
+}
+"#,
+    );
+    assert!(error.contains("num и u64 не смешиваются"), "{}", error);
 }
 
 #[test]
@@ -1357,7 +1402,7 @@ fn run_project(files: &[(&str, &str)], main: &str, input: &str) -> (String, Stri
     let ir_path = directory.join("test.ll");
     let exe_path = directory.join("test.exe");
     fs::write(&ir_path, ir).expect("не удалось записать .ll");
-    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать программу");
+    driver::link_executable(&ir_path, &exe_path, false).expect("не удалось собрать программу");
     let result = driver::run_executable_with_input(&exe_path, input).expect("не удалось запустить");
     let _ = fs::remove_dir_all(&directory);
     let (stdout, stderr, code) = result;
@@ -2415,7 +2460,7 @@ fc main() -> void {{
     let ir_path = directory.join("srv.ll");
     let exe_path = directory.join("srv.exe");
     fs::write(&ir_path, ir).expect("не удалось записать .ll");
-    driver::link_executable(&ir_path, &exe_path).expect("не удалось собрать сервер");
+    driver::link_executable(&ir_path, &exe_path, false).expect("не удалось собрать сервер");
 
     let mut child = std::process::Command::new(&exe_path)
         .stdout(std::process::Stdio::null())
@@ -2674,7 +2719,7 @@ fn build_and_run(source: &str, args: &[&str]) -> (String, String, i32) {
     let ir_path = directory.join("p.ll");
     let exe_path = directory.join("p.exe");
     fs::write(&ir_path, ir).expect("не записал .ll");
-    driver::link_executable(&ir_path, &exe_path).expect("не слинковал");
+    driver::link_executable(&ir_path, &exe_path, false).expect("не слинковал");
 
     let output = std::process::Command::new(&exe_path)
         .args(args)
