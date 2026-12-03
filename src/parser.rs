@@ -12,7 +12,7 @@
 //! ```
 
 use crate::ast::{
-    BinOp, Block, Expr, FuncDecl, Import, Param, Program, Stmt, StructDecl, UnOp,
+    BinOp, Block, EnumDecl, Expr, FuncDecl, Import, Param, Program, Stmt, StructDecl, UnOp,
 };
 use crate::errors::KorError;
 use crate::lexer::{Lexer, Token, Tok, UNITS};
@@ -48,6 +48,8 @@ pub struct Parser {
     /// Имена структур, объявленных в файле: по ним парсер отличает
     /// конструктор `Point(1, 2)` от вызова функции и `Point` от имени.
     struct_names: Vec<String>,
+    /// Имена перечислений: по ним парсер узнаёт тип `Color` и `Color.Red`.
+    enum_names: Vec<String>,
 }
 
 impl Parser {
@@ -57,7 +59,26 @@ impl Parser {
             pos: 0,
             file: file.to_string(),
             struct_names: Vec::new(),
+            enum_names: Vec::new(),
         }
+    }
+
+    /// Имена перечислений — как и структуры, собираем заранее.
+    fn collect_enum_names(&mut self) {
+        for index in 0..self.tokens.len() {
+            if self.tokens[index].keyword() != Some("enum") {
+                continue;
+            }
+            if let Some(name) = self.tokens.get(index + 1).and_then(|token| token.ident()) {
+                if !self.enum_names.iter().any(|known| known == name) {
+                    self.enum_names.push(name.to_string());
+                }
+            }
+        }
+    }
+
+    fn is_enum_name(&self, name: &str) -> bool {
+        self.enum_names.iter().any(|known| known == name)
     }
 
     /// Заранее собирает имена структур, чтобы конструктор был известен
@@ -199,9 +220,11 @@ impl Parser {
 
     pub fn parse_program(&mut self) -> Result<Program, KorError> {
         self.collect_struct_names();
+        self.collect_enum_names();
 
         let mut functions: Vec<FuncDecl> = Vec::new();
         let mut structs: Vec<StructDecl> = Vec::new();
+        let mut enums: Vec<EnumDecl> = Vec::new();
         let mut imports: Vec<Import> = Vec::new();
         let mut encoding: Option<String> = None;
         let mut mem_level: Option<String> = None;
@@ -238,6 +261,19 @@ impl Parser {
                         .hint("Уровень памяти объявляется один раз на файл: level_mem := auto или level_mem := manual."));
                 }
                 mem_level = Some(self.parse_mem_level()?);
+                continue;
+            }
+            if token.keyword() == Some("enum") {
+                let declaration = self.parse_enum_decl()?;
+                if enums.iter().any(|e| e.name == declaration.name) {
+                    return Err(self
+                        .error(
+                            format!("Перечисление {} уже объявлено", declaration.name),
+                            &token,
+                        )
+                        .hint("Имя перечисления должно быть уникальным в программе."));
+                }
+                enums.push(declaration);
                 continue;
             }
             if token.keyword() == Some("struct") {
@@ -313,6 +349,7 @@ impl Parser {
         Ok(Program {
             functions,
             structs,
+            enums,
             imports,
             encoding,
             mem_level,
@@ -652,6 +689,11 @@ impl Parser {
                 self.advance();
                 return Ok(ty);
             }
+            if self.is_enum_name(name) {
+                let ty = Type::Enum(name.to_string());
+                self.advance();
+                return Ok(ty);
+            }
         }
         Err(self
             .error("Ожидался тип переменной", &token)
@@ -707,6 +749,9 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Stmt, KorError> {
+        if let Some(statement) = self.try_parse_labeled_loop()? {
+            return Ok(statement);
+        }
         let token = self.current();
 
         if let Some(word) = token.keyword() {
@@ -729,16 +774,25 @@ impl Parser {
                 "for" => return self.parse_for(),
                 "do" => return self.parse_do_while(),
                 "switch" => return self.parse_switch(),
+                "match" => return self.parse_match(),
                 "try" => return self.parse_try(),
                 "break" => {
                     let start = self.current();
                     self.expect_keyword("break")?;
-                    return Ok(Stmt::Break { line: start.line });
+                    let label = self.parse_loop_label(start.line);
+                    return Ok(Stmt::Break {
+                        label,
+                        line: start.line,
+                    });
                 }
                 "continue" => {
                     let start = self.current();
                     self.expect_keyword("continue")?;
-                    return Ok(Stmt::Continue { line: start.line });
+                    let label = self.parse_loop_label(start.line);
+                    return Ok(Stmt::Continue {
+                        label,
+                        line: start.line,
+                    });
                 }
                 "return" => return self.parse_return(),
                 "print" => return self.parse_print(),
@@ -764,6 +818,56 @@ impl Parser {
         }
 
         self.parse_expr_stmt()
+    }
+
+    /// Метка после `break`/`continue` на той же строке: `break outer`.
+    fn parse_loop_label(&mut self, line: usize) -> Option<String> {
+        let token = self.current();
+        if token.line != line {
+            return None;
+        }
+        match token.ident() {
+            Some(name) => {
+                let name = name.to_string();
+                self.advance();
+                Some(name)
+            }
+            None => None,
+        }
+    }
+
+    /// `метка: while|for|do ...` — цикл с меткой для break/continue.
+    fn try_parse_labeled_loop(&mut self) -> Result<Option<Stmt>, KorError> {
+        let token = self.current();
+        let name = match token.ident() {
+            Some(name) => name.to_string(),
+            None => return Ok(None),
+        };
+        if self.tokens.get(self.pos + 1).and_then(|t| t.op()) != Some(":") {
+            return Ok(None);
+        }
+        let is_loop = matches!(
+            self.tokens.get(self.pos + 2).and_then(|t| t.keyword()),
+            Some("while") | Some("for") | Some("do")
+        );
+        if !is_loop {
+            return Ok(None);
+        }
+        self.advance(); // имя
+        self.advance(); // :
+        let mut statement = match self.current().keyword() {
+            Some("while") => self.parse_while()?,
+            Some("for") => self.parse_for()?,
+            _ => self.parse_do_while()?,
+        };
+        match &mut statement {
+            Stmt::While { label, .. }
+            | Stmt::For { label, .. }
+            | Stmt::ForRange { label, .. }
+            | Stmt::DoWhile { label, .. } => *label = Some(name),
+            _ => {}
+        }
+        Ok(Some(statement))
     }
 
     /// Начинается ли утверждение с присваивания (`x = ...`, `p[i] = ...`
@@ -834,8 +938,19 @@ impl Parser {
     /// `Point:p = Point(1, 2)` — переменная типа пользовательской структуры.
     fn parse_named_var_decl(&mut self, constant: bool) -> Result<Stmt, KorError> {
         let type_token = self.current();
-        let ty = Type::Struct(type_token.ident().unwrap_or("").to_string());
-        self.advance(); // имя структуры
+        let name = type_token.ident().unwrap_or("").to_string();
+        let ty = if self.is_struct_name(&name) {
+            Type::Struct(name)
+        } else if self.is_enum_name(&name) {
+            Type::Enum(name)
+        } else {
+            return Err(self
+                .error(format!("Неизвестный тип {}", name), &type_token)
+                .expected("объявленная структура или перечисление")
+                .received(name)
+                .hint("Объяви тип: struct Point { ... } или enum Color { ... }."));
+        };
+        self.advance(); // имя типа
         self.expect_op(":")?;
         let name_token = self.expect_ident()?;
         self.expect_op("=")?;
@@ -982,6 +1097,52 @@ impl Parser {
         Ok(Stmt::While {
             condition,
             body,
+            label: None,
+            line: start.line,
+        })
+    }
+
+    /// `enum Color { Red Green Blue }` — варианты через перенос строки или запятую.
+    fn parse_enum_decl(&mut self) -> Result<EnumDecl, KorError> {
+        let start = self.current();
+        self.expect_keyword("enum")?;
+        let name_token = self.expect_ident()?;
+        let name = name_token.ident().unwrap_or("").to_string();
+        self.expect_op("{")?;
+        let mut variants: Vec<String> = Vec::new();
+        loop {
+            self.skip_separators();
+            let token = self.current();
+            if token.op() == Some("}") {
+                self.advance();
+                break;
+            }
+            if matches!(token.tok, Tok::Eof) {
+                return Err(self
+                    .error("Не закрыт enum", &token)
+                    .expected("}")
+                    .hint("Варианты пишутся по одному: enum Color { Red Green Blue }."));
+            }
+            let variant = self.expect_ident()?;
+            let text = variant.ident().unwrap_or("").to_string();
+            if variants.iter().any(|known| known == &text) {
+                return Err(self
+                    .error(format!("Вариант {} уже объявлен", text), &variant)
+                    .hint("Имена вариантов внутри enum должны быть уникальны."));
+            }
+            variants.push(text);
+            if self.current().op() == Some(",") {
+                self.advance();
+            }
+        }
+        if variants.is_empty() {
+            return Err(self
+                .error("Пустое перечисление", &start)
+                .hint("Добавь хотя бы один вариант: enum Color { Red }."));
+        }
+        Ok(EnumDecl {
+            name,
+            variants,
             line: start.line,
         })
     }
@@ -996,6 +1157,7 @@ impl Parser {
         Ok(Stmt::DoWhile {
             body,
             condition,
+            label: None,
             line: start.line,
         })
     }
@@ -1004,6 +1166,17 @@ impl Parser {
     fn parse_switch(&mut self) -> Result<Stmt, KorError> {
         let start = self.current();
         self.expect_keyword("switch")?;
+        self.parse_switch_body(start.line)
+    }
+
+    /// `match` — то же, что `switch`: выполняется ровно один case.
+    fn parse_match(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("match")?;
+        self.parse_switch_body(start.line)
+    }
+
+    fn parse_switch_body(&mut self, line: usize) -> Result<Stmt, KorError> {
         let value = self.parse_expr(0)?;
         self.expect_op("{")?;
         let mut cases: Vec<(Expr, Block)> = Vec::new();
@@ -1053,7 +1226,7 @@ impl Parser {
             value,
             cases,
             default,
-            line: start.line,
+            line,
         })
     }
 
@@ -1072,16 +1245,23 @@ impl Parser {
         self.advance(); // in
         let first = self.parse_expr(0)?;
 
-        // `for i in 0..n` — диапазон чисел.
+        // `for i in 0..n` — диапазон чисел; `step k` — шаг.
         if self.current().op() == Some("..") {
             self.advance();
             let end = self.parse_expr(0)?;
+            let mut step = None;
+            if self.current().ident() == Some("step") {
+                self.advance();
+                step = Some(Box::new(self.parse_expr(0)?));
+            }
             let body = self.parse_block()?;
             return Ok(Stmt::ForRange {
                 var: name_token.ident().unwrap_or("").to_string(),
                 start: Box::new(first),
                 end: Box::new(end),
+                step,
                 body,
+                label: None,
                 line: start.line,
             });
         }
@@ -1091,6 +1271,7 @@ impl Parser {
             var: name_token.ident().unwrap_or("").to_string(),
             iterable: Box::new(first),
             body,
+            label: None,
             line: start.line,
         })
     }

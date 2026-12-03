@@ -9,12 +9,23 @@ pub struct Program {
     /// Объявления `struct Имя { тип:поле ... }` верхнего уровня.
     pub structs: Vec<StructDecl>,
     pub imports: Vec<Import>,
+    /// Объявления `enum Имя { Вариант ... }`.
+    pub enums: Vec<EnumDecl>,
     /// `set_encoding := utf-8` — сейчас поддерживается только UTF-8.
     pub encoding: Option<String>,
     /// `level_mem := auto | manual` — обязательная директива первого файла.
     /// `auto` — строки и контейнеры освобождаются счётчиком ссылок,
     /// `manual` — автоматическое освобождение выключено, память живёт до конца.
     pub mem_level: Option<String>,
+}
+
+/// Объявление перечисления: `enum Color { Red Green Blue }`.
+#[derive(Debug, Clone)]
+pub struct EnumDecl {
+    pub name: String,
+    /// Варианты в порядке объявления; значение варианта — его индекс.
+    pub variants: Vec<String>,
+    pub line: usize,
 }
 
 /// Объявление структуры: `struct Point { num:x num:y }`.
@@ -97,10 +108,11 @@ pub enum Stmt {
         else_block: Option<Block>,
         line: usize,
     },
-    /// `while ... { }`
+    /// `while ... { }`, возможно с меткой: `outer: while ... { }`
     While {
         condition: Expr,
         body: Block,
+        label: Option<String>,
         line: usize,
     },
     /// `for item in items { }`
@@ -108,20 +120,30 @@ pub enum Stmt {
         var: String,
         iterable: Box<Expr>,
         body: Block,
+        label: Option<String>,
         line: usize,
     },
-    /// `for i in 0..n { }`
+    /// `for i in 0..n { }` / `for i in 0..n step k { }`
     ForRange {
         var: String,
         start: Box<Expr>,
         end: Box<Expr>,
+        /// `step k`: шаг цикла, по умолчанию 1.
+        step: Option<Box<Expr>>,
         body: Block,
+        label: Option<String>,
         line: usize,
     },
-    /// `break` — выйти из ближайшего цикла.
-    Break { line: usize },
-    /// `continue` — перейти к следующей итерации.
-    Continue { line: usize },
+    /// `break` — выйти из ближайшего цикла; `break метка` — из цикла с меткой.
+    Break {
+        label: Option<String>,
+        line: usize,
+    },
+    /// `continue` — к следующей итерации; `continue метка` — для цикла с меткой.
+    Continue {
+        label: Option<String>,
+        line: usize,
+    },
     /// `return значение`
     Return {
         value: Option<Expr>,
@@ -144,6 +166,7 @@ pub enum Stmt {
     DoWhile {
         body: Block,
         condition: Expr,
+        label: Option<String>,
         line: usize,
     },
     /// `switch x { case 1 { } default { } }` — без провалов.
@@ -176,8 +199,8 @@ impl Stmt {
             | Stmt::While { line, .. }
             | Stmt::For { line, .. }
             | Stmt::ForRange { line, .. }
-            | Stmt::Break { line }
-            | Stmt::Continue { line }
+            | Stmt::Break { line, .. }
+            | Stmt::Continue { line, .. }
             | Stmt::Return { line, .. }
             | Stmt::Print { line, .. }
             | Stmt::Try { line, .. }

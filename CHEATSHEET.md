@@ -79,6 +79,14 @@ switch x {
     case 2 { print("два") }
     default { print("другое") }
 }
+
+enum Color { Red Green Blue }     // свои типы-константы
+Color:c = Color.Green
+if c == Color.Green { print("зелёный") }
+match c {                          // match = switch
+    case Color.Red { print("R") }
+    default { print("?") }
+}
 // switch без провалов: ровно один блок; сравнение через == (num/str/bool/…)
 ```
 
@@ -95,6 +103,17 @@ for item in items {        // по списку
 
 for i in 0..10 {           // диапазон: 0..9
     print(i)
+}
+
+for i in 0..10 step 3 {    // шаг: 0,3,6,9; step -1 — вниз
+    print(i)
+}
+
+outer: while x < 10 {      // метка цикла
+    for i in 0..10 {
+        continue outer     // к следующей итерации внешнего
+        break outer        // выйти из внешнего
+    }
 }
 
 for key in data.keys() {   // по ключам словаря

@@ -15,7 +15,7 @@ pub mod types;
 
 use std::path::{Path, PathBuf};
 
-use crate::ast::{FuncDecl, Program, StructDecl};
+use crate::ast::{EnumDecl, FuncDecl, Program, StructDecl};
 use crate::errors::KorError;
 use crate::lexer::Lexer;
 use crate::parser::Parser;
@@ -46,6 +46,7 @@ pub fn compile_to_ir(source: &str, file: &str, target: Target) -> Result<String,
 pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     let mut functions: Vec<FuncDecl> = Vec::new();
     let mut structs: Vec<StructDecl> = Vec::new();
+    let mut enums: Vec<EnumDecl> = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     let mut loaded: Vec<PathBuf> = Vec::new();
     let mut mem_level: Option<String> = None;
@@ -62,12 +63,14 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
         &mut loaded,
         &mut functions,
         &mut structs,
+        &mut enums,
         &mut mem_level,
     )?;
 
     let program = Program {
         functions,
         structs,
+        enums,
         imports: Vec::new(),
         encoding: None,
         mem_level: mem_level.clone(),
@@ -104,6 +107,7 @@ fn load_module(
     loaded: &mut Vec<PathBuf>,
     functions: &mut Vec<FuncDecl>,
     structs: &mut Vec<StructDecl>,
+    enums: &mut Vec<EnumDecl>,
     mem_level: &mut Option<String>,
 ) -> Result<(), KorError> {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -189,12 +193,25 @@ fn load_module(
             loaded,
             functions,
             structs,
+            enums,
             mem_level,
         )?;
     }
     stack.pop();
     loaded.push(canonical);
 
+    for declaration in program.enums {
+        if enums.iter().any(|e| e.name == declaration.name) {
+            return Err(KorError::compile(format!(
+                "Перечисление {} уже объявлено",
+                declaration.name
+            ))
+            .at(declaration.line)
+            .in_file(&display)
+            .hint("Имена перечислений общие для всех файлов: переименуй одно из них."));
+        }
+        enums.push(declaration);
+    }
     for declaration in program.structs {
         if structs.iter().any(|s| s.name == declaration.name) {
             return Err(KorError::compile(format!(

@@ -3082,6 +3082,127 @@ fn пустая_интерполяция_ошибка() {
     let error = compile_error("fc main() -> void {\n    print(\"${}\")\n}\n");
     assert!(error.contains("Пустая интерполяция"), "{}", error);
 }
+#[test]
+fn for_с_шагом() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    for i in 0..10 step 3 {
+        print(i)
+    }
+    print("---")
+    for i in 10..0 step -3 {
+        print(i)
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "0\n3\n6\n9\n---\n10\n7\n4\n1\n", "{}", stderr);
+}
+
+#[test]
+fn break_continue_с_метками() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:i = 0
+    outer: while i < 3 {
+        i += 1
+        for j in 0..3 {
+            if j == 1 {
+                continue outer
+            }
+            print("w " + to_str(i) + " " + to_str(j))
+        }
+    }
+    print(i)
+
+    outer2: for a in 0..5 {
+        for b in 0..5 {
+            if b == 2 {
+                break outer2
+            }
+            print("b " + to_str(a) + " " + to_str(b))
+        }
+    }
+    print("done")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "w 1 0\nw 2 0\nw 3 0\n3\nb 0 0\nb 0 1\ndone\n",
+        "{}",
+        stderr
+    );
+}
+
+#[test]
+fn break_по_неизвестной_метке_ошибка() {
+    let error = compile_error(
+        "fc main() -> void {\n    while true {\n        break nope\n    }\n}\n",
+    );
+    assert!(error.contains("Нет цикла с меткой"), "{}", error);
+}
+#[test]
+fn перечисления_и_match() {
+    let (stdout, stderr, code) = run(
+        r#"
+enum Color {
+    Red
+    Green
+    Blue
+}
+
+fc name(Color:c) -> str {
+    switch c {
+        case Color.Red { return "red" }
+        case Color.Green { return "green" }
+        default { return "other" }
+    }
+}
+
+fc main() -> void {
+    Color:c = Color.Green
+    print(c)
+    print(c == Color.Green)
+    print(name(c))
+    match c {
+        case Color.Red { print("R") }
+        case Color.Green { print("G") }
+    }
+    print(to_str(c))
+    print(c != Color.Blue)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout, "Green\ntrue\ngreen\nG\nGreen\ntrue\n",
+        "{}", stderr
+    );
+}
+
+#[test]
+fn неизвестный_вариант_перечисления_ошибка() {
+    let error = compile_error(
+        "enum Color {\n    Red\n}\n\nfc main() -> void {\n    Color:c = Color.Nope\n    print(c)\n}\n",
+    );
+    assert!(error.contains("нет варианта"), "{}", error);
+}
+
+#[test]
+fn перечисления_разных_типов_не_сравниваются() {
+    let error = compile_error(
+        "enum A {\n    X\n}\n\nenum B {\n    Y\n}\n\nfc main() -> void {\n    print(A.X == B.Y)\n}\n",
+    );
+    assert!(error.contains("Нельзя сравнить"), "{}", error);
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

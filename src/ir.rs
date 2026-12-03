@@ -46,6 +46,7 @@ fn ir_type(ty: &Type) -> String {
         Type::List(_) | Type::Dict(_) => "ptr".to_string(),
         // Пользовательская структура — именованный тип LLVM, лежит локально.
         Type::Struct(name) => format!("%struct.{}", name),
+        Type::Enum(_) => "i64".to_string(),
         Type::Void => "void".to_string(),
     }
 }
@@ -104,6 +105,8 @@ struct LoopInfo {
     /// Сколько try-обработчиков было активно на входе в цикл: при break и
     /// continue обработчики, поставленные внутри тела, нужно снять.
     handler_depth: usize,
+    /// Метка цикла: `outer: while ...` — для `break outer`.
+    label: Option<String>,
 }
 
 /// Поднятые в регистры поля списка: на входе в цикл загружаются один раз.
@@ -145,6 +148,8 @@ pub struct Emitter<'a> {
     /// Списки, которые могут измениться под другим именем (переприсваивание,
     /// передача в вызов, возврат): для них поднимать items/len нельзя.
     escaped: HashSet<String>,
+    /// Перечисления: имя → варианты в порядке объявления.
+    enums: HashMap<String, Vec<String>>,
     /// Целевая платформа: на Windows у `_setjmp` второй аргумент — адрес кадра.
     target: Target,
     /// Сколько try-обработчиков активно на текущем пути исполнения.
@@ -182,6 +187,11 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         hoists: Vec::new(),
         escaped: HashSet::new(),
         target,
+        enums: program
+            .enums
+            .iter()
+            .map(|declaration| (declaration.name.clone(), declaration.variants.clone()))
+            .collect(),
         handler_depth: 0,
         manual: program.mem_level.as_deref() == Some("manual"),
         declared_refs: Vec::new(),
@@ -813,6 +823,37 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Цикл-цель для break/continue: с меткой — по имени, без метки — ближайший.
+    fn loop_target(
+        &self,
+        label: Option<&str>,
+        what: &str,
+        line: usize,
+    ) -> Result<LoopInfo, KorError> {
+        match label {
+            Some(name) => self
+                .loops
+                .iter()
+                .rev()
+                .find(|info| info.label.as_deref() == Some(name))
+                .cloned()
+                .ok_or_else(|| {
+                    self.error(
+                        ErrorKind::Compile,
+                        format!("Нет цикла с меткой {}", name),
+                        line,
+                    )
+                    .expected(format!("{} метка_цикла", what))
+                    .received(name)
+                    .hint("Метка ставится перед циклом: outer: while ... { break outer }")
+                }),
+            None => self.loops.last().cloned().ok_or_else(|| {
+                self.error(ErrorKind::Compile, format!("{} вне цикла", what), line)
+                    .hint(format!("{} работает только внутри while или for.", what))
+            }),
+        }
+    }
+
     /// Снимает try-обработчики, в которые управление уже не вернётся:
     /// `keep` — сколько остаётся (обработчики циклов снаружи).
     fn pop_handlers(&mut self, keep: usize) {
@@ -1372,6 +1413,7 @@ impl<'a> Emitter<'a> {
             Stmt::While {
                 condition,
                 body,
+                label,
                 line,
             } => {
                 let cond_label = self.label("while.cond");
@@ -1516,6 +1558,7 @@ impl<'a> Emitter<'a> {
                     continue_label: cond_label.clone(),
                     scope_depth: self.scopes.len(),
                     handler_depth: self.handler_depth,
+                    label: label.clone(),
                 });
                 let terminated = self.emit_block(body)?;
                 self.loops.pop();
@@ -1534,22 +1577,26 @@ impl<'a> Emitter<'a> {
                 var,
                 iterable,
                 body,
+                label,
                 line,
-            } => self.emit_for(var, iterable, body, *line),
+            } => self.emit_for(var, iterable, body, label.as_deref(), *line),
 
             Stmt::ForRange {
                 var,
                 start,
                 end,
+                step,
                 body,
+                label,
                 line,
-            } => self.emit_for_range(var, start, end, body, *line),
+            } => self.emit_for_range(var, start, end, step.as_deref(), body, label.as_deref(), *line),
 
             Stmt::DoWhile {
                 body,
                 condition,
+                label,
                 line,
-            } => self.emit_do_while(body, condition, *line),
+            } => self.emit_do_while(body, condition, label.as_deref(), *line),
 
             Stmt::Switch {
                 value,
@@ -1558,15 +1605,8 @@ impl<'a> Emitter<'a> {
                 line,
             } => self.emit_switch(value, cases, default.as_ref(), *line),
 
-            Stmt::Break { line } => {
-                let info = match self.loops.last() {
-                    Some(info) => info.clone(),
-                    None => {
-                        return Err(self
-                            .error(ErrorKind::Compile, "break вне цикла", *line)
-                            .hint("break работает только внутри while или for."))
-                    }
-                };
+            Stmt::Break { label, line } => {
+                let info = self.loop_target(label.as_deref(), "break", *line)?;
                 self.emit_releases_above(info.scope_depth);
                 self.pop_handlers(info.handler_depth);
                 self.line(&format!("br label %{}", info.break_label));
@@ -1574,15 +1614,8 @@ impl<'a> Emitter<'a> {
                 Ok(true)
             }
 
-            Stmt::Continue { line } => {
-                let info = match self.loops.last() {
-                    Some(info) => info.clone(),
-                    None => {
-                        return Err(self
-                            .error(ErrorKind::Compile, "continue вне цикла", *line)
-                            .hint("continue работает только внутри while или for."))
-                    }
-                };
+            Stmt::Continue { label, line } => {
+                let info = self.loop_target(label.as_deref(), "continue", *line)?;
                 self.emit_releases_above(info.scope_depth);
                 self.pop_handlers(info.handler_depth);
                 self.line(&format!("br label %{}", info.continue_label));
@@ -1676,6 +1709,10 @@ impl<'a> Emitter<'a> {
                         }
                         Type::Bool => {
                             self.line(&format!("call void @kor_print_bool(i1 {})", value.code))
+                        }
+                        Type::Enum(name) => {
+                            let label = self.enum_label(&name, &value.code);
+                            self.line(&format!("call void @kor_print_str(ptr {})", label));
                         }
                         Type::Str => {
                             self.line(&format!("call void @kor_print_str(ptr {})", value.code))
@@ -1881,6 +1918,7 @@ impl<'a> Emitter<'a> {
         match &value.ty {
             Type::Num => value.code.clone(),
             Type::U64 => value.code.clone(),
+            Type::Enum(_) => value.code.clone(),
             Type::Float => {
                 let reg = self.reg();
                 self.line(&format!("{} = bitcast double {} to i64", reg, value.code));
@@ -1910,6 +1948,11 @@ impl<'a> Emitter<'a> {
             }),
             Type::U64 => Ok(Value {
                 ty: Type::U64,
+                code: word.to_string(),
+                owned: false,
+            }),
+            Type::Enum(name) => Ok(Value {
+                ty: Type::Enum(name.clone()),
                 code: word.to_string(),
                 owned: false,
             }),
@@ -2694,6 +2737,7 @@ impl<'a> Emitter<'a> {
         var: &str,
         iterable: &Expr,
         body: &Block,
+        label: Option<&str>,
         line: usize,
     ) -> Result<bool, KorError> {
         let mut value = self.emit_expr(iterable)?;
@@ -2786,6 +2830,7 @@ impl<'a> Emitter<'a> {
             continue_label: step_label.clone(),
             scope_depth: loop_depth,
             handler_depth: self.handler_depth,
+            label: label.map(str::to_string),
         });
 
         let terminated = self.emit_block(body)?;
@@ -2818,6 +2863,7 @@ impl<'a> Emitter<'a> {
         &mut self,
         body: &Block,
         condition: &Expr,
+        label: Option<&str>,
         line: usize,
     ) -> Result<bool, KorError> {
         let body_label = self.label("do.body");
@@ -2830,6 +2876,7 @@ impl<'a> Emitter<'a> {
             continue_label: cond_label.clone(),
             scope_depth: self.scopes.len(),
             handler_depth: self.handler_depth,
+            label: label.map(str::to_string),
         });
         let terminated = self.emit_block(body)?;
         self.loops.pop();
@@ -2856,6 +2903,27 @@ impl<'a> Emitter<'a> {
         let _ = terminated;
         self.terminated = false;
         Ok(false)
+    }
+
+    /// Имя варианта перечисления: цепочка select по индексу значения.
+    fn enum_label(&mut self, enum_name: &str, code: &str) -> String {
+        let variants = self.enums.get(enum_name).cloned().unwrap_or_default();
+        let mut current = match variants.first() {
+            Some(first) => self.string_global(first),
+            None => self.string_global(""),
+        };
+        for (index, variant) in variants.iter().enumerate().skip(1) {
+            let label = self.string_global(variant);
+            let equal = self.reg();
+            self.line(&format!("{} = icmp eq i64 {}, {}", equal, code, index));
+            let next = self.reg();
+            self.line(&format!(
+                "{} = select i1 {}, ptr {}, ptr {}",
+                next, equal, label, current
+            ));
+            current = next;
+        }
+        current
     }
 
     /// `условие ? так : иначе`. Пока только для значений без ссылок: у
@@ -2954,6 +3022,7 @@ impl<'a> Emitter<'a> {
                 | Type::Float
                 | Type::Bool
                 | Type::Str
+                | Type::Enum(_)
         ) {
             return Err(self
                 .error(
@@ -2961,7 +3030,7 @@ impl<'a> Emitter<'a> {
                     format!("switch не умеет сравнивать {}", value.ty.name()),
                     line,
                 )
-                .expected("num | u64 | u8 | u16 | i32 | float | bool | str")
+                .expected("num | u64 | u8 | u16 | i32 | float | bool | str | enum")
                 .received(value.ty.name()));
         }
         let slot = self.slot(value.ty.clone());
@@ -3040,7 +3109,9 @@ impl<'a> Emitter<'a> {
         var: &str,
         start: &Expr,
         end: &Expr,
+        step: Option<&Expr>,
         body: &Block,
+        label: Option<&str>,
         line: usize,
     ) -> Result<bool, KorError> {
         let start_value = self.emit_expr(start)?;
@@ -3068,6 +3139,32 @@ impl<'a> Emitter<'a> {
                 .hint("Пример: for i in 0..10 { print(i) }"));
         }
 
+        let step_value = match step {
+            Some(expression) => {
+                let value = self.emit_expr(expression)?;
+                if value.ty != Type::Num {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            "Шаг диапазона должен быть целым числом",
+                            line,
+                        )
+                        .expected("num")
+                        .received(value.ty.name())
+                        .hint("Пример: for i in 0..10 step 2 { print(i) }"));
+                }
+                if let Expr::Num { value: 0, .. } = expression {
+                    return Err(self
+                        .error(ErrorKind::Compile, "Шаг диапазона не может быть нулём", line)
+                        .hint("step 0 — бесконечный цикл; укажи 1 или больше."));
+                }
+                value.code
+            }
+            None => "1".to_string(),
+        };
+        let step_slot = self.slot(Type::Num);
+        self.line(&format!("store i64 {}, ptr %{}", step_value, step_slot));
+
         let index_slot = self.slot(Type::Num);
         self.line(&format!(
             "store i64 {}, ptr %{}",
@@ -3090,10 +3187,25 @@ impl<'a> Emitter<'a> {
         self.line(&format!("{}:", cond_label));
         let index = self.reg();
         self.line(&format!("{} = load i64, ptr %{}", index, index_slot));
-        let more = self.reg();
+        let step_now = self.reg();
+        self.line(&format!("{} = load i64, ptr %{}", step_now, step_slot));
+        let forward = self.reg();
+        self.line(&format!("{} = icmp sgt i64 {}, 0", forward, step_now));
+        let below = self.reg();
         self.line(&format!(
             "{} = icmp slt i64 {}, {}",
-            more, index, end_value.code
+            below, index, end_value.code
+        ));
+        let above = self.reg();
+        self.line(&format!(
+            "{} = icmp sgt i64 {}, {}",
+            above, index, end_value.code
+        ));
+        // Шаг может быть отрицательным: тогда идём вниз, пока индекс больше конца.
+        let more = self.reg();
+        self.line(&format!(
+            "{} = select i1 {}, i1 {}, i1 {}",
+            more, forward, below, above
         ));
         self.line(&format!(
             "br i1 {}, label %{}, label %{}",
@@ -3107,6 +3219,7 @@ impl<'a> Emitter<'a> {
             continue_label: step_label.clone(),
             scope_depth: loop_depth,
             handler_depth: self.handler_depth,
+            label: label.map(str::to_string),
         });
 
         let terminated = self.emit_block(body)?;
@@ -3117,8 +3230,10 @@ impl<'a> Emitter<'a> {
         self.scopes.pop();
 
         self.line(&format!("{}:", step_label));
+        let step_now = self.reg();
+        self.line(&format!("{} = load i64, ptr %{}", step_now, step_slot));
         let next = self.reg();
-        self.line(&format!("{} = add i64 {}, 1", next, index));
+        self.line(&format!("{} = add i64 {}, {}", next, index, step_now));
         self.line(&format!("store i64 {}, ptr %{}", next, index_slot));
         self.line(&format!("br label %{}", cond_label));
 
@@ -3500,6 +3615,27 @@ impl<'a> Emitter<'a> {
                 field,
                 line,
             } => {
+                // `Color.Red` — константа перечисления, а не поле структуры.
+                if let Expr::Var { name, .. } = &**object {
+                    if let Some(variants) = self.enums.get(name) {
+                        return match variants.iter().position(|variant| variant == field) {
+                            Some(index) => Ok(Value {
+                                ty: Type::Enum(name.clone()),
+                                code: index.to_string(),
+                                owned: false,
+                            }),
+                            None => Err(self
+                                .error(
+                                    ErrorKind::Compile,
+                                    format!("У перечисления {} нет варианта {}", name, field),
+                                    *line,
+                                )
+                                .expected("вариант перечисления")
+                                .received(field)
+                                .hint("Варианты перечислены в enum: например Red, Green, Blue.")),
+                        };
+                    }
+                }
                 let (name, local) = match &**object {
                     Expr::Var {
                         name,
@@ -6061,6 +6197,13 @@ impl<'a> Emitter<'a> {
                     "{} = call ptr @kor_int_to_str(i64 {})",
                     reg, value.code
                 )),
+                Type::Enum(name) => {
+                    let label = self.enum_label(&name, &value.code);
+                    self.line(&format!(
+                        "{} = call ptr @kor_str_clone(ptr {})",
+                        reg, label
+                    ));
+                }
                 Type::Float => self.line(&format!(
                     "{} = call ptr @kor_to_str_float(double {})",
                     reg, value.code
@@ -6295,6 +6438,13 @@ fn statement_returns_value(statement: &Stmt) -> bool {
         Stmt::Try {
             body, except_body, ..
         } => block_returns_value(body) && block_returns_value(except_body),
+        // switch возвращает значение, если это делают все case и default.
+        Stmt::Switch { cases, default, .. } => {
+            default
+                .as_ref()
+                .is_some_and(|body| block_returns_value(body))
+                && cases.iter().all(|(_, body)| block_returns_value(body))
+        }
         _ => false,
     }
 }

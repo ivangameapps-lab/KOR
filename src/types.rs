@@ -12,6 +12,8 @@ pub enum Type {
     Num,
     /// Беззнаковое 64-битное: деление, остаток и сравнения — беззнаковые.
     U64,
+    /// Перечисление: `enum Color { Red Green Blue }`, значение — индекс.
+    Enum(String),
     /// Беззнаковое 8-битное: байт.
     U8,
     /// Беззнаковое 16-битное.
@@ -45,6 +47,7 @@ impl Type {
     pub fn name(&self) -> String {
         match self {
             Type::Num => "num".to_string(),
+            Type::Enum(name) => name.clone(),
             Type::U64 => "u64".to_string(),
             Type::U8 => "u8".to_string(),
             Type::U16 => "u16".to_string(),
@@ -124,7 +127,8 @@ impl Type {
                 | (Type::Bool, Type::Bool)
                 | (Type::None, Type::None)
                 | (Type::Ptr, Type::Ptr)
-        ) || matches!(
+        ) || matches!((self, other), (Type::Enum(left), Type::Enum(right)) if left == right)
+            || matches!(
             (self, other),
             (Type::List(left), Type::List(right)) | (Type::Dict(left), Type::Dict(right))
                 if left == right
