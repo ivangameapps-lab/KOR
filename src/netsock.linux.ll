@@ -12,7 +12,6 @@
 ; Function Attrs: nounwind
 define dso_local  i64 @kor_tcp_connect(ptr noundef readonly  %0, i64 noundef %1) local_unnamed_addr uwtable {
   %3 = alloca %struct.kor_sockaddr_in, align 4
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   %4 = getelementptr inbounds nuw i8, ptr %3, i64 2
   %5 = getelementptr inbounds nuw i8, ptr %3, i64 4
   store <8 x i8> zeroinitializer, ptr %5, align 4
@@ -58,7 +57,6 @@ define dso_local  i64 @kor_tcp_connect(ptr noundef readonly  %0, i64 noundef %1)
 
 24:                                               ; preds = %16, %20, %22, %12
   %25 = phi i64 [ 0, %12 ], [ 0, %16 ], [ 0, %20 ], [ %23, %22 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
   ret i64 %25
 }
 
@@ -138,10 +136,8 @@ define dso_local  i64 @kor_tcp_listen(i64 noundef %0) local_unnamed_addr uwtable
   br label %27
 
 7:                                                ; preds = %1
-  call void @llvm.lifetime.start.p0(ptr nonnull %2)
   store i32 1, ptr %2, align 4
   %8 = call i32 @setsockopt(i32 noundef %4, i32 noundef 1, i32 noundef 2, ptr noundef nonnull %2, i32 noundef 4)
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   %9 = getelementptr inbounds nuw i8, ptr %3, i64 2
   %10 = getelementptr inbounds nuw i8, ptr %3, i64 4
   store <8 x i8> zeroinitializer, ptr %10, align 4
@@ -179,8 +175,6 @@ define dso_local  i64 @kor_tcp_listen(i64 noundef %0) local_unnamed_addr uwtable
 
 25:                                               ; preds = %23, %21, %16
   %26 = phi i64 [ 0, %16 ], [ 0, %21 ], [ %24, %23 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  call void @llvm.lifetime.end.p0(ptr nonnull %2)
   br label %27
 
 27:                                               ; preds = %25, %6
@@ -215,7 +209,6 @@ define dso_local  i64 @kor_tcp_accept(i64 noundef %0) local_unnamed_addr uwtable
 ; Function Attrs: nounwind
 define dso_local  i64 @kor_tcp_set_timeout(i64 noundef %0, i64 noundef %1) local_unnamed_addr uwtable {
   %3 = alloca %struct.kor_timeval, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   %4 = sdiv i64 %1, 1000
   store i64 %4, ptr %3, align 8
   %5 = srem i64 %1, 1000
@@ -251,7 +244,6 @@ define dso_local  i64 @kor_tcp_set_timeout(i64 noundef %0, i64 noundef %1) local
 
 18:                                               ; preds = %14, %11
   %19 = phi i64 [ 1, %11 ], [ 0, %14 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
   ret i64 %19
 }
 
@@ -304,7 +296,6 @@ define dso_local  i64 @kor_tcp_recv_bytes(i64 noundef %0, ptr noundef %1, i64 no
 ; Function Attrs: nounwind
 define dso_local  i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = alloca i32, align 4
-  call void @llvm.lifetime.start.p0(ptr nonnull %2)
   store i32 1, ptr %2, align 4
   %3 = trunc i64 %0 to i32
   %4 = call i32 @setsockopt(i32 noundef %3, i32 noundef 6, i32 noundef 1, ptr noundef nonnull %2, i32 noundef 4)
@@ -322,7 +313,6 @@ define dso_local  i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr uw
 
 7:                                                ; preds = %1, %6
   %8 = phi i64 [ 0, %6 ], [ 1, %1 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %2)
   ret i64 %8
 }
 
@@ -330,10 +320,8 @@ define dso_local  i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr uw
 define dso_local noundef i64 @kor_tcp_set_buffer(i64 noundef %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr uwtable {
   %4 = alloca i32, align 4
   %5 = alloca i32, align 4
-  call void @llvm.lifetime.start.p0(ptr nonnull %4)
   %6 = trunc i64 %1 to i32
   store i32 %6, ptr %4, align 4
-  call void @llvm.lifetime.start.p0(ptr nonnull %5)
   %7 = trunc i64 %2 to i32
   store i32 %7, ptr %5, align 4
   %8 = icmp sgt i32 %6, 0
@@ -354,8 +342,6 @@ define dso_local noundef i64 @kor_tcp_set_buffer(i64 noundef %0, i64 noundef %1,
   br label %17
 
 17:                                               ; preds = %14, %12
-  call void @llvm.lifetime.end.p0(ptr nonnull %5)
-  call void @llvm.lifetime.end.p0(ptr nonnull %4)
   ret i64 1
 }
 

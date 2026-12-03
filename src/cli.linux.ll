@@ -68,7 +68,6 @@ define dso_local ptr @kor_env(ptr noundef readonly  %0) local_unnamed_addr uwtab
 ; Function Attrs: nounwind
 define dso_local i64 @kor_clock_ms() local_unnamed_addr uwtable {
   %1 = alloca %struct.kor_timespec, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %1)
   %2 = call i32 @clock_gettime(i32 noundef 1, ptr noundef nonnull %1)
   %3 = icmp eq i32 %2, 0
   br i1 %3, label %4, label %11
@@ -84,7 +83,6 @@ define dso_local i64 @kor_clock_ms() local_unnamed_addr uwtable {
 
 11:                                               ; preds = %0, %4
   %12 = phi i64 [ %10, %4 ], [ 0, %0 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %1)
   ret i64 %12
 }
 
@@ -95,7 +93,6 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
   %2 = load volatile i64, ptr @kor_clock_us.kor_clock_calls, align 8
   %3 = add nsw i64 %2, 1
   store volatile i64 %3, ptr @kor_clock_us.kor_clock_calls, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %1)
   %4 = call i32 @clock_gettime(i32 noundef 1, ptr noundef nonnull %1)
   %5 = icmp eq i32 %4, 0
   br i1 %5, label %6, label %13
@@ -111,7 +108,6 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
 
 13:                                               ; preds = %0, %6
   %14 = phi i64 [ %12, %6 ], [ 0, %0 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %1)
   ret i64 %14
 }
 
@@ -164,7 +160,6 @@ define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %45 = add nsw i32 %43, %44
   %46 = sdiv i32 %45, 60
   %47 = srem i32 %41, 60
-  call void @llvm.lifetime.start.p0(ptr nonnull %1)
   %48 = sdiv i64 %40, 1000
   %49 = trunc nsw i64 %48 to i32
   %50 = srem i32 %49, 10
@@ -253,7 +248,6 @@ define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %115 = getelementptr inbounds nuw i8, ptr %1, i64 18
   store i8 %114, ptr %115, align 2
   %116 = call ptr @kor_str_new(ptr noundef nonnull %1, i64 noundef 19)
-  call void @llvm.lifetime.end.p0(ptr nonnull %1)
   ret ptr %116
 }
 

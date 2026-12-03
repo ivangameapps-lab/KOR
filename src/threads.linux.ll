@@ -21,7 +21,6 @@ define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unn
   store ptr %0, ptr %4, align 8
   %7 = getelementptr inbounds nuw i8, ptr %4, i64 8
   store ptr %1, ptr %7, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   store i64 0, ptr %3, align 8
   %8 = call i32 @pthread_create(ptr noundef nonnull %3, ptr noundef null, ptr noundef nonnull @kor_thread_proc, ptr noundef nonnull %4)
   %9 = icmp eq i32 %8, 0
@@ -37,7 +36,6 @@ define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unn
 
 13:                                               ; preds = %11, %10
   %14 = phi i64 [ 0, %10 ], [ %12, %11 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
   br label %15
 
 15:                                               ; preds = %2, %13
@@ -105,22 +103,14 @@ define dso_local i64 @kor_task_start(ptr noundef %0, ptr noundef %1) local_unnam
   %12 = tail call i32 @pthread_cond_init(ptr noundef %11, ptr noundef null)
   %13 = load ptr, ptr @kor_task_done, align 8
   %14 = tail call i32 @pthread_cond_init(ptr noundef %13, ptr noundef null)
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   store i64 0, ptr %3, align 8
   %15 = call i32 @pthread_create(ptr noundef nonnull %3, ptr noundef null, ptr noundef nonnull @kor_task_worker, ptr noundef null)
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   store i64 0, ptr %3, align 8
   %16 = call i32 @pthread_create(ptr noundef nonnull %3, ptr noundef null, ptr noundef nonnull @kor_task_worker, ptr noundef null)
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   store i64 0, ptr %3, align 8
   %17 = call i32 @pthread_create(ptr noundef nonnull %3, ptr noundef null, ptr noundef nonnull @kor_task_worker, ptr noundef null)
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
-  call void @llvm.lifetime.start.p0(ptr nonnull %3)
   store i64 0, ptr %3, align 8
   %18 = call i32 @pthread_create(ptr noundef nonnull %3, ptr noundef null, ptr noundef nonnull @kor_task_worker, ptr noundef null)
-  call void @llvm.lifetime.end.p0(ptr nonnull %3)
   store i1 true, ptr @kor_task_started, align 4
   br label %19
 

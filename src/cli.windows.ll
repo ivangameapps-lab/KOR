@@ -134,8 +134,6 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
   %3 = load atomic volatile i64, ptr @kor_clock_us.kor_clock_calls acquire, align 8
   %4 = add nsw i64 %3, 1
   store atomic volatile i64 %4, ptr @kor_clock_us.kor_clock_calls release, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %1)
-  call void @llvm.lifetime.start.p0(ptr nonnull %2)
   %5 = call i32 @QueryPerformanceFrequency(ptr noundef nonnull %1)
   %6 = icmp eq i32 %5, 0
   br i1 %6, label %13, label %7
@@ -150,8 +148,6 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
 
 13:                                               ; preds = %0, %7
   %14 = phi i64 [ %12, %7 ], [ 0, %0 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %2)
-  call void @llvm.lifetime.end.p0(ptr nonnull %1)
   ret i64 %14
 }
 
@@ -206,7 +202,6 @@ define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %45 = add nsw i32 %43, %44
   %46 = sdiv i32 %45, 60
   %47 = srem i32 %41, 60
-  call void @llvm.lifetime.start.p0(ptr nonnull %1)
   %48 = sdiv i64 %40, 1000
   %49 = trunc nsw i64 %48 to i32
   %50 = srem i32 %49, 10
@@ -295,7 +290,6 @@ define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %115 = getelementptr inbounds nuw i8, ptr %1, i64 18
   store i8 %114, ptr %115, align 2
   %116 = call ptr @kor_str_new(ptr noundef nonnull %1, i64 noundef 19)
-  call void @llvm.lifetime.end.p0(ptr nonnull %1)
   ret ptr %116
 }
 

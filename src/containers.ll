@@ -285,10 +285,8 @@ define dso_local ptr @kor_list_new(i64 noundef %0, i64 noundef %1) local_unnamed
 }
 
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
-declare void @llvm.lifetime.start.p0(ptr ) #4
 
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
-declare void @llvm.lifetime.end.p0(ptr ) #4
 
 ; Function Attrs: alwaysinline mustprogress nofree norecurse nosync nounwind willreturn 
 define dso_local void @kor_list_retain(ptr noundef  %0) local_unnamed_addr #5 uwtable {
@@ -678,7 +676,6 @@ define internal fastcc void @kor_fail(ptr noundef %0, ptr noundef %1, i32 nounde
   %17 = tail call i32 @fputs(ptr noundef %1, ptr noundef %15) #15
   %18 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.24, ptr noundef %15) #15
   %19 = sext i32 %2 to i64
-  call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   %20 = icmp slt i32 %2, 0
   br i1 %20, label %21, label %24
 
@@ -718,7 +715,6 @@ define internal fastcc void @kor_fail(ptr noundef %0, ptr noundef %1, i32 nounde
   br i1 %46, label %38, label %47
 
 47:                                               ; preds = %38
-  call void @llvm.lifetime.end.p0(ptr nonnull %4) #17
   %48 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.28, ptr noundef %15) #15
   %49 = tail call i32 @fputs(ptr noundef %0, ptr noundef %15) #15
   %50 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.29, ptr noundef %15) #15
@@ -1354,12 +1350,10 @@ define internal fastcc void @kor_print_word(i64 noundef %0, i64 noundef %1) unna
   br label %18
 
 7:                                                ; preds = %2
-  call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   store double 0.000000e+00, ptr %4, align 8
   %8 = call ptr @memcpy(ptr noundef nonnull %4, ptr noundef nonnull %3, i64 noundef 8) #15
   %9 = load double, ptr %4, align 8
   call void @kor_print_float(double noundef %9) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %4) #17
   br label %18
 
 10:                                               ; preds = %2
@@ -1576,7 +1570,6 @@ define dso_local void @kor_list_sort(ptr noundef readonly  %0) local_unnamed_add
   %137 = phi i64 [ 0, %80 ], [ %229, %228 ]
   %138 = phi ptr [ %81, %80 ], [ %139, %228 ]
   %139 = phi ptr [ %76, %80 ], [ %138, %228 ]
-  call void @llvm.lifetime.start.p0(ptr nonnull %2) #17
   br label %140
 
 140:                                              ; preds = %140, %136
@@ -1711,7 +1704,6 @@ define dso_local void @kor_list_sort(ptr noundef readonly  %0) local_unnamed_add
   br label %228
 
 228:                                              ; preds = %216, %215, %193
-  call void @llvm.lifetime.end.p0(ptr nonnull %2) #17
   %229 = add nuw nsw i64 %137, 1
   %230 = icmp eq i64 %229, 8
   br i1 %230, label %96, label %136
@@ -1895,9 +1887,7 @@ define internal fastcc  i32 @kor_word_compare(i64 noundef %0, i64 noundef %1, i6
   br label %49
 
 13:                                               ; preds = %3
-  call void @llvm.lifetime.start.p0(ptr nonnull %6) #17
   store double 0.000000e+00, ptr %6, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %7) #17
   store double 0.000000e+00, ptr %7, align 8
   %14 = call ptr @memcpy(ptr noundef nonnull %6, ptr noundef nonnull %4, i64 noundef 8) #15
   %15 = call ptr @memcpy(ptr noundef nonnull %7, ptr noundef nonnull %5, i64 noundef 8) #15
@@ -1907,8 +1897,6 @@ define internal fastcc  i32 @kor_word_compare(i64 noundef %0, i64 noundef %1, i6
   %19 = fcmp ogt double %16, %17
   %20 = zext i1 %19 to i32
   %21 = select i1 %18, i32 -1, i32 %20
-  call void @llvm.lifetime.end.p0(ptr nonnull %7) #17
-  call void @llvm.lifetime.end.p0(ptr nonnull %6) #17
   br label %49
 
 22:                                               ; preds = %3
@@ -2007,8 +1995,6 @@ define internal fastcc void @kor_radix_str(ptr noundef  %0, ptr noundef nonnull 
   br i1 %39, label %280, label %15
 
 40:                                               ; preds = %5
-  call void @llvm.lifetime.start.p0(ptr nonnull %8) #17
-  call void @llvm.lifetime.start.p0(ptr nonnull %9) #17
   br label %41
 
 41:                                               ; preds = %41, %40
@@ -2327,8 +2313,6 @@ define internal fastcc void @kor_radix_str(ptr noundef  %0, ptr noundef nonnull 
   br i1 %263, label %241, label %245
 
 264:                                              ; preds = %276
-  call void @llvm.lifetime.end.p0(ptr nonnull %9) #17
-  call void @llvm.lifetime.end.p0(ptr nonnull %8) #17
   br label %280
 
 265:                                              ; preds = %241, %276
@@ -4389,7 +4373,6 @@ define dso_local ptr @kor_str_adopt(ptr noundef %0, i64 noundef %1, i64 noundef 
 ; Function Attrs: alwaysinline nounwind
 define dso_local ptr @kor_int_to_str(i64 noundef %0) local_unnamed_addr #6 uwtable {
   %2 = alloca [24 x i8], align 16
-  call void @llvm.lifetime.start.p0(ptr nonnull %2) #17
   %3 = getelementptr inbounds nuw i8, ptr %2, i64 24
   %4 = tail call i64 @llvm.abs.i64(i64 %0, i1 false)
   br label %5
@@ -4421,14 +4404,12 @@ define dso_local ptr @kor_int_to_str(i64 noundef %0) local_unnamed_addr #6 uwtab
   %21 = ptrtoint ptr %19 to i64
   %22 = sub i64 %20, %21
   %23 = call ptr @kor_str_new(ptr noundef nonnull %19, i64 noundef %22) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %2) #17
   ret ptr %23
 }
 
 ; Function Attrs: alwaysinline nounwind
 define dso_local ptr @kor_uint_to_str(i64 noundef %0) local_unnamed_addr #6 uwtable {
   %2 = alloca [24 x i8], align 16
-  call void @llvm.lifetime.start.p0(ptr nonnull %2) #17
   %3 = getelementptr inbounds nuw i8, ptr %2, i64 24
   br label %4
 
@@ -4449,7 +4430,6 @@ define dso_local ptr @kor_uint_to_str(i64 noundef %0) local_unnamed_addr #6 uwta
   %15 = ptrtoint ptr %7 to i64
   %16 = sub i64 %14, %15
   %17 = call ptr @kor_str_new(ptr noundef nonnull %7, i64 noundef %16) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %2) #17
   ret ptr %17
 }
 
@@ -4596,12 +4576,10 @@ define dso_local ptr @kor_str_join(ptr noundef readonly  %0, ptr noundef readonl
   br i1 %45, label %46, label %50
 
 46:                                               ; preds = %42
-  call void @llvm.lifetime.start.p0(ptr nonnull %5) #17
   store i32 0, ptr %5, align 4
   %47 = load ptr, ptr %40, align 8
   %48 = call ptr @memcpy(ptr noundef nonnull %5, ptr noundef %47, i64 noundef 4) #15
   %49 = call ptr @memcpy(ptr noundef %22, ptr noundef nonnull %5, i64 noundef 4) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %5) #17
   br label %54
 
 50:                                               ; preds = %42
@@ -4660,11 +4638,9 @@ define dso_local ptr @kor_str_join(ptr noundef readonly  %0, ptr noundef readonl
   br i1 %82, label %83, label %93
 
 83:                                               ; preds = %79
-  call void @llvm.lifetime.start.p0(ptr nonnull %6) #17
   store i32 0, ptr %6, align 4
   %84 = load ptr, ptr %76, align 8
   %85 = call ptr @memcpy(ptr noundef nonnull %6, ptr noundef %84, i64 noundef 4) #15
-  call void @llvm.lifetime.start.p0(ptr nonnull %7) #17
   %86 = load i32, ptr %6, align 4
   %87 = zext i32 %86 to i64
   %88 = shl nuw nsw i64 %87, 8
@@ -4673,8 +4649,6 @@ define dso_local ptr @kor_str_join(ptr noundef readonly  %0, ptr noundef readonl
   %90 = getelementptr inbounds i8, ptr %22, i64 %72
   %91 = call ptr @memcpy(ptr noundef %90, ptr noundef nonnull %7, i64 noundef 8) #15
   %92 = add nsw i64 %72, 5
-  call void @llvm.lifetime.end.p0(ptr nonnull %7) #17
-  call void @llvm.lifetime.end.p0(ptr nonnull %6) #17
   br label %106
 
 93:                                               ; preds = %79, %70
@@ -4719,13 +4693,11 @@ define dso_local ptr @kor_str_repeat(ptr noundef %0, i64 noundef %1, ptr noundef
   br i1 %13, label %14, label %27
 
 14:                                               ; preds = %8
-  call void @llvm.lifetime.start.p0(ptr nonnull %5) #17
   %15 = icmp sgt i64 %1, 0
   br i1 %15, label %18, label %16
 
 16:                                               ; preds = %18, %14
   %17 = call ptr @kor_str_new(ptr noundef nonnull %5, i64 noundef %12) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %5) #17
   br label %52
 
 18:                                               ; preds = %14, %18
@@ -5515,7 +5487,6 @@ define dso_local i64 @kor_file_size(ptr noundef readonly  %0, ptr noundef %1, i3
   br label %17
 
 9:                                                ; preds = %3
-  call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   br label %10
 
 10:                                               ; preds = %10, %9
@@ -5527,7 +5498,6 @@ define dso_local i64 @kor_file_size(ptr noundef readonly  %0, ptr noundef %1, i3
 
 15:                                               ; preds = %10
   %16 = call i32 @fclose(ptr noundef nonnull %6) #15
-  call void @llvm.lifetime.end.p0(ptr nonnull %4) #17
   br label %17
 
 17:                                               ; preds = %15, %8
@@ -6243,7 +6213,6 @@ define dso_local ptr @kor_json_parse_native(ptr noundef readonly  %0, ptr nounde
 ; Function Attrs: nounwind
 define dso_local ptr @kor_json_build_native(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = alloca [256 x i8], align 16
-  call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   store i8 123, ptr %4, align 16
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
@@ -6494,7 +6463,6 @@ define dso_local ptr @kor_json_build_native(ptr noundef readonly  %0, ptr nounde
 
 151:                                              ; preds = %147, %145, %138
   %152 = phi ptr [ %141, %138 ], [ %146, %145 ], [ %143, %147 ]
-  call void @llvm.lifetime.end.p0(ptr nonnull %4) #17
   ret ptr %152
 }
 
@@ -6655,7 +6623,6 @@ define internal fastcc void @kor_mem_error(ptr noundef %0, ptr noundef %1, i32 n
   %7 = tail call i32 @fputs(ptr noundef %1, ptr noundef %5) #15
   %8 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.24, ptr noundef %5) #15
   %9 = sext i32 %2 to i64
-  call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   %10 = icmp slt i32 %2, 0
   br i1 %10, label %11, label %14
 
@@ -6695,7 +6662,6 @@ define internal fastcc void @kor_mem_error(ptr noundef %0, ptr noundef %1, i32 n
   br i1 %36, label %28, label %37
 
 37:                                               ; preds = %28
-  call void @llvm.lifetime.end.p0(ptr nonnull %4) #17
   %38 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.28, ptr noundef %5) #15
   %39 = tail call i32 @fputs(ptr noundef %0, ptr noundef %5) #15
   %40 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.29, ptr noundef %5) #15
@@ -6973,7 +6939,6 @@ define dso_local void @kor_report_leaks(ptr noundef %0) local_unnamed_addr #2 uw
   %23 = getelementptr inbounds nuw i8, ptr %22, i64 16
   %24 = load i32, ptr %23, align 8
   %25 = sext i32 %24 to i64
-  call void @llvm.lifetime.start.p0(ptr nonnull %3) #17
   %26 = icmp slt i32 %24, 0
   br i1 %26, label %27, label %30
 
@@ -7013,13 +6978,11 @@ define dso_local void @kor_report_leaks(ptr noundef %0) local_unnamed_addr #2 uw
   br i1 %52, label %44, label %53
 
 53:                                               ; preds = %44
-  call void @llvm.lifetime.end.p0(ptr nonnull %3) #17
   %54 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.25, ptr noundef %17) #15
   %55 = load ptr, ptr @kor_mem_slots, align 8
   %56 = getelementptr inbounds nuw %struct.KorMemEntry, ptr %55, i64 %11
   %57 = getelementptr inbounds nuw i8, ptr %56, i64 8
   %58 = load i64, ptr %57, align 8
-  call void @llvm.lifetime.start.p0(ptr nonnull %2) #17
   %59 = icmp slt i64 %58, 0
   br i1 %59, label %60, label %63
 
@@ -7059,7 +7022,6 @@ define dso_local void @kor_report_leaks(ptr noundef %0) local_unnamed_addr #2 uw
   br i1 %85, label %77, label %86
 
 86:                                               ; preds = %77
-  call void @llvm.lifetime.end.p0(ptr nonnull %2) #17
   %87 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.26, ptr noundef %17) #15
   %88 = load ptr, ptr @kor_mem_slots, align 8
   %89 = load i64, ptr @kor_mem_capacity, align 8

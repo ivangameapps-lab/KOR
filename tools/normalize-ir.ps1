@@ -31,6 +31,9 @@ foreach ($path in $Paths) {
     # атрибуты (nocreateundeforpoison, nobuiltin, speculatable и т.п.) старые
     # clang не знают, а на оптимизацию пользовательского кода они не влияют.
     $text = [regex]::Replace($text, '(?m)^attributes #(\d+) = \{.*\}\r?$', 'attributes #$1 = { nounwind }')
+    # LLVM 22 сменил сигнатуру llvm.lifetime.* (убрал размер) — старые clang её
+    # не принимают. Это лишь подсказки оптимизатору: убираем вызовы и объявления.
+    $text = [regex]::Replace($text, '(?m)^[ \t]*(declare|call) void @llvm\.lifetime\.[^\r\n]*\r?\n', '')
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("нормализован {0}: {1} -> {2} байт" -f (Split-Path -Leaf $path), $before, $text.Length)
 }
