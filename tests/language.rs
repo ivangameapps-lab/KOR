@@ -3364,6 +3364,83 @@ fn fn_параметр_не_поддерживается() {
     );
     assert!(error.contains("Параметры-функции пока не поддерживаются"), "{}", error);
 }
+#[test]
+fn строки_сравниваются_по_порядку() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    print("7" <= "9")
+    print("7" >= "0")
+    print("a" < "b")
+    print("abc" <= "abd")
+    print("_" >= "A")
+    str:a = "7"
+    str:b = "9"
+    print(a <= b)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "true\ntrue\ntrue\ntrue\ntrue\ntrue\n", "{}", stderr);
+}
+#[test]
+fn selfhost_компилятор_на_kor_собирает_программу() {
+    let toolchain = driver::find_toolchain().expect("нужен clang");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let directory = std::env::temp_dir().join(format!("kor_selfhost_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("не создал каталог");
+
+    // 1. Собрать компилятор, написанный на KOR.
+    let compiler_source = root.join("selfhost").join("korc.kor");
+    let ir = compile_file(&compiler_source, Target::host())
+        .unwrap_or_else(|error| panic!("korc.kor не собрался:\n{}", error.render()));
+    let ir_path = directory.join("korc_selfhost.ll");
+    let compiler_exe = directory.join("korc_selfhost.exe");
+    fs::write(&ir_path, ir).expect("не записал .ll");
+    driver::link_executable(&ir_path, &compiler_exe, false).expect("не слинковал компилятор");
+
+    // 2. KOR -> C нашим компилятором.
+    let test_source = root.join("selfhost").join("tests").join("program.kor");
+    let c_path = directory.join("program.c");
+    let status = std::process::Command::new(&compiler_exe)
+        .arg(&test_source)
+        .arg(&c_path)
+        .status()
+        .expect("не запустил selfhost-компилятор");
+    assert!(status.success(), "selfhost-компилятор упал");
+
+    // 3. C -> exe и запуск.
+    let exe_path = directory.join("program_selfhost.exe");
+    let built = std::process::Command::new(&toolchain.clang)
+        .arg("-Wno-parentheses-equality")
+        .arg(&c_path)
+        .arg("-o")
+        .arg(&exe_path)
+        .output()
+        .expect("не запустил clang");
+    assert!(
+        built.status.success(),
+        "clang: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let ours = std::process::Command::new(&exe_path)
+        .output()
+        .expect("не запустил программу");
+
+    // 4. Эталон: та же программа настоящим korc.
+    let source = fs::read_to_string(&test_source).expect("нет program.kor");
+    let (reference, stderr, code) = build_and_run(&source, &[]);
+    assert_eq!(code, 0, "{}", stderr);
+    // printf на Windows может писать CRLF, korc — LF: сравниваем без \r.
+    let ours_text = String::from_utf8_lossy(&ours.stdout).replace("\r\n", "\n");
+    let reference_text = reference.replace("\r\n", "\n");
+    assert_eq!(
+        ours_text, reference_text,
+        "вывод selfhost-компилятора отличается от korc"
+    );
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

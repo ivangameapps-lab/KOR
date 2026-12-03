@@ -4375,6 +4375,18 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
+    /// Указатель на байты строки (первое поле kor_str).
+    fn str_data(&mut self, handle: &str) -> String {
+        let field = self.reg();
+        self.line(&format!(
+            "{} = getelementptr %kor_str, ptr {}, i32 0, i32 0",
+            field, handle
+        ));
+        let data = self.reg();
+        self.line(&format!("{} = load ptr, ptr {}", data, field));
+        data
+    }
+
     fn emit_binary_values(
         &mut self,
         op: BinOp,
@@ -4482,10 +4494,14 @@ impl<'a> Emitter<'a> {
                 };
                 match (left.ty.clone(), right.ty.clone()) {
                     (Type::Str, Type::Str) => {
+                        // strcmp сравнивает байты, а не структуру kor_str:
+                        // берём data из обоих значений.
+                        let left_data = self.str_data(&left.code);
+                        let right_data = self.str_data(&right.code);
                         let cmp = self.reg();
                         self.line(&format!(
                             "{} = call i32 @strcmp(ptr {}, ptr {})",
-                            cmp, left.code, right.code
+                            cmp, left_data, right_data
                         ));
                         self.line(&format!("{} = icmp {} i32 {}, 0", reg, int_predicate, cmp));
                     }

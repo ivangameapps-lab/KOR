@@ -1,0 +1,26 @@
+level_mem := auto
+
+fc same(str:a, str:b) -> bool {
+    return a == b
+}
+
+fc main() -> void {
+    print("Привет, KOR!")
+    str:name = "KOR"
+    print("язык " + name)
+    print(same("abc", "abc"))
+    print(same("abc", "abd"))
+    print("a" < "b")
+    print("abc" <= "abd")
+    num:i = 0
+    while i < 6 {
+        i = i + 1
+        if i == 2 {
+            continue
+        }
+        if i == 4 {
+            break
+        }
+        print(i)
+    }
+}

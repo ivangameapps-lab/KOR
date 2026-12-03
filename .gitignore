@@ -18,7 +18,7 @@
 !src/cli.linux.ll
 *.pdb
 
-# Временные данные прогонов
+# пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅ пїЅпїЅпїЅпїЅпїЅпїЅпїЅпїЅ
 bench/tools/numbers.txt
 bench/tools/out_*.txt
 bench/nums.txt

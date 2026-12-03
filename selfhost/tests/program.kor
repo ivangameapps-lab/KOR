@@ -1,0 +1,49 @@
+﻿level_mem := auto
+
+fc fib(num:n) -> num {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fc classify(num:n) -> str {
+    if n < 0 {
+        return "negative"
+    } elif n == 0 {
+        return "zero"
+    }
+    return "positive"
+}
+
+fc gcd(num:a, num:b) -> num {
+    while b != 0 {
+        num:t = b
+        b = a % b
+        a = t
+    }
+    return a
+}
+
+fc count_down(num:n) -> void {
+    while n > 0 {
+        if n % 2 == 0 {
+            print("even", n)
+        } else {
+            print("odd", n)
+        }
+        n = n - 1
+    }
+}
+
+fc main() -> void {
+    print(fib(10))
+    print(classify(-3))
+    print(classify(0))
+    print(classify(7))
+    print(gcd(48, 18))
+    count_down(4)
+    print("a" + "b" + "c")
+    print(not false)
+    print(1 < 2 and 3 >= 3)
+}

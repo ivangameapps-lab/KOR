@@ -1,0 +1,12 @@
+55
+negative
+zero
+positive
+6
+even 4
+odd 3
+even 2
+odd 1
+abc
+true
+true

@@ -1,0 +1,1183 @@
+// korc.kor — компилятор подмножества KOR, написанный на самом KOR.
+//
+// Это шаг к self-hosting: фронтенд (лексер, парсер, генератор кода) целиком
+// на KOR, без новых синтаксических конструкций. Бэкенд на этом шаге — C:
+// компилятор печатает .c, который собирается clang'ом. Семантика подмножества
+// совпадает с KOR, поэтому вывод программ можно сравнивать с настоящим korc.
+//
+// Подмножество: num, str, bool; функции с параметрами и возвратом; if/elif/
+// else, while, return, break, continue; print; арифметика + - * / %, сравнения,
+// and/or/not; конкатенация строк; вызовы (включая рекурсию).
+//
+// AST — арена из плоских массивов: узел = 5 чисел (kind, a, b, c, d) плюс
+// строка в ntext. Так рекурсивное дерево выражается без структур со ссылками,
+// которых в языке пока нет. Потомки и списки операторов связываются полем d.
+level_mem := manual
+
+// ===== ошибки =====
+
+fc sherr(str:message, num:line) -> void {
+    print("korc(selfhost): " + message + " (строка " + to_str(line) + ")")
+    exit(1)
+}
+
+// ===== лексер =====
+
+fc is_digit(str:ch) -> bool {
+    return ch >= "0" and ch <= "9"
+}
+
+fc is_lower(str:ch) -> bool {
+    return ch >= "a" and ch <= "z"
+}
+
+fc is_upper(str:ch) -> bool {
+    return ch >= "A" and ch <= "Z"
+}
+
+fc is_alpha(str:ch) -> bool {
+    return is_lower(ch) or is_upper(ch) or ch == "_"
+}
+
+fc is_alnum(str:ch) -> bool {
+    return is_alpha(ch) or is_digit(ch)
+}
+
+fc is_keyword(str:word) -> bool {
+    if word == "fc" { return true }
+    if word == "if" { return true }
+    if word == "elif" { return true }
+    if word == "else" { return true }
+    if word == "while" { return true }
+    if word == "return" { return true }
+    if word == "break" { return true }
+    if word == "continue" { return true }
+    if word == "print" { return true }
+    if word == "true" { return true }
+    if word == "false" { return true }
+    if word == "num" { return true }
+    if word == "str" { return true }
+    if word == "bool" { return true }
+    if word == "void" { return true }
+    if word == "and" { return true }
+    if word == "or" { return true }
+    if word == "not" { return true }
+    return false
+}
+
+// Токены: tok хранит пары (kind, line), ttext — текст токена.
+// kind: 1 число, 2 строка, 3 имя, 4 ключевое слово, 5 оператор, 6 конец файла.
+fc push_token(list<num>:tok, list<str>:ttext, num:kind, num:line, str:text) -> void {
+    tok.append(kind)
+    tok.append(line)
+    ttext.append(text)
+}
+
+fc tk(list<num>:tok, num:index) -> num {
+    return tok[index * 2]
+}
+
+fc tline(list<num>:tok, num:index) -> num {
+    return tok[index * 2 + 1]
+}
+
+fc ttxt(list<str>:ttext, num:index) -> str {
+    return ttext[index]
+}
+
+fc lex(str:src, list<num>:tok, list<str>:ttext) -> void {
+    // Файлы из Windows-редакторов бывают с BOM — пропускаем его.
+    num:start = 0
+    if len(src) >= 3 {
+        if str_slice(src, 0, 3) == "﻿" {
+            start = 3
+        }
+    }
+    num:i = start
+    num:line = 1
+    num:n = len(src)
+    while i < n {
+        str:ch = str_char(src, i)
+        if ch == "\n" {
+            line = line + 1
+            i = i + 1
+        } elif ch == " " or ch == "\t" or ch == "\r" {
+            i = i + 1
+        } elif ch == "/" and i + 1 < n and str_char(src, i + 1) == "/" {
+            while i < n and str_char(src, i) != "\n" {
+                i = i + 1
+            }
+        } elif is_digit(ch) {
+            num:value = 0
+            while i < n and is_digit(str_char(src, i)) {
+                value = value * 10 + to_num(str_char(src, i))
+                i = i + 1
+            }
+            push_token(tok, ttext, 1, line, to_str(value))
+        } elif is_alpha(ch) {
+            str:word = ""
+            while i < n and is_alnum(str_char(src, i)) {
+                word = word + str_char(src, i)
+                i = i + 1
+            }
+            if is_keyword(word) {
+                push_token(tok, ttext, 4, line, word)
+            } else {
+                push_token(tok, ttext, 3, line, word)
+            }
+        } elif ch == "\"" {
+            i = i + 1
+            str:text = ""
+            num:closed = 0
+            while i < n and closed == 0 {
+                str:inner = str_char(src, i)
+                if inner == "\"" {
+                    closed = 1
+                    i = i + 1
+                } elif inner == "\\" {
+                    i = i + 1
+                    if i >= n {
+                        sherr("строка не закрыта", line)
+                    }
+                    str:esc = str_char(src, i)
+                    if esc == "n" {
+                        text = text + "\n"
+                    } elif esc == "t" {
+                        text = text + "\t"
+                    } elif esc == "r" {
+                        text = text + "\r"
+                    } elif esc == "0" {
+                        text = text + "\0"
+                    } elif esc == "\\" {
+                        text = text + "\\"
+                    } elif esc == "\"" {
+                        text = text + "\""
+                    } else {
+                        sherr("неизвестная escape-последовательность: " + esc, line)
+                    }
+                    i = i + 1
+                } elif inner == "\n" {
+                    sherr("строка не закрыта до конца строки", line)
+                } else {
+                    text = text + inner
+                    i = i + 1
+                }
+            }
+            if closed == 0 {
+                sherr("строка не закрыта", line)
+            }
+            push_token(tok, ttext, 2, line, text)
+        } else {
+            str:next = ""
+            if i + 1 < n {
+                next = str_char(src, i + 1)
+            }
+            str:op = ""
+            num:skip = 1
+            if ch == "-" and next == ">" {
+                op = "->"
+                skip = 2
+            } elif ch == ":" and next == "=" {
+                op = ":="
+                skip = 2
+            } elif ch == "=" and next == "=" {
+                op = "=="
+                skip = 2
+            } elif ch == "!" and next == "=" {
+                op = "!="
+                skip = 2
+            } elif ch == "<" and next == "=" {
+                op = "<="
+                skip = 2
+            } elif ch == ">" and next == "=" {
+                op = ">="
+                skip = 2
+            } elif ch == "+" or ch == "-" or ch == "*" or ch == "/" or ch == "%" {
+                op = ch
+            } elif ch == "=" or ch == ":" or ch == "(" or ch == ")" or ch == "{" or ch == "}" {
+                op = ch
+            } elif ch == "," or ch == ";" or ch == "<" or ch == ">" {
+                op = ch
+            } else {
+                sherr("неизвестный символ: " + ch, line)
+            }
+            if op != ";" {
+                push_token(tok, ttext, 5, line, op)
+            }
+            i = i + skip
+        }
+    }
+    push_token(tok, ttext, 6, line, "")
+}
+
+// ===== доступ к токенам и разбор =====
+
+fc cur_kind(list<num>:tok, list<num>:pos) -> num {
+    return tk(tok, pos[0])
+}
+
+fc cur_text(list<str>:ttext, list<num>:pos) -> str {
+    return ttxt(ttext, pos[0])
+}
+
+fc cur_line(list<num>:tok, list<num>:pos) -> num {
+    return tline(tok, pos[0])
+}
+
+fc bump(list<num>:pos) -> void {
+    pos[0] = pos[0] + 1
+}
+
+fc peek_op(list<num>:tok, list<str>:ttext, list<num>:pos, str:op) -> bool {
+    if tk(tok, pos[0]) != 5 {
+        return false
+    }
+    return ttxt(ttext, pos[0]) == op
+}
+
+fc peek_kw(list<num>:tok, list<str>:ttext, list<num>:pos, str:word) -> bool {
+    if tk(tok, pos[0]) != 4 {
+        return false
+    }
+    return ttxt(ttext, pos[0]) == word
+}
+
+fc need_op(list<num>:tok, list<str>:ttext, list<num>:pos, str:op) -> void {
+    if not peek_op(tok, ttext, pos, op) {
+        sherr("ожидался " + op + ", а получено: " + cur_text(ttext, pos), cur_line(tok, pos))
+    }
+    bump(pos)
+}
+
+fc need_kw(list<num>:tok, list<str>:ttext, list<num>:pos, str:word) -> void {
+    if not peek_kw(tok, ttext, pos, word) {
+        sherr("ожидалось " + word + ", а получено: " + cur_text(ttext, pos), cur_line(tok, pos))
+    }
+    bump(pos)
+}
+
+fc need_ident(list<num>:tok, list<str>:ttext, list<num>:pos) -> str {
+    if tk(tok, pos[0]) != 3 {
+        sherr("ожидалось имя, а получено: " + cur_text(ttext, pos), cur_line(tok, pos))
+    }
+    str:name = cur_text(ttext, pos)
+    bump(pos)
+    return name
+}
+
+fc parse_type(list<num>:tok, list<str>:ttext, list<num>:pos) -> num {
+    str:word = cur_text(ttext, pos)
+    num:code = 0
+    if word == "num" {
+        code = 1
+    } elif word == "str" {
+        code = 2
+    } elif word == "bool" {
+        code = 3
+    } elif word == "void" {
+        code = 4
+    } else {
+        sherr("ожидался тип (num, str, bool, void), а получено: " + word, cur_line(tok, pos))
+    }
+    bump(pos)
+    return code
+}
+
+// ===== AST-арена =====
+
+// kind: 1 число, 2 строка, 3 bool, 4 переменная, 5 бинарная операция,
+// 6 унарная, 7 вызов, 8 print, 9 объявление, 10 присваивание, 11 if,
+// 12 while, 13 return, 14 break, 15 continue, 16 выражение-оператор.
+fc mknode(list<num>:ast, list<str>:ntext, num:kind, num:a, num:b, num:c, num:d, str:text) -> num {
+    ast.append(kind)
+    ast.append(a)
+    ast.append(b)
+    ast.append(c)
+    ast.append(d)
+    ntext.append(text)
+    return len(ast) / 5 - 1
+}
+
+fc nk(list<num>:ast, num:index) -> num {
+    return ast[index * 5]
+}
+
+fc na(list<num>:ast, num:index) -> num {
+    return ast[index * 5 + 1]
+}
+
+fc nb(list<num>:ast, num:index) -> num {
+    return ast[index * 5 + 2]
+}
+
+fc nc(list<num>:ast, num:index) -> num {
+    return ast[index * 5 + 3]
+}
+
+fc nd(list<num>:ast, num:index) -> num {
+    return ast[index * 5 + 4]
+}
+
+fc ntextat(list<str>:ntext, num:index) -> str {
+    return ntext[index]
+}
+
+fc append_to(list<num>:ast, num:prev, num:node) -> void {
+    ast[prev * 5 + 4] = node
+}
+
+// ===== разбор выражений =====
+
+fc parse_or(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:left = parse_and(tok, ttext, pos, ast, ntext)
+    while peek_kw(tok, ttext, pos, "or") {
+        bump(pos)
+        num:right = parse_and(tok, ttext, pos, ast, ntext)
+        left = mknode(ast, ntext, 5, left, right, 13, 0, "")
+    }
+    return left
+}
+
+fc parse_and(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:left = parse_not(tok, ttext, pos, ast, ntext)
+    while peek_kw(tok, ttext, pos, "and") {
+        bump(pos)
+        num:right = parse_not(tok, ttext, pos, ast, ntext)
+        left = mknode(ast, ntext, 5, left, right, 12, 0, "")
+    }
+    return left
+}
+
+fc parse_not(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    if peek_kw(tok, ttext, pos, "not") {
+        bump(pos)
+        num:operand = parse_not(tok, ttext, pos, ast, ntext)
+        return mknode(ast, ntext, 6, operand, 0, 14, 0, "")
+    }
+    return parse_cmp(tok, ttext, pos, ast, ntext)
+}
+
+fc parse_cmp(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:left = parse_add(tok, ttext, pos, ast, ntext)
+    num:keep = 1
+    while keep == 1 {
+        num:code = 0
+        if peek_op(tok, ttext, pos, "==") {
+            code = 6
+        } elif peek_op(tok, ttext, pos, "!=") {
+            code = 7
+        } elif peek_op(tok, ttext, pos, "<") {
+            code = 8
+        } elif peek_op(tok, ttext, pos, "<=") {
+            code = 9
+        } elif peek_op(tok, ttext, pos, ">") {
+            code = 10
+        } elif peek_op(tok, ttext, pos, ">=") {
+            code = 11
+        }
+        if code == 0 {
+            keep = 0
+        } else {
+            bump(pos)
+            num:right = parse_add(tok, ttext, pos, ast, ntext)
+            left = mknode(ast, ntext, 5, left, right, code, 0, "")
+        }
+    }
+    return left
+}
+
+fc parse_add(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:left = parse_mul(tok, ttext, pos, ast, ntext)
+    num:keep = 1
+    while keep == 1 {
+        num:code = 0
+        if peek_op(tok, ttext, pos, "+") {
+            code = 1
+        } elif peek_op(tok, ttext, pos, "-") {
+            code = 2
+        }
+        if code == 0 {
+            keep = 0
+        } else {
+            bump(pos)
+            num:right = parse_mul(tok, ttext, pos, ast, ntext)
+            left = mknode(ast, ntext, 5, left, right, code, 0, "")
+        }
+    }
+    return left
+}
+
+fc parse_mul(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:left = parse_unary(tok, ttext, pos, ast, ntext)
+    num:keep = 1
+    while keep == 1 {
+        num:code = 0
+        if peek_op(tok, ttext, pos, "*") {
+            code = 3
+        } elif peek_op(tok, ttext, pos, "/") {
+            code = 4
+        } elif peek_op(tok, ttext, pos, "%") {
+            code = 5
+        }
+        if code == 0 {
+            keep = 0
+        } else {
+            bump(pos)
+            num:right = parse_unary(tok, ttext, pos, ast, ntext)
+            left = mknode(ast, ntext, 5, left, right, code, 0, "")
+        }
+    }
+    return left
+}
+
+fc parse_unary(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    if peek_op(tok, ttext, pos, "-") {
+        bump(pos)
+        num:operand = parse_unary(tok, ttext, pos, ast, ntext)
+        return mknode(ast, ntext, 6, operand, 0, 15, 0, "")
+    }
+    return parse_primary(tok, ttext, pos, ast, ntext)
+}
+
+fc parse_args(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:head = 0
+    num:tail = 0
+    while not peek_op(tok, ttext, pos, ")") {
+        num:arg = parse_expr(tok, ttext, pos, ast, ntext)
+        if head == 0 {
+            head = arg
+        } else {
+            append_to(ast, tail, arg)
+        }
+        tail = arg
+        if peek_op(tok, ttext, pos, ",") {
+            bump(pos)
+        } else {
+            break
+        }
+    }
+    return head
+}
+
+fc parse_primary(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:kind = tk(tok, pos[0])
+    if kind == 1 {
+        str:digits = cur_text(ttext, pos)
+        bump(pos)
+        return mknode(ast, ntext, 1, to_num(digits), 0, 0, 0, "")
+    }
+    if kind == 2 {
+        str:text = cur_text(ttext, pos)
+        bump(pos)
+        return mknode(ast, ntext, 2, 0, 0, 0, 0, text)
+    }
+    if kind == 3 {
+        str:name = cur_text(ttext, pos)
+        bump(pos)
+        if peek_op(tok, ttext, pos, "(") {
+            bump(pos)
+            num:args = parse_args(tok, ttext, pos, ast, ntext)
+            need_op(tok, ttext, pos, ")")
+            return mknode(ast, ntext, 7, args, 0, 0, 0, name)
+        }
+        return mknode(ast, ntext, 4, 0, 0, 0, 0, name)
+    }
+    if kind == 4 {
+        str:word = cur_text(ttext, pos)
+        if word == "true" {
+            bump(pos)
+            return mknode(ast, ntext, 3, 1, 0, 0, 0, "")
+        }
+        if word == "false" {
+            bump(pos)
+            return mknode(ast, ntext, 3, 0, 0, 0, 0, "")
+        }
+        sherr("неожиданное ключевое слово: " + word, cur_line(tok, pos))
+    }
+    if peek_op(tok, ttext, pos, "(") {
+        bump(pos)
+        num:inner = parse_expr(tok, ttext, pos, ast, ntext)
+        need_op(tok, ttext, pos, ")")
+        return inner
+    }
+    sherr("ожидалось выражение, а получено: " + cur_text(ttext, pos), cur_line(tok, pos))
+    return 0
+}
+
+fc parse_expr(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    return parse_or(tok, ttext, pos, ast, ntext)
+}
+
+// ===== разбор операторов =====
+
+fc parse_block(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_op(tok, ttext, pos, "{")
+    num:head = 0
+    num:tail = 0
+    while not peek_op(tok, ttext, pos, "}") {
+        if tk(tok, pos[0]) == 6 {
+            sherr("блок не закрыт", cur_line(tok, pos))
+        }
+        num:stmt = parse_stmt(tok, ttext, pos, ast, ntext)
+        if head == 0 {
+            head = stmt
+        } else {
+            append_to(ast, tail, stmt)
+        }
+        tail = stmt
+    }
+    need_op(tok, ttext, pos, "}")
+    return head
+}
+
+fc parse_vardecl(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:ty = parse_type(tok, ttext, pos)
+    need_op(tok, ttext, pos, ":")
+    str:name = need_ident(tok, ttext, pos)
+    need_op(tok, ttext, pos, "=")
+    num:value = parse_expr(tok, ttext, pos, ast, ntext)
+    return mknode(ast, ntext, 9, ty, value, 0, 0, name)
+}
+
+fc parse_print(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_kw(tok, ttext, pos, "print")
+    need_op(tok, ttext, pos, "(")
+    num:args = parse_args(tok, ttext, pos, ast, ntext)
+    need_op(tok, ttext, pos, ")")
+    return mknode(ast, ntext, 8, args, 0, 0, 0, "")
+}
+
+fc parse_elif(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_kw(tok, ttext, pos, "elif")
+    num:cond = parse_expr(tok, ttext, pos, ast, ntext)
+    num:then_head = parse_block(tok, ttext, pos, ast, ntext)
+    num:alt = 0
+    if peek_kw(tok, ttext, pos, "elif") {
+        alt = parse_elif(tok, ttext, pos, ast, ntext)
+    } elif peek_kw(tok, ttext, pos, "else") {
+        bump(pos)
+        alt = parse_block(tok, ttext, pos, ast, ntext)
+    }
+    return mknode(ast, ntext, 11, cond, then_head, alt, 0, "")
+}
+
+fc parse_if(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_kw(tok, ttext, pos, "if")
+    num:cond = parse_expr(tok, ttext, pos, ast, ntext)
+    num:then_head = parse_block(tok, ttext, pos, ast, ntext)
+    num:alt = 0
+    if peek_kw(tok, ttext, pos, "elif") {
+        alt = parse_elif(tok, ttext, pos, ast, ntext)
+    } elif peek_kw(tok, ttext, pos, "else") {
+        bump(pos)
+        alt = parse_block(tok, ttext, pos, ast, ntext)
+    }
+    return mknode(ast, ntext, 11, cond, then_head, alt, 0, "")
+}
+
+fc parse_while(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_kw(tok, ttext, pos, "while")
+    num:cond = parse_expr(tok, ttext, pos, ast, ntext)
+    num:body = parse_block(tok, ttext, pos, ast, ntext)
+    return mknode(ast, ntext, 12, cond, body, 0, 0, "")
+}
+
+fc parse_return(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    need_kw(tok, ttext, pos, "return")
+    num:value = 0
+    if not peek_op(tok, ttext, pos, "}") {
+        value = parse_expr(tok, ttext, pos, ast, ntext)
+    }
+    return mknode(ast, ntext, 13, value, 0, 0, 0, "")
+}
+
+fc parse_stmt(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext) -> num {
+    num:line = cur_line(tok, pos)
+    if tk(tok, pos[0]) == 4 {
+        str:word = cur_text(ttext, pos)
+        if word == "print" {
+            return parse_print(tok, ttext, pos, ast, ntext)
+        }
+        if word == "if" {
+            return parse_if(tok, ttext, pos, ast, ntext)
+        }
+        if word == "while" {
+            return parse_while(tok, ttext, pos, ast, ntext)
+        }
+        if word == "return" {
+            return parse_return(tok, ttext, pos, ast, ntext)
+        }
+        if word == "break" {
+            bump(pos)
+            return mknode(ast, ntext, 14, 0, 0, 0, 0, "")
+        }
+        if word == "continue" {
+            bump(pos)
+            return mknode(ast, ntext, 15, 0, 0, 0, 0, "")
+        }
+        if word == "num" or word == "str" or word == "bool" {
+            return parse_vardecl(tok, ttext, pos, ast, ntext)
+        }
+        sherr("неизвестное начало оператора: " + word, line)
+    }
+    if tk(tok, pos[0]) == 3 and tk(tok, pos[0] + 1) == 5 and ttxt(ttext, pos[0] + 1) == "=" {
+        str:name = cur_text(ttext, pos)
+        bump(pos)
+        bump(pos)
+        num:value = parse_expr(tok, ttext, pos, ast, ntext)
+        return mknode(ast, ntext, 10, 0, value, 0, 0, name)
+    }
+    num:expr = parse_expr(tok, ttext, pos, ast, ntext)
+    return mknode(ast, ntext, 16, expr, 0, 0, 0, "")
+}
+
+// ===== разбор функций =====
+
+fc parse_func(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext,
+              list<str>:fname, list<num>:fret, list<num>:fparams, list<num>:fbody, dict<str, num>:ftab,
+              list<str>:pname, list<num>:ptype, list<num>:pnext) -> void {
+    num:line = cur_line(tok, pos)
+    need_kw(tok, ttext, pos, "fc")
+    str:name = need_ident(tok, ttext, pos)
+    if ftab.has(name) {
+        sherr("функция уже объявлена: " + name, line)
+    }
+    need_op(tok, ttext, pos, "(")
+    num:head = 0
+    num:tail = 0
+    while not peek_op(tok, ttext, pos, ")") {
+        num:ty = parse_type(tok, ttext, pos)
+        need_op(tok, ttext, pos, ":")
+        str:param = need_ident(tok, ttext, pos)
+        pname.append(param)
+        ptype.append(ty)
+        pnext.append(0)
+        num:index = len(pname) - 1
+        if head == 0 {
+            head = index
+        } else {
+            pnext[tail] = index
+        }
+        tail = index
+        if peek_op(tok, ttext, pos, ",") {
+            bump(pos)
+        } else {
+            break
+        }
+    }
+    need_op(tok, ttext, pos, ")")
+    need_op(tok, ttext, pos, "->")
+    num:ret = parse_type(tok, ttext, pos)
+    num:body = parse_block(tok, ttext, pos, ast, ntext)
+    fname.append(name)
+    fret.append(ret)
+    fparams.append(head)
+    fbody.append(body)
+    ftab.set(name, len(fname) - 1)
+}
+
+fc parse_program(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext,
+                 list<str>:fname, list<num>:fret, list<num>:fparams, list<num>:fbody, dict<str, num>:ftab,
+                 list<str>:pname, list<num>:ptype, list<num>:pnext) -> void {
+    if not (tk(tok, pos[0]) == 3 and cur_text(ttext, pos) == "level_mem") {
+        sherr("нет директивы level_mem := auto|manual", cur_line(tok, pos))
+    }
+    bump(pos)
+    need_op(tok, ttext, pos, ":=")
+    if tk(tok, pos[0]) != 3 {
+        sherr("после := ожидалось auto или manual", cur_line(tok, pos))
+    }
+    str:mode = cur_text(ttext, pos)
+    if mode != "auto" and mode != "manual" {
+        sherr("level_mem бывает auto или manual, а не " + mode, cur_line(tok, pos))
+    }
+    bump(pos)
+    while tk(tok, pos[0]) != 6 {
+        parse_func(tok, ttext, pos, ast, ntext, fname, fret, fparams, fbody, ftab, pname, ptype, pnext)
+    }
+    if len(fname) == 0 {
+        sherr("в программе нет функций", 0)
+    }
+}
+
+// ===== генератор C =====
+
+fc ctype(num:code) -> str {
+    if code == 2 {
+        return "const char*"
+    }
+    if code == 4 {
+        return "void"
+    }
+    return "long long"
+}
+
+fc tletter(num:code) -> str {
+    if code == 1 {
+        return "i"
+    }
+    if code == 2 {
+        return "s"
+    }
+    if code == 3 {
+        return "b"
+    }
+    return "v"
+}
+
+fc etype(str:encoded) -> str {
+    return str_slice(encoded, 0, 1)
+}
+
+fc ecode(str:encoded) -> str {
+    return str_slice(encoded, 1, len(encoded))
+}
+
+fc op_text(num:code) -> str {
+    if code == 1 {
+        return "+"
+    }
+    if code == 2 {
+        return "-"
+    }
+    if code == 3 {
+        return "*"
+    }
+    if code == 4 {
+        return "/"
+    }
+    if code == 5 {
+        return "%"
+    }
+    if code == 6 {
+        return "=="
+    }
+    if code == 7 {
+        return "!="
+    }
+    if code == 8 {
+        return "<"
+    }
+    if code == 9 {
+        return "<="
+    }
+    if code == 10 {
+        return ">"
+    }
+    if code == 11 {
+        return ">="
+    }
+    if code == 12 {
+        return "&&"
+    }
+    if code == 13 {
+        return "||"
+    }
+    return "?"
+}
+
+// Строковый литерал KOR -> строковый литерал C.
+fc cstr(str:text) -> str {
+    str:result = "\""
+    num:i = 0
+    num:n = len(text)
+    while i < n {
+        str:ch = str_char(text, i)
+        if ch == "\"" {
+            result = result + "\\\""
+        } elif ch == "\\" {
+            result = result + "\\\\"
+        } elif ch == "\n" {
+            result = result + "\\n"
+        } elif ch == "\t" {
+            result = result + "\\t"
+        } elif ch == "\r" {
+            result = result + "\\r"
+        } elif ch == "\0" {
+            result = result + "\\0"
+        } else {
+            result = result + ch
+        }
+        i = i + 1
+    }
+    return result + "\""
+}
+
+fc gen_bin(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
+           list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
+           list<num>:ids) -> str {
+    num:code = nc(ast, idx)
+    str:left = gen_expr(ast, ntext, na(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    str:right = gen_expr(ast, ntext, nb(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    str:lt = etype(left)
+    str:rt = etype(right)
+    str:lc = ecode(left)
+    str:rc = ecode(right)
+    if code == 1 {
+        if lt == "s" and rt == "s" {
+            return "s(kor_concat(" + lc + ", " + rc + "))"
+        }
+        if lt == "i" and rt == "i" {
+            return "i(" + lc + " + " + rc + ")"
+        }
+        sherr("оператор + не работает для " + lt + " и " + rt, 0)
+    }
+    if code == 6 or code == 7 {
+        str:cmp = " == "
+        if code == 7 {
+            cmp = " != "
+        }
+        if lt == "s" and rt == "s" {
+            return "b(strcmp(" + lc + ", " + rc + ")" + cmp + "0)"
+        }
+        if lt == "i" and rt == "i" {
+            return "b(" + lc + cmp + rc + ")"
+        }
+        if lt == "b" and rt == "b" {
+            return "b(" + lc + cmp + rc + ")"
+        }
+        sherr("сравнение не работает для " + lt + " и " + rt, 0)
+    }
+    if code >= 8 and code <= 11 {
+        if lt == "s" and rt == "s" {
+            return "b(strcmp(" + lc + ", " + rc + ") " + op_text(code) + " 0)"
+        }
+        if lt == "i" and rt == "i" {
+            return "b(" + lc + " " + op_text(code) + " " + rc + ")"
+        }
+        sherr("сравнение по порядку не работает для " + lt + " и " + rt, 0)
+    }
+    if code == 12 or code == 13 {
+        if lt == "b" and rt == "b" {
+            return "b(" + lc + " " + op_text(code) + " " + rc + ")"
+        }
+        sherr("and/or работают только с bool", 0)
+    }
+    if lt != "i" or rt != "i" {
+        sherr("оператор " + op_text(code) + " работает только с num", 0)
+    }
+    return "i(" + lc + " " + op_text(code) + " " + rc + ")"
+}
+
+fc gen_un(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
+          list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
+          list<num>:ids) -> str {
+    num:code = nc(ast, idx)
+    str:operand = gen_expr(ast, ntext, na(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    if code == 14 {
+        if etype(operand) != "b" {
+            sherr("not работает только с bool", 0)
+        }
+        return "b(!" + ecode(operand) + ")"
+    }
+    if etype(operand) != "i" {
+        sherr("унарный минус работает только с num", 0)
+    }
+    return "i(-" + ecode(operand) + ")"
+}
+
+fc gen_call(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
+            list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
+            list<num>:ids) -> str {
+    str:name = ntextat(ntext, idx)
+    if not ftab.has(name) {
+        sherr("неизвестная функция: " + name, 0)
+    }
+    num:fi = ftab.get(name)
+    list<str>:args = list<str>()
+    num:arg = na(ast, idx)
+    while arg != 0 {
+        args.append(gen_expr(ast, ntext, arg, vars, ftab, fret, fparams, pname, ptype, pnext, ids))
+        arg = nd(ast, arg)
+    }
+    num:param = fparams[fi]
+    num:count = 0
+    while param != 0 {
+        if count >= len(args) {
+            sherr("функция " + name + ": мало аргументов", 0)
+        }
+        num:want = ptype[param]
+        if tletter(want) != etype(args[count]) {
+            sherr("функция " + name + ": аргумент " + to_str(count + 1) + " должен быть " + tletter(want), 0)
+        }
+        count = count + 1
+        param = pnext[param]
+    }
+    if count != len(args) {
+        sherr("функция " + name + ": лишние аргументы", 0)
+    }
+    str:call = "kor_" + name + "("
+    num:i = 0
+    while i < len(args) {
+        if i > 0 {
+            call = call + ", "
+        }
+        call = call + ecode(args[i])
+        i = i + 1
+    }
+    call = call + ")"
+    return tletter(fret[fi]) + "(" + call + ")"
+}
+
+fc gen_expr(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
+            list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
+            list<num>:ids) -> str {
+    num:kind = nk(ast, idx)
+    if kind == 1 {
+        return "i" + to_str(na(ast, idx))
+    }
+    if kind == 2 {
+        return "s" + cstr(ntextat(ntext, idx))
+    }
+    if kind == 3 {
+        return "b" + to_str(na(ast, idx))
+    }
+    if kind == 4 {
+        str:name = ntextat(ntext, idx)
+        if not vars.has(name) {
+            sherr("неизвестная переменная: " + name, 0)
+        }
+        num:info = vars.get(name)
+        return tletter(info % 10) + "v" + to_str(info / 10)
+    }
+    if kind == 5 {
+        return gen_bin(ast, ntext, idx, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    }
+    if kind == 6 {
+        return gen_un(ast, ntext, idx, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    }
+    if kind == 7 {
+        return gen_call(ast, ntext, idx, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    }
+    sherr("внутренняя ошибка: узел выражения " + to_str(kind), 0)
+    return "i0"
+}
+
+fc gen_stmt_list(list<num>:ast, list<str>:ntext, num:head, dict<str, num>:vars, list<str>:out,
+                 dict<str, num>:ftab, list<num>:fret, list<num>:fparams, list<str>:pname,
+                 list<num>:ptype, list<num>:pnext, list<num>:ids) -> void {
+    num:node = head
+    while node != 0 {
+        gen_stmt(ast, ntext, node, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+        node = nd(ast, node)
+    }
+}
+
+fc gen_stmt(list<num>:ast, list<str>:ntext, num:node, dict<str, num>:vars, list<str>:out,
+            dict<str, num>:ftab, list<num>:fret, list<num>:fparams, list<str>:pname,
+            list<num>:ptype, list<num>:pnext, list<num>:ids) -> void {
+    num:kind = nk(ast, node)
+    if kind == 9 {
+        num:ty = na(ast, node)
+        str:name = ntextat(ntext, node)
+        if vars.has(name) {
+            sherr("переменная уже объявлена: " + name, 0)
+        }
+        str:value = gen_expr(ast, ntext, nb(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(value) != tletter(ty) {
+            sherr("нельзя присвоить " + etype(value) + " переменной " + name, 0)
+        }
+        num:id = ids[0]
+        ids[0] = id + 1
+        vars.set(name, id * 10 + ty)
+        out.append(ctype(ty) + " v" + to_str(id) + " = " + ecode(value) + ";")
+    } elif kind == 10 {
+        str:name = ntextat(ntext, node)
+        if not vars.has(name) {
+            sherr("неизвестная переменная: " + name, 0)
+        }
+        num:info = vars.get(name)
+        str:value = gen_expr(ast, ntext, nb(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(value) != tletter(info % 10) {
+            sherr("нельзя присвоить другое значение переменной " + name, 0)
+        }
+        out.append("v" + to_str(info / 10) + " = " + ecode(value) + ";")
+    } elif kind == 8 {
+        num:arg = na(ast, node)
+        num:first = 1
+        while arg != 0 {
+            str:value = gen_expr(ast, ntext, arg, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+            str:letter = etype(value)
+            str:code = ecode(value)
+            if first == 0 {
+                out.append("fputc(' ', stdout);")
+            }
+            first = 0
+            if letter == "i" {
+                out.append("printf(\"%lld\", " + code + ");")
+            } elif letter == "s" {
+                out.append("fputs(" + code + ", stdout);")
+            } elif letter == "b" {
+                out.append("kor_print_bool(" + code + ");")
+            } else {
+                sherr("нельзя напечатать значение типа " + letter, 0)
+            }
+            arg = nd(ast, arg)
+        }
+        out.append("fputc('\\n', stdout);")
+    } elif kind == 11 {
+        str:cond = gen_expr(ast, ntext, na(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(cond) != "b" {
+            sherr("условие if должно быть bool", 0)
+        }
+        out.append("if (" + ecode(cond) + ") {")
+        gen_stmt_list(ast, ntext, nb(ast, node), vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+        num:alt = nc(ast, node)
+        if alt != 0 {
+            out.append("} else {")
+            if nk(ast, alt) == 11 {
+                gen_stmt(ast, ntext, alt, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+            } else {
+                gen_stmt_list(ast, ntext, alt, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+            }
+            out.append("}")
+        } else {
+            out.append("}")
+        }
+    } elif kind == 12 {
+        str:cond = gen_expr(ast, ntext, na(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(cond) != "b" {
+            sherr("условие while должно быть bool", 0)
+        }
+        out.append("while (" + ecode(cond) + ") {")
+        gen_stmt_list(ast, ntext, nb(ast, node), vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+        out.append("}")
+    } elif kind == 13 {
+        num:value = na(ast, node)
+        if value == 0 {
+            out.append("return;")
+        } else {
+            str:result = gen_expr(ast, ntext, value, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+            out.append("return " + ecode(result) + ";")
+        }
+    } elif kind == 14 {
+        out.append("break;")
+    } elif kind == 15 {
+        out.append("continue;")
+    } elif kind == 16 {
+        str:value = gen_expr(ast, ntext, na(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        out.append(ecode(value) + ";")
+    } else {
+        sherr("внутренняя ошибка: узел оператора " + to_str(kind), 0)
+    }
+}
+
+fc gen_func(list<num>:ast, list<str>:ntext, num:fi, list<str>:fname, list<num>:fret,
+            list<num>:fparams, list<num>:fbody, dict<str, num>:ftab, list<str>:pname,
+            list<num>:ptype, list<num>:pnext, list<str>:out) -> void {
+    str:name = fname[fi]
+    num:ret = fret[fi]
+    dict<str, num>:vars = dict<str, num>()
+    list<str>:lines = list<str>()
+    list<num>:ids = list<num>()
+    ids.append(0)
+    str:head = "static " + ctype(ret) + " kor_" + name + "("
+    num:param = fparams[fi]
+    num:pindex = 0
+    while param != 0 {
+        if pindex > 0 {
+            head = head + ", "
+        }
+        head = head + ctype(ptype[param]) + " a" + to_str(pindex)
+        pindex = pindex + 1
+        param = pnext[param]
+    }
+    head = head + ") {"
+    param = fparams[fi]
+    pindex = 0
+    while param != 0 {
+        num:id = ids[0]
+        ids[0] = id + 1
+        vars.set(pname[param], id * 10 + ptype[param])
+        lines.append(ctype(ptype[param]) + " v" + to_str(id) + " = a" + to_str(pindex) + ";")
+        pindex = pindex + 1
+        param = pnext[param]
+    }
+    if name == "main" {
+        head = "int main(void) {"
+    }
+    if name == "main" {
+        // Вывод как у korc: в бинарном режиме, чтобы Windows не заменял \n на \r\n.
+        lines.append("#ifdef _WIN32")
+        lines.append("    _setmode(_fileno(stdout), _O_BINARY);")
+        lines.append("#endif")
+    }
+    gen_stmt_list(ast, ntext, fbody[fi], vars, lines, ftab, fret, fparams, pname, ptype, pnext, ids)
+    if name == "main" {
+        lines.append("return 0;")
+    }
+    out.append(head)
+    num:i = 0
+    while i < len(lines) {
+        out.append("    " + lines[i])
+        i = i + 1
+    }
+    out.append("}")
+    out.append("")
+}
+
+fc gen_preamble(list<str>:out) -> void {
+    out.append("// сгенерировано korc.kor — компилятором KOR на KOR")
+    out.append("#include <stdio.h>")
+    out.append("#include <stdlib.h>")
+    out.append("#include <string.h>")
+    out.append("#ifdef _WIN32")
+    out.append("#include <io.h>")
+    out.append("#include <fcntl.h>")
+    out.append("#endif")
+    out.append("")
+    out.append("static const char* kor_concat(const char* a, const char* b) {")
+    out.append("    size_t la = strlen(a);")
+    out.append("    size_t lb = strlen(b);")
+    out.append("    char* r = (char*)malloc(la + lb + 1);")
+    out.append("    memcpy(r, a, la);")
+    out.append("    memcpy(r + la, b, lb + 1);")
+    out.append("    return r;")
+    out.append("}")
+    out.append("static void kor_print_bool(long long v) { fputs(v ? \"true\" : \"false\", stdout); }")
+    out.append("")
+}
+
+fc main() -> void {
+    list<str>:input = args()
+    if len(input) < 2 {
+        print("использование: korc <вход.kor> <выход.c>")
+        exit(2)
+    }
+    str:src = read_file(input[0])
+    list<num>:tok = list<num>()
+    list<str>:ttext = list<str>()
+    lex(src, tok, ttext)
+    list<num>:pos = list<num>()
+    pos.append(0)
+    list<num>:ast = list<num>()
+    list<str>:ntext = list<str>()
+    // Узел 0 — пустая ссылка (как null): настоящие узлы начинаются с 1.
+    ast.append(0)
+    ast.append(0)
+    ast.append(0)
+    ast.append(0)
+    ast.append(0)
+    ntext.append("")
+    list<str>:fname = list<str>()
+    list<num>:fret = list<num>()
+    list<num>:fparams = list<num>()
+    list<num>:fbody = list<num>()
+    dict<str, num>:ftab = dict<str, num>()
+    list<str>:pname = list<str>()
+    list<num>:ptype = list<num>()
+    list<num>:pnext = list<num>()
+    // Параметр 0 — пустая ссылка.
+    pname.append("")
+    ptype.append(0)
+    pnext.append(0)
+    parse_program(tok, ttext, pos, ast, ntext, fname, fret, fparams, fbody, ftab, pname, ptype, pnext)
+    list<str>:out = list<str>()
+    gen_preamble(out)
+    num:fi = 0
+    while fi < len(fname) {
+        gen_func(ast, ntext, fi, fname, fret, fparams, fbody, ftab, pname, ptype, pnext, out)
+        fi = fi + 1
+    }
+    write_file(input[1], str_join(out, "\n") + "\n")
+}
