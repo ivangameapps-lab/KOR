@@ -37,6 +37,83 @@ fn float_literal(value: f64) -> String {
     text
 }
 
+/// Постоянное логическое значение выражения, если оно известно на компиляции.
+fn const_bool(expr: &Expr) -> Option<bool> {
+    match expr {
+        Expr::Bool { value, .. } => Some(*value),
+        Expr::Unary {
+            op: UnOp::Not,
+            operand,
+            ..
+        } => const_bool(operand).map(|value| !value),
+        Expr::Binary {
+            op, left, right, ..
+        } => match op {
+            BinOp::And => match (const_bool(left), const_bool(right)) {
+                (Some(a), Some(b)) => Some(a && b),
+                _ => None,
+            },
+            BinOp::Or => match (const_bool(left), const_bool(right)) {
+                (Some(a), Some(b)) => Some(a || b),
+                _ => None,
+            },
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                match (literal_int(left), literal_int(right)) {
+                    (Some(a), Some(b)) => Some(match op {
+                        BinOp::Eq => a == b,
+                        BinOp::Ne => a != b,
+                        BinOp::Lt => a < b,
+                        BinOp::Le => a <= b,
+                        BinOp::Gt => a > b,
+                        _ => a >= b,
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Свёртка арифметики и сравнений над целыми литералами: меньше IR для clang.
+fn fold_numeric(op: BinOp, left: &Expr, right: &Expr) -> Option<Value> {
+    let a = literal_int(left)?;
+    let b = literal_int(right)?;
+    let value = match op {
+        BinOp::Add => a.wrapping_add(b),
+        BinOp::Sub => a.wrapping_sub(b),
+        BinOp::Mul => a.wrapping_mul(b),
+        BinOp::Shl => a.wrapping_shl(b as u32),
+        BinOp::Shr => a.wrapping_shr(b as u32),
+        BinOp::BitAnd => a & b,
+        BinOp::BitOr => a | b,
+        BinOp::BitXor => a ^ b,
+        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+            let flag = match op {
+                BinOp::Eq => a == b,
+                BinOp::Ne => a != b,
+                BinOp::Lt => a < b,
+                BinOp::Le => a <= b,
+                BinOp::Gt => a > b,
+                _ => a >= b,
+            };
+            return Some(Value {
+                ty: Type::Bool,
+                code: if flag { "true".to_string() } else { "false".to_string() },
+                owned: false,
+            });
+        }
+        // Деление и остаток не сворачиваем: деление на ноль обязан ловить рантайм.
+        _ => return None,
+    };
+    Some(Value {
+        ty: Type::Num,
+        code: value.to_string(),
+        owned: false,
+    })
+}
+
 /// Целочисленный литерал в выражении, если это он: `42`, `-7`.
 fn literal_int(expr: &Expr) -> Option<i64> {
     match expr {
@@ -1456,6 +1533,30 @@ impl<'a> Emitter<'a> {
                 else_block,
                 line,
             } => {
+                // Цепочка с постоянными условиями: кодируем только выбранную ветку.
+                let mut choice: Option<usize> = None;
+                let mut all_false = true;
+                for (index, (condition, _)) in branches.iter().enumerate() {
+                    match const_bool(condition) {
+                        Some(true) => {
+                            if all_false {
+                                choice = Some(index);
+                            }
+                            break;
+                        }
+                        Some(false) => {}
+                        None => all_false = false,
+                    }
+                }
+                if let Some(index) = choice {
+                    return self.emit_block(&branches[index].1);
+                }
+                if all_false {
+                    if let Some(block) = else_block {
+                        return self.emit_block(block);
+                    }
+                    return Ok(false);
+                }
                 let end_label = self.label("if.end");
                 let mut pending: Option<String> = None;
 
@@ -1512,6 +1613,9 @@ impl<'a> Emitter<'a> {
                 label,
                 line,
             } => {
+                if const_bool(condition) == Some(false) {
+                    return Ok(false);
+                }
                 let cond_label = self.label("while.cond");
                 let body_label = self.label("while.body");
                 let end_label = self.label("while.end");
@@ -1891,6 +1995,13 @@ impl<'a> Emitter<'a> {
             }
 
             Stmt::ExprStmt { expr, .. } => {
+                // Голый литерал — мёртвый код: ничего не эмитим.
+                if matches!(
+                    expr,
+                    Expr::Num { .. } | Expr::Float { .. } | Expr::Str { .. } | Expr::Bool { .. }
+                ) {
+                    return Ok(false);
+                }
                 let value = self.emit_expr(expr)?;
                 if value.ty.is_reference() && value.owned {
                     self.temps.push((value.code.clone(), value.ty.clone()));
@@ -4085,6 +4196,9 @@ impl<'a> Emitter<'a> {
         right: &Expr,
         line: usize,
     ) -> Result<Value, KorError> {
+        if let Some(value) = fold_numeric(op, left, right) {
+            return Ok(value);
+        }
         match op {
             BinOp::And | BinOp::Or => self.emit_short_circuit(op, left, right, line),
             BinOp::Eq | BinOp::Ne => {

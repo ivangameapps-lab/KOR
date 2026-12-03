@@ -560,40 +560,36 @@ entry:
   %adata = load ptr, ptr %ap
   %bp = getelementptr %kor_str, ptr %b, i32 0, i32 0
   %bdata = load ptr, ptr %bp
-  %size1 = add i64 %len, 1
-  %buf = call ptr @malloc(i64 %size1)
-  %is_null = icmp eq ptr %buf, null
+  ; Одна аллокация: структура и оба куска лежат в одном блоке пула.
+  %nullp = getelementptr %kor_str, ptr null, i32 1
+  %ssize = ptrtoint ptr %nullp to i64
+  %total = add i64 %ssize, %len
+  %size1 = add i64 %total, 1
+  %block = call ptr @kor_pool_alloc(i64 %size1)
+  %is_null = icmp eq ptr %block, null
   br i1 %is_null, label %oom, label %copy
 copy:
+  %buf = getelementptr i8, ptr %block, i64 32
   %cp1 = call ptr @memcpy(ptr %buf, ptr %adata, i64 %alen)
   %off = getelementptr i8, ptr %buf, i64 %alen
   %cp2 = call ptr @memcpy(ptr %off, ptr %bdata, i64 %blen)
   %endp = getelementptr i8, ptr %buf, i64 %len
   store i8 0, ptr %endp
-  %nullp = getelementptr %kor_str, ptr null, i32 1
-  %ssize = ptrtoint ptr %nullp to i64
-  ; Структуру берём из пула, как kor_str_new: kor_str_release освобождает
-  ; её через kor_pool_free, а malloc-блок заголовка пула не имеет.
-  %st = call ptr @kor_pool_alloc(i64 %ssize)
-  %is_null2 = icmp eq ptr %st, null
-  br i1 %is_null2, label %oom, label %fill
-fill:
-  %f0 = getelementptr %kor_str, ptr %st, i32 0, i32 0
+  %f0 = getelementptr %kor_str, ptr %block, i32 0, i32 0
   store ptr %buf, ptr %f0
-  %f1 = getelementptr %kor_str, ptr %st, i32 0, i32 1
+  %f1 = getelementptr %kor_str, ptr %block, i32 0, i32 1
   store i64 %len, ptr %f1
-  %f2 = getelementptr %kor_str, ptr %st, i32 0, i32 2
+  %f2 = getelementptr %kor_str, ptr %block, i32 0, i32 2
   store i64 %len, ptr %f2
-  %f3 = getelementptr %kor_str, ptr %st, i32 0, i32 3
+  %f3 = getelementptr %kor_str, ptr %block, i32 0, i32 3
   store i64 1, ptr %f3
-  ret ptr %st
+  ret ptr %block
 oom:
   %out = call ptr @kor_stdout()
   %r = call i32 @fprintf(ptr %out, ptr @.kor.err.oom)
   call void @exit(i32 1)
   ret ptr null
 }
-
 ; --- печать ---
 define void @kor_print_int(i64 %v) uwtable {
 entry:

@@ -1770,6 +1770,39 @@ fc main() -> void {
 }
 
 #[test]
+fn постоянные_выражения_сворачиваются() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:a = 2 + 3 * 4
+    print(a)
+    print((1 + 2) * (3 + 4))
+    print(-5 + 2)
+    print(7 / 2)
+    if true {
+        print("yes")
+    } else {
+        print("no")
+    }
+    if false {
+        print("bad")
+    } elif 1 < 2 {
+        print("ok")
+    }
+    while false {
+        print("never")
+    }
+    42
+    print(a == 14 and 3 >= 3)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "14\n21\n-3\n3\nyes\nok\ntrue\n", "{}", stderr);
+}
+
+#[test]
 fn сравнения_дробных() {
     let (stdout, stderr, code) = run(
         r#"
