@@ -4426,6 +4426,9 @@ impl<'a> Emitter<'a> {
                             reg, left.code, right.code
                         ));
                     }
+                    (Type::Float, Type::Float) => {
+                        self.line(&format!("{} = fcmp oeq double {}, {}", reg, left.code, right.code));
+                    }
                     (Type::Num, Type::Float) => {
                         let converted = self.reg();
                         self.line(&format!("{} = sitofp i64 {} to double", converted, left.code));
@@ -4504,6 +4507,12 @@ impl<'a> Emitter<'a> {
                             cmp, left_data, right_data
                         ));
                         self.line(&format!("{} = icmp {} i32 {}, 0", reg, int_predicate, cmp));
+                    }
+                    (Type::Float, Type::Float) => {
+                        self.line(&format!(
+                            "{} = fcmp {} double {}, {}",
+                            reg, float_predicate, left.code, right.code
+                        ));
                     }
                     (Type::Num, Type::Float) => {
                         let converted = self.reg();
@@ -4586,9 +4595,14 @@ impl<'a> Emitter<'a> {
 
             BinOp::Add => {
                 if left.ty == Type::Str && right.ty == Type::Str {
+                    // Обычный `+` не имеет права «съедать» левое значение:
+                    // оно может быть строкой переменной или временем,
+                    // которое освобождается отдельно. Быстрый путь с
+                    // переиспользованием буфера есть только в присваивании
+                    // `s = s + ...`, где ссылка переменной передаётся явно.
                     let reg = self.reg();
                     self.line(&format!(
-                        "{} = call ptr @kor_str_concat_fast(ptr {}, ptr {})",
+                        "{} = call ptr @kor_str_concat(ptr {}, ptr {})",
                         reg, left.code, right.code
                     ));
                     return Ok(Value {

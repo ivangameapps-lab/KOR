@@ -572,7 +572,9 @@ copy:
   store i8 0, ptr %endp
   %nullp = getelementptr %kor_str, ptr null, i32 1
   %ssize = ptrtoint ptr %nullp to i64
-  %st = call ptr @malloc(i64 %ssize)
+  ; Структуру берём из пула, как kor_str_new: kor_str_release освобождает
+  ; её через kor_pool_free, а malloc-блок заголовка пула не имеет.
+  %st = call ptr @kor_pool_alloc(i64 %ssize)
   %is_null2 = icmp eq ptr %st, null
   br i1 %is_null2, label %oom, label %fill
 fill:
