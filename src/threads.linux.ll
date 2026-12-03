@@ -45,7 +45,7 @@ define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unn
   ret i64 %16
 }
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
 
 
@@ -60,7 +60,7 @@ define internal noalias noundef ptr @kor_thread_proc(ptr noundef %0) uwtable {
 }
 
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
 ; Function Attrs: nounwind
 define dso_local void @kor_thread_join(i64 noundef %0) local_unnamed_addr uwtable {
@@ -205,7 +205,7 @@ define dso_local void @kor_task_await(i64 noundef %0) local_unnamed_addr uwtable
 
 
 ; Function Attrs: noreturn nounwind
-define internal noalias noundef nonnull ptr @kor_task_worker(ptr readnone captures(none) %0) uwtable {
+define internal noalias noundef nonnull ptr @kor_task_worker(ptr readnone  %0) uwtable {
   br label %2
 
 2:                                                ; preds = %1, %19
@@ -253,7 +253,7 @@ define internal noalias noundef nonnull ptr @kor_task_worker(ptr readnone captur
   br label %2
 }
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 
 
 

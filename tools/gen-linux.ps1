@@ -80,3 +80,5 @@ function Build-Blob($source, $output) {
 
 Build-Blob (Join-Path $PSScriptRoot "netsock_linux.c") (Join-Path $root "src\netsock.linux.ll")
 Build-Blob (Join-Path $PSScriptRoot "threads_linux.c") (Join-Path $root "src\threads.linux.ll")
+
+& (Join-Path $PSScriptRoot "normalize-ir.ps1") -Paths @((Join-Path $root "src\netsock.linux.ll"), (Join-Path $root "src\threads.linux.ll"))

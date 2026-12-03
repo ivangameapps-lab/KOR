@@ -35,15 +35,15 @@ define dso_local ptr @kor_args() local_unnamed_addr uwtable {
   ret ptr %1
 }
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
 
 
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unnamed_addr uwtable {
+define dso_local ptr @kor_env(ptr noundef readonly  %0) local_unnamed_addr uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call ptr @getenv(ptr noundef %2)
   %4 = icmp eq ptr %3, null

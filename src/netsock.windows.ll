@@ -14,7 +14,7 @@
 @kor_net_error = internal global [256 x i8] c"no network calls yet\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 16
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 0, -1) i64 @kor_tcp_connect(ptr noundef readonly captures(none) %0, i64 noundef %1) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_connect(ptr noundef readonly  %0, i64 noundef %1) local_unnamed_addr uwtable {
   %3 = alloca %struct.WSAData, align 8
   %4 = alloca %struct.sockaddr_in, align 4
   %5 = alloca %struct.addrinfo, align 8
@@ -127,13 +127,13 @@ define dso_local range(i64 0, -1) i64 @kor_tcp_connect(ptr noundef readonly capt
   ret i64 %54
 }
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
 
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
 
-; Function Attrs: mustprogress nocallback nofree nounwind willreturn memory(argmem: write)
+; Function Attrs: mustprogress nocallback nofree nounwind willreturn 
 
 
 
@@ -143,7 +143,7 @@ define dso_local range(i64 0, -1) i64 @kor_tcp_connect(ptr noundef readonly capt
 
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 -2147483648, 2147483648) i64 @kor_tcp_send(i64 noundef %0, ptr noundef readonly captures(none) %1) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_send(i64 noundef %0, ptr noundef readonly  %1) local_unnamed_addr uwtable {
   %3 = getelementptr inbounds nuw i8, ptr %1, i64 8
   %4 = load i64, ptr %3, align 8
   %5 = trunc i64 %4 to i32
@@ -205,7 +205,7 @@ define dso_local ptr @kor_tcp_recv(i64 noundef %0, i64 noundef %1) local_unnamed
 
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 0, -1) i64 @kor_tcp_listen(i64 noundef %0) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_listen(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = alloca %struct.WSAData, align 8
   %3 = alloca i32, align 4
   %4 = alloca %struct.sockaddr_in, align 4
@@ -298,7 +298,7 @@ define dso_local range(i64 0, -1) i64 @kor_tcp_listen(i64 noundef %0) local_unna
 
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 0, -1) i64 @kor_tcp_accept(i64 noundef %0) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_accept(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = alloca %struct.sockaddr_in, align 4
   %3 = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %2)
@@ -322,7 +322,7 @@ define dso_local range(i64 0, -1) i64 @kor_tcp_accept(i64 noundef %0) local_unna
 
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 0, 2) i64 @kor_tcp_set_timeout(i64 noundef %0, i64 noundef %1) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_set_timeout(i64 noundef %0, i64 noundef %1) local_unnamed_addr uwtable {
   %3 = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %3)
   %4 = tail call i64 @llvm.smax.i64(i64 %1, i64 0)
@@ -362,7 +362,7 @@ define dso_local range(i64 0, 2) i64 @kor_tcp_set_timeout(i64 noundef %0, i64 no
 }
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 -2147483648, 2147483648) i64 @kor_tcp_send_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_send_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr uwtable {
   %4 = icmp slt i64 %2, 1
   br i1 %4, label %13, label %5
 
@@ -390,7 +390,7 @@ define dso_local range(i64 -2147483648, 2147483648) i64 @kor_tcp_send_bytes(i64 
 }
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 -2147483648, 2147483648) i64 @kor_tcp_recv_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_recv_bytes(i64 noundef %0, ptr noundef %1, i64 noundef %2) local_unnamed_addr uwtable {
   %4 = icmp slt i64 %2, 1
   br i1 %4, label %13, label %5
 
@@ -418,7 +418,7 @@ define dso_local range(i64 -2147483648, 2147483648) i64 @kor_tcp_recv_bytes(i64 
 }
 
 ; Function Attrs: nounwind uwtable
-define dso_local range(i64 0, 2) i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr uwtable {
+define dso_local  i64 @kor_tcp_set_nodelay(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = alloca i32, align 4
   call void @llvm.lifetime.start.p0(ptr nonnull %2)
   store i32 1, ptr %2, align 4
@@ -486,11 +486,11 @@ define dso_local ptr @kor_tcp_error() local_unnamed_addr uwtable {
   ret ptr %2
 }
 
-; Function Attrs: mustprogress nocallback nofree nounwind willreturn memory(argmem: read)
+; Function Attrs: mustprogress nocallback nofree nounwind willreturn 
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 
 
 

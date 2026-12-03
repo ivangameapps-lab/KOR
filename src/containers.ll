@@ -51,7 +51,7 @@
 @kor_mem_used = internal unnamed_addr global i64 0, align 8
 @.kor.containers.str.33 = private unnamed_addr constant [35 x i8] c"Memory error\0A\0AUse of freed memory.\00", align 1
 
-; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(readwrite, argmem: none, inaccessiblemem: none, target_mem0: none, target_mem1: none)
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn 
 define dso_local void @kor_try_push(ptr noundef %0) local_unnamed_addr #0 uwtable {
   %2 = tail call align 4 ptr @llvm.threadlocal.address.p0(ptr align 4 @kor_try_count)
   %3 = load i32, ptr %2, align 4
@@ -71,10 +71,10 @@ define dso_local void @kor_try_push(ptr noundef %0) local_unnamed_addr #0 uwtabl
   ret void
 }
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: mustprogress nocallback nofree nosync nounwind speculatable willreturn 
 declare nonnull ptr @llvm.threadlocal.address.p0(ptr nonnull) #1
 
-; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(readwrite, argmem: none, inaccessiblemem: none, target_mem0: none, target_mem1: none)
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn 
 define dso_local void @kor_try_pop() local_unnamed_addr #0 uwtable {
   %1 = tail call align 4 ptr @llvm.threadlocal.address.p0(ptr align 4 @kor_try_count)
   %2 = load i32, ptr %1, align 4
@@ -284,14 +284,14 @@ define dso_local ptr @kor_list_new(i64 noundef %0, i64 noundef %1) local_unnamed
   ret ptr %3
 }
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.start.p0(ptr captures(none)) #4
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
+declare void @llvm.lifetime.start.p0(ptr ) #4
 
-; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.end.p0(ptr captures(none)) #4
+; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn 
+declare void @llvm.lifetime.end.p0(ptr ) #4
 
-; Function Attrs: alwaysinline mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite)
-define dso_local void @kor_list_retain(ptr noundef captures(address_is_null) %0) local_unnamed_addr #5 uwtable {
+; Function Attrs: alwaysinline mustprogress nofree norecurse nosync nounwind willreturn 
+define dso_local void @kor_list_retain(ptr noundef  %0) local_unnamed_addr #5 uwtable {
   %2 = icmp eq ptr %0, null
   br i1 %2, label %7, label %3
 
@@ -307,7 +307,7 @@ define dso_local void @kor_list_retain(ptr noundef captures(address_is_null) %0)
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_list_reserve(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_list_reserve(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 16
   %6 = load i64, ptr %5, align 8
   %7 = icmp sgt i64 %1, %6
@@ -406,15 +406,15 @@ define dso_local void @kor_list_release(ptr noundef %0) local_unnamed_addr #6 uw
 
 
 
-; Function Attrs: alwaysinline mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read)
-define dso_local i64 @kor_list_len(ptr noundef readonly captures(none) %0) local_unnamed_addr #7 uwtable {
+; Function Attrs: alwaysinline mustprogress nofree norecurse nosync nounwind willreturn 
+define dso_local i64 @kor_list_len(ptr noundef readonly  %0) local_unnamed_addr #7 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %3 = load i64, ptr %2, align 8
   ret i64 %3
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_append_num(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_append_num(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
   %7 = getelementptr inbounds nuw i8, ptr %0, i64 16
@@ -466,7 +466,7 @@ define dso_local void @kor_list_append_num(ptr noundef captures(none) %0, i64 no
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_list_fill_num(ptr noundef captures(none) %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_list_fill_num(ptr noundef  %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = icmp slt i64 %2, 1
   br i1 %4, label %59, label %5
 
@@ -562,7 +562,7 @@ define dso_local void @kor_list_fill_num(ptr noundef captures(none) %0, i64 noun
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_list_fill_const(ptr noundef captures(none) %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_list_fill_const(ptr noundef  %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = icmp slt i64 %2, 1
   br i1 %4, label %41, label %5
 
@@ -632,7 +632,7 @@ define dso_local void @kor_list_fill_const(ptr noundef captures(none) %0, i64 no
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_list_get_num(ptr noundef readonly captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_list_get_num(ptr noundef readonly  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = icmp slt i64 %1, 0
   br i1 %5, label %10, label %6
 
@@ -727,7 +727,7 @@ define internal fastcc void @kor_fail(ptr noundef %0, ptr noundef %1, i32 nounde
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_set_num(ptr noundef readonly captures(none) %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_set_num(ptr noundef readonly  %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
   %6 = icmp slt i64 %1, 0
   br i1 %6, label %11, label %7
 
@@ -749,7 +749,7 @@ define dso_local void @kor_list_set_num(ptr noundef readonly captures(none) %0, 
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_insert_num(ptr noundef captures(none) %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_insert_num(ptr noundef  %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
   %6 = icmp slt i64 %1, 0
   br i1 %6, label %11, label %7
 
@@ -831,7 +831,7 @@ define dso_local void @kor_list_insert_num(ptr noundef captures(none) %0, i64 no
 
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_remove_num(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_remove_num(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = icmp slt i64 %1, 0
   br i1 %5, label %10, label %6
 
@@ -872,7 +872,7 @@ define dso_local void @kor_list_remove_num(ptr noundef captures(none) %0, i64 no
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_list_pop_num(ptr noundef captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_list_pop_num(ptr noundef  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #6 uwtable {
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %5 = load i64, ptr %4, align 8
   %6 = icmp eq i64 %5, 0
@@ -894,7 +894,7 @@ define dso_local i64 @kor_list_pop_num(ptr noundef captures(none) %0, ptr nounde
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_append(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_append(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
   %7 = getelementptr inbounds nuw i8, ptr %0, i64 16
@@ -967,7 +967,7 @@ define dso_local void @kor_list_append(ptr noundef captures(none) %0, i64 nounde
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_list_get(ptr noundef readonly captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_list_get(ptr noundef readonly  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = icmp slt i64 %1, 0
   br i1 %5, label %10, label %6
 
@@ -989,7 +989,7 @@ define dso_local i64 @kor_list_get(ptr noundef readonly captures(none) %0, i64 n
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_set(ptr noundef captures(none) %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_set(ptr noundef  %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
   %6 = icmp slt i64 %1, 0
   br i1 %6, label %11, label %7
 
@@ -1055,7 +1055,7 @@ define dso_local void @kor_list_set(ptr noundef captures(none) %0, i64 noundef %
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_insert(ptr noundef captures(none) %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_insert(ptr noundef  %0, i64 noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #6 uwtable {
   %6 = icmp slt i64 %1, 0
   br i1 %6, label %11, label %7
 
@@ -1157,7 +1157,7 @@ define dso_local void @kor_list_insert(ptr noundef captures(none) %0, i64 nounde
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_remove(ptr noundef captures(none) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_remove(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #6 uwtable {
   %5 = icmp slt i64 %1, 0
   br i1 %5, label %10, label %6
 
@@ -1219,7 +1219,7 @@ define dso_local void @kor_list_remove(ptr noundef captures(none) %0, i64 nounde
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_list_pop(ptr noundef captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_list_pop(ptr noundef  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #6 uwtable {
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %5 = load i64, ptr %4, align 8
   %6 = icmp eq i64 %5, 0
@@ -1259,7 +1259,7 @@ define dso_local i64 @kor_list_pop(ptr noundef captures(none) %0, ptr noundef %1
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local void @kor_list_clear(ptr noundef captures(none) %0) local_unnamed_addr #6 uwtable {
+define dso_local void @kor_list_clear(ptr noundef  %0) local_unnamed_addr #6 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %3 = load i64, ptr %2, align 8
   %4 = icmp sgt i64 %3, 0
@@ -1299,7 +1299,7 @@ define dso_local void @kor_list_clear(ptr noundef captures(none) %0) local_unnam
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_list_print(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_list_print(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = tail call ptr @kor_stdout() #15
   %3 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.5, ptr noundef %2) #15
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
@@ -1382,7 +1382,7 @@ define internal fastcc void @kor_print_word(i64 noundef %0, i64 noundef %1) unna
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_list_sort(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_list_sort(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = alloca [256 x i64], align 16
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 32
   %4 = load i64, ptr %3, align 8
@@ -1871,7 +1871,7 @@ define dso_local void @kor_list_sort(ptr noundef readonly captures(none) %0) loc
 }
 
 ; Function Attrs: nounwind
-define internal fastcc range(i32 -1, 2) i32 @kor_word_compare(i64 noundef %0, i64 noundef %1, i64 noundef %2) unnamed_addr #2 uwtable {
+define internal fastcc  i32 @kor_word_compare(i64 noundef %0, i64 noundef %1, i64 noundef %2) unnamed_addr #2 uwtable {
   %4 = alloca i64, align 8
   %5 = alloca i64, align 8
   %6 = alloca double, align 8
@@ -1957,7 +1957,7 @@ define internal fastcc range(i32 -1, 2) i32 @kor_word_compare(i64 noundef %0, i6
 
 
 ; Function Attrs: nounwind
-define internal fastcc void @kor_radix_str(ptr noundef captures(none) %0, ptr noundef nonnull captures(none) %1, i64 noundef %2, i64 noundef %3, i64 noundef %4) unnamed_addr #2 uwtable {
+define internal fastcc void @kor_radix_str(ptr noundef  %0, ptr noundef nonnull  %1, i64 noundef %2, i64 noundef %3, i64 noundef %4) unnamed_addr #2 uwtable {
   %6 = ptrtoint ptr %1 to i64
   %7 = ptrtoint ptr %0 to i64
   %8 = alloca [257 x i64], align 16
@@ -2383,8 +2383,8 @@ define dso_local ptr @kor_dict_new(i64 noundef %0) local_unnamed_addr #2 uwtable
 }
 
 
-; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite)
-define dso_local void @kor_dict_retain(ptr noundef captures(address_is_null) %0) local_unnamed_addr #8 uwtable {
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn 
+define dso_local void @kor_dict_retain(ptr noundef  %0) local_unnamed_addr #8 uwtable {
   %2 = icmp eq ptr %0, null
   br i1 %2, label %7, label %3
 
@@ -2621,15 +2621,15 @@ define dso_local void @kor_pool_free(ptr noundef %0) local_unnamed_addr #6 uwtab
   ret void
 }
 
-; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read)
-define dso_local i64 @kor_dict_len(ptr noundef readonly captures(none) %0) local_unnamed_addr #9 uwtable {
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn 
+define dso_local i64 @kor_dict_len(ptr noundef readonly  %0) local_unnamed_addr #9 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 16
   %3 = load i64, ptr %2, align 8
   ret i64 %3
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_dict_set(ptr noundef captures(address) %0, ptr noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_dict_set(ptr noundef  %0, ptr noundef %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #2 uwtable {
   %6 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %7 = load i64, ptr %6, align 8
   %8 = icmp eq i64 %7, 0
@@ -2931,7 +2931,7 @@ define dso_local void @kor_dict_set(ptr noundef captures(address) %0, ptr nounde
 }
 
 ; Function Attrs: nounwind
-define internal fastcc void @kor_dict_resize(ptr noundef captures(address) %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) unnamed_addr #2 uwtable {
+define internal fastcc void @kor_dict_resize(ptr noundef  %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) unnamed_addr #2 uwtable {
   %5 = load ptr, ptr %0, align 8
   %6 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %7 = load i64, ptr %6, align 8
@@ -3059,7 +3059,7 @@ define internal fastcc void @kor_dict_resize(ptr noundef captures(address) %0, i
 }
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_dict_get(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local i64 @kor_dict_get(ptr noundef readonly  %0, ptr noundef readonly  %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
   %7 = icmp eq i64 %6, 0
@@ -3200,7 +3200,7 @@ define dso_local i64 @kor_dict_get(ptr noundef readonly captures(none) %0, ptr n
 }
 
 ; Function Attrs: nounwind
-define dso_local range(i32 0, 2) i32 @kor_dict_has(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #2 uwtable {
+define dso_local  i32 @kor_dict_has(ptr noundef readonly  %0, ptr noundef readonly  %1) local_unnamed_addr #2 uwtable {
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %4 = load i64, ptr %3, align 8
   %5 = icmp eq i64 %4, 0
@@ -3334,7 +3334,7 @@ define dso_local range(i32 0, 2) i32 @kor_dict_has(ptr noundef readonly captures
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_dict_remove(ptr noundef captures(none) %0, ptr noundef readonly captures(none) %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_dict_remove(ptr noundef  %0, ptr noundef readonly  %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
   %7 = icmp eq i64 %6, 0
@@ -3496,7 +3496,7 @@ define dso_local void @kor_dict_remove(ptr noundef captures(none) %0, ptr nounde
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_dict_keys(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_dict_keys(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = tail call ptr @malloc(i64 noundef 48) #15
   %3 = icmp eq ptr %2, null
   br i1 %3, label %4, label %5
@@ -3615,7 +3615,7 @@ define dso_local ptr @kor_dict_keys(ptr noundef readonly captures(none) %0) loca
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_str_find(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_str_find(ptr noundef readonly  %0, ptr noundef readonly  %1) local_unnamed_addr #6 uwtable {
   %3 = load ptr, ptr %0, align 8
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %5 = load i64, ptr %4, align 8
@@ -3924,7 +3924,7 @@ define dso_local ptr @kor_str_append_byte(ptr noundef %0, i64 noundef %1) local_
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local ptr @kor_str_char(ptr noundef readonly captures(none) %0, i64 noundef %1) local_unnamed_addr #6 uwtable {
+define dso_local ptr @kor_str_char(ptr noundef readonly  %0, i64 noundef %1) local_unnamed_addr #6 uwtable {
   %3 = icmp slt i64 %1, 0
   br i1 %3, label %8, label %4
 
@@ -3950,7 +3950,7 @@ define dso_local ptr @kor_str_char(ptr noundef readonly captures(none) %0, i64 n
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local ptr @kor_str_slice(ptr noundef readonly captures(none) %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #6 uwtable {
+define dso_local ptr @kor_str_slice(ptr noundef readonly  %0, i64 noundef %1, i64 noundef %2) local_unnamed_addr #6 uwtable {
   %4 = tail call i64 @llvm.smax.i64(i64 %1, i64 0)
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
@@ -4082,7 +4082,7 @@ define dso_local ptr @kor_pool_alloc(i64 noundef %0) local_unnamed_addr #2 uwtab
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local ptr @kor_str_concat_fast(ptr noundef %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #6 uwtable {
+define dso_local ptr @kor_str_concat_fast(ptr noundef %0, ptr noundef readonly  %1) local_unnamed_addr #6 uwtable {
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %4 = load i64, ptr %3, align 8
   %5 = getelementptr inbounds nuw i8, ptr %1, i64 8
@@ -4245,7 +4245,7 @@ define dso_local ptr @kor_str_concat_fast(ptr noundef %0, ptr noundef readonly c
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_json_quote(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_json_quote(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %3 = load i64, ptr %2, align 8
   %4 = shl nsw i64 %3, 1
@@ -4453,8 +4453,8 @@ define dso_local ptr @kor_uint_to_str(i64 noundef %0) local_unnamed_addr #6 uwta
   ret ptr %17
 }
 
-; Function Attrs: nofree norecurse nosync nounwind memory(read, inaccessiblemem: none, target_mem0: none, target_mem1: none)
-define dso_local i64 @kor_str_trim_len(ptr noundef readonly captures(none) %0) local_unnamed_addr #10 uwtable {
+; Function Attrs: nofree norecurse nosync nounwind 
+define dso_local i64 @kor_str_trim_len(ptr noundef readonly  %0) local_unnamed_addr #10 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %3 = load i64, ptr %2, align 8
   %4 = icmp sgt i64 %3, 0
@@ -4511,8 +4511,8 @@ define dso_local i64 @kor_str_trim_len(ptr noundef readonly captures(none) %0) l
   ret i64 %28
 }
 
-; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read)
-define dso_local i64 @kor_str_join_len(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #9 uwtable {
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn 
+define dso_local i64 @kor_str_join_len(ptr noundef readonly  %0, ptr noundef readonly  %1) local_unnamed_addr #9 uwtable {
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 40
   %4 = load i64, ptr %3, align 8
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
@@ -4534,7 +4534,7 @@ define dso_local i64 @kor_str_join_len(ptr noundef readonly captures(none) %0, p
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_str_join(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_str_join(ptr noundef readonly  %0, ptr noundef readonly  %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = alloca i32, align 4
   %6 = alloca i32, align 4
   %7 = alloca i64, align 8
@@ -4790,7 +4790,7 @@ define dso_local ptr @kor_str_repeat(ptr noundef %0, i64 noundef %1, ptr noundef
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_str_split(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, ptr noundef readnone captures(none) %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_str_split(ptr noundef readonly  %0, ptr noundef readonly  %1, ptr noundef readnone  %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
   %7 = getelementptr inbounds nuw i8, ptr %1, i64 8
@@ -5196,7 +5196,7 @@ define dso_local ptr @kor_str_split(ptr noundef readonly captures(none) %0, ptr 
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_str_split_count(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #2 uwtable {
+define dso_local i64 @kor_str_split_count(ptr noundef readonly  %0, ptr noundef readonly  %1) local_unnamed_addr #2 uwtable {
   %3 = getelementptr inbounds nuw i8, ptr %1, i64 8
   %4 = load i64, ptr %3, align 8
   %5 = icmp slt i64 %4, 1
@@ -5297,7 +5297,7 @@ define dso_local i64 @kor_str_split_count(ptr noundef readonly captures(none) %0
 }
 
 ; Function Attrs: alwaysinline nounwind
-define dso_local i64 @kor_str_find_from(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, i64 noundef %2) local_unnamed_addr #6 uwtable {
+define dso_local i64 @kor_str_find_from(ptr noundef readonly  %0, ptr noundef readonly  %1, i64 noundef %2) local_unnamed_addr #6 uwtable {
   %4 = load ptr, ptr %0, align 8
   %5 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %6 = load i64, ptr %5, align 8
@@ -5309,7 +5309,7 @@ define dso_local i64 @kor_str_find_from(ptr noundef readonly captures(none) %0, 
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_str_lower(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_str_lower(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %4 = load i64, ptr %3, align 8
@@ -5346,7 +5346,7 @@ define dso_local ptr @kor_str_lower(ptr noundef readonly captures(none) %0) loca
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_str_trim(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_str_trim(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %3 = load i64, ptr %2, align 8
   %4 = icmp sgt i64 %3, 0
@@ -5399,7 +5399,7 @@ define dso_local ptr @kor_str_trim(ptr noundef readonly captures(none) %0) local
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_file_read(ptr noundef readonly captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_file_read(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = load ptr, ptr %0, align 8
   %5 = tail call ptr @fopen(ptr noundef %4, ptr noundef nonnull @.kor.containers.str.9) #15
   %6 = icmp eq ptr %5, null
@@ -5472,7 +5472,7 @@ define dso_local ptr @kor_file_read(ptr noundef readonly captures(none) %0, ptr 
 
 
 ; Function Attrs: nounwind
-define dso_local void @kor_file_write(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_file_write(ptr noundef readonly  %0, ptr noundef readonly  %1, i64 noundef %2, ptr noundef %3, i32 noundef %4) local_unnamed_addr #2 uwtable {
   %6 = load ptr, ptr %0, align 8
   %7 = icmp eq i64 %2, 0
   %8 = select i1 %7, ptr @.kor.containers.str.12, ptr @.kor.containers.str.11
@@ -5503,7 +5503,7 @@ define dso_local void @kor_file_write(ptr noundef readonly captures(none) %0, pt
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_file_size(ptr noundef readonly captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local i64 @kor_file_size(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = alloca [4096 x i8], align 16
   %5 = load ptr, ptr %0, align 8
   %6 = tail call ptr @fopen(ptr noundef %5, ptr noundef nonnull @.kor.containers.str.9) #15
@@ -5536,7 +5536,7 @@ define dso_local i64 @kor_file_size(ptr noundef readonly captures(none) %0, ptr 
 }
 
 ; Function Attrs: nounwind
-define dso_local range(i64 0, 2) i64 @kor_file_remove(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local  i64 @kor_file_remove(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call i32 @remove(ptr noundef %2) #15
   %4 = icmp eq i32 %3, 0
@@ -5546,7 +5546,7 @@ define dso_local range(i64 0, 2) i64 @kor_file_remove(ptr noundef readonly captu
 
 
 ; Function Attrs: nounwind
-define dso_local range(i64 0, 2) i64 @kor_file_rename(ptr noundef readonly captures(none) %0, ptr noundef readonly captures(none) %1) local_unnamed_addr #2 uwtable {
+define dso_local  i64 @kor_file_rename(ptr noundef readonly  %0, ptr noundef readonly  %1) local_unnamed_addr #2 uwtable {
   %3 = load ptr, ptr %0, align 8
   %4 = load ptr, ptr %1, align 8
   %5 = tail call i32 @rename(ptr noundef %3, ptr noundef %4) #15
@@ -5557,7 +5557,7 @@ define dso_local range(i64 0, 2) i64 @kor_file_rename(ptr noundef readonly captu
 
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_file_read_lines(ptr noundef readonly captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_file_read_lines(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = load ptr, ptr %0, align 8
   %5 = tail call ptr @fopen(ptr noundef %4, ptr noundef nonnull @.kor.containers.str.9) #15
   %6 = icmp eq ptr %5, null
@@ -5825,7 +5825,7 @@ define dso_local ptr @kor_file_read_lines(ptr noundef readonly captures(none) %0
 }
 
 ; Function Attrs: nounwind
-define dso_local range(i64 0, 2) i64 @kor_file_exists(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local  i64 @kor_file_exists(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call ptr @fopen(ptr noundef %2, ptr noundef nonnull @.kor.containers.str.9) #15
   %4 = icmp eq ptr %3, null
@@ -5841,7 +5841,7 @@ define dso_local range(i64 0, 2) i64 @kor_file_exists(ptr noundef readonly captu
 }
 
 ; Function Attrs: nounwind
-define dso_local void @kor_dict_print(ptr noundef readonly captures(none) %0) local_unnamed_addr #2 uwtable {
+define dso_local void @kor_dict_print(ptr noundef readonly  %0) local_unnamed_addr #2 uwtable {
   %2 = tail call ptr @kor_stdout() #15
   %3 = tail call i32 @fputs(ptr noundef nonnull @.kor.containers.str.15, ptr noundef %2) #15
   %4 = getelementptr inbounds nuw i8, ptr %0, i64 8
@@ -5903,7 +5903,7 @@ define dso_local void @kor_dict_print(ptr noundef readonly captures(none) %0) lo
 
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_json_parse_native(ptr noundef readonly captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_json_parse_native(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = tail call ptr @kor_pool_alloc(i64 noundef 88) #16
   %5 = icmp eq ptr %4, null
   br i1 %5, label %6, label %7
@@ -6241,7 +6241,7 @@ define dso_local ptr @kor_json_parse_native(ptr noundef readonly captures(none) 
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_json_build_native(ptr noundef readonly captures(none) %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
+define dso_local ptr @kor_json_build_native(ptr noundef readonly  %0, ptr noundef %1, i32 noundef %2) local_unnamed_addr #2 uwtable {
   %4 = alloca [256 x i8], align 16
   call void @llvm.lifetime.start.p0(ptr nonnull %4) #17
   store i8 123, ptr %4, align 16
@@ -6772,7 +6772,7 @@ define dso_local void @kor_free(ptr noundef %0, ptr noundef %1, i32 noundef %2) 
 }
 
 ; Function Attrs: nounwind
-define dso_local range(i64 0, 256) i64 @kor_ptr_load(ptr noundef %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
+define dso_local  i64 @kor_ptr_load(ptr noundef %0, i64 noundef %1, ptr noundef %2, i32 noundef %3) local_unnamed_addr #2 uwtable {
   %5 = load i64, ptr @kor_mem_capacity, align 8
   %6 = icmp eq i64 %5, 0
   br i1 %6, label %31, label %7
@@ -7080,42 +7080,42 @@ define dso_local void @kor_report_leaks(ptr noundef %0) local_unnamed_addr #2 uw
 
 
 
-; Function Attrs: mustprogress nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #11
+; Function Attrs: mustprogress nocallback nofree nounwind willreturn 
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly , ptr noalias readonly , i64, i1 immarg) #11
 
 
 
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 declare i64 @llvm.smax.i64(i64, i64) #12
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 declare i64 @llvm.smin.i64(i64, i64) #12
 
-; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn 
 declare i64 @llvm.abs.i64(i64, i1 immarg) #13
 
-; Function Attrs: nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: write)
+; Function Attrs: nocallback nofree nosync nounwind willreturn 
 declare void @llvm.assume(i1 noundef) #14
 
-; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn 
 declare i64 @llvm.vector.reduce.add.v2i64(<2 x i64>) #13
 
-attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(readwrite, argmem: none, inaccessiblemem: none, target_mem0: none, target_mem1: none) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #1 = { mustprogress nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #1 = { mustprogress nocallback nofree nosync nounwind speculatable willreturn  }
 attributes #2 = { nounwind "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
 attributes #3 = { "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #4 = { mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
-attributes #5 = { alwaysinline mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #4 = { mustprogress nocallback nofree nosync nounwind willreturn  }
+attributes #5 = { alwaysinline mustprogress nofree norecurse nosync nounwind willreturn  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
 attributes #6 = { alwaysinline nounwind "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #7 = { alwaysinline mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #8 = { mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #9 = { mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: read) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #10 = { nofree norecurse nosync nounwind memory(read, inaccessiblemem: none, target_mem0: none, target_mem1: none) "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
-attributes #11 = { mustprogress nocallback nofree nounwind willreturn memory(argmem: readwrite) }
-attributes #12 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none) }
-attributes #13 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
-attributes #14 = { nocallback nofree nosync nounwind willreturn memory(inaccessiblemem: write) }
+attributes #7 = { alwaysinline mustprogress nofree norecurse nosync nounwind willreturn  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #8 = { mustprogress nofree norecurse nosync nounwind willreturn  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #9 = { mustprogress nofree norecurse nosync nounwind willreturn  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #10 = { nofree norecurse nosync nounwind  "min-legal-vector-width"="0" "no-builtins" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-cpu"="x86-64" "target-features"="+cmov,+cx8,+fxsr,+mmx,+sse,+sse2,+x87" "tune-cpu"="generic" }
+attributes #11 = { mustprogress nocallback nofree nounwind willreturn  }
+attributes #12 = { nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn  }
+attributes #13 = { nocallback nofree nosync nounwind speculatable willreturn  }
+attributes #14 = { nocallback nofree nosync nounwind willreturn  }
 attributes #15 = { nobuiltin nounwind "no-builtins" }
 attributes #16 = { nobuiltin "no-builtins" }
 attributes #17 = { nounwind }

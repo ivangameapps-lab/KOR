@@ -40,11 +40,11 @@ define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unn
   ret i64 %13
 }
 
-; Function Attrs: mustprogress nofree nounwind willreturn allockind("alloc,uninitialized") allocsize(0) memory(inaccessiblemem: readwrite)
+; Function Attrs: mustprogress nofree nounwind willreturn allockind("alloc,uninitialized") allocsize(0) 
 
 
 ; Function Attrs: nounwind uwtable
-define internal noundef i32 @kor_thread_proc(ptr noundef captures(none) %0) uwtable {
+define internal noundef i32 @kor_thread_proc(ptr noundef  %0) uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %4 = load ptr, ptr %3, align 8
@@ -53,7 +53,7 @@ define internal noundef i32 @kor_thread_proc(ptr noundef captures(none) %0) uwta
   ret i32 0
 }
 
-; Function Attrs: mustprogress nounwind willreturn allockind("free") memory(argmem: readwrite, inaccessiblemem: readwrite)
+; Function Attrs: mustprogress nounwind willreturn allockind("free") 
 
 ; Function Attrs: nounwind uwtable
 define dso_local void @kor_thread_join(i64 noundef %0) local_unnamed_addr uwtable {
@@ -171,7 +171,7 @@ define dso_local void @kor_task_await(i64 noundef %0) local_unnamed_addr uwtable
 
 
 ; Function Attrs: noreturn nounwind uwtable
-define internal noundef i32 @kor_task_worker(ptr readnone captures(none) %0) uwtable {
+define internal noundef i32 @kor_task_worker(ptr readnone  %0) uwtable {
   br label %2
 
 2:                                                ; preds = %1, %15
@@ -213,7 +213,7 @@ define internal noundef i32 @kor_task_worker(ptr readnone captures(none) %0) uwt
 }
 
 
-; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn memory(none)
+; Function Attrs: nocallback nocreateundeforpoison nofree nosync nounwind speculatable willreturn 
 
 
 

@@ -82,3 +82,5 @@ $symbols = Select-String -Path $output -Pattern "^define .*@(kor_[a-z_]+)\(" | F
     [regex]::Match($_.Line, "@(kor_[a-z_]+)\(").Groups[1].Value
 }
 Write-Host ("Функции: " + (($symbols | Sort-Object -Unique) -join ", "))
+
+& (Join-Path $PSScriptRoot "normalize-ir.ps1") -Paths $output

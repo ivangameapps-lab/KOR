@@ -75,3 +75,5 @@ function Build-Blob($source, $output, $triple) {
 
 Build-Blob (Join-Path $PSScriptRoot "cli.c") (Join-Path $root "src\cli.windows.ll") "x86_64-pc-windows-msvc"
 Build-Blob (Join-Path $PSScriptRoot "cli.c") (Join-Path $root "src\cli.linux.ll") "x86_64-unknown-linux-gnu"
+
+& (Join-Path $PSScriptRoot "normalize-ir.ps1") -Paths @((Join-Path $root "src\cli.windows.ll"), (Join-Path $root "src\cli.linux.ll"))
