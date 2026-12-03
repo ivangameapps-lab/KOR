@@ -1,15 +1,19 @@
 // korc.kor — self-hosted компилятор ПОДМНОЖЕСТВА KOR, написанный на самом KOR.
-// Это не компилятор всего языка: списков, словарей, структур, float, try/except,
-// for и прочего здесь нет (см. selfhost/README.md).
+// Это не компилятор всего языка: структур, enum, float, try/except, for, switch,
+// лямбд и модулей здесь нет (см. selfhost/README.md). Зато подмножество включает
+// list<num>, list<str>, dict<str, num>, индексы, методы и строковые функции —
+// этого хватает, чтобы компилятор скомпилировал сам себя.
 //
 // Это шаг к self-hosting: фронтенд (лексер, парсер, генератор кода) целиком
 // на KOR, без новых синтаксических конструкций. Бэкенд на этом шаге — C:
 // компилятор печатает .c, который собирается clang'ом. Семантика подмножества
 // совпадает с KOR, поэтому вывод программ можно сравнивать с настоящим korc.
 //
-// Подмножество: num, str, bool; функции с параметрами и возвратом; if/elif/
-// else, while, return, break, continue; print; арифметика + - * / %, сравнения,
-// and/or/not; конкатенация строк; вызовы (включая рекурсию).
+// Подмножество: num, str, bool; list<num>, list<str>, dict<str, num>; функции с
+// параметрами и возвратом; if/elif/else, while, return, break, continue; print;
+// арифметика + - * / %, сравнения, and/or/not; индексы, методы append/set/get/
+// has/keys; строковые функции (len, str_slice, str_char, str_join, to_num,
+// to_str, read_file, write_file, args, exit); вызовы, включая рекурсию.
 //
 // AST — арена из плоских массивов: узел = 5 чисел (kind, a, b, c, d) плюс
 // строка в ntext. Так рекурсивное дерево выражается без структур со ссылками,
@@ -198,7 +202,7 @@ fc lex(str:src, list<num>:tok, list<str>:ttext) -> void {
                 op = ch
             } elif ch == "=" or ch == ":" or ch == "(" or ch == ")" or ch == "{" or ch == "}" {
                 op = ch
-            } elif ch == "," or ch == ";" or ch == "<" or ch == ">" {
+            } elif ch == "," or ch == ";" or ch == "<" or ch == ">" or ch == "[" or ch == "]" or ch == "." {
                 op = ch
             } else {
                 sherr("неизвестный символ: " + ch, line)
@@ -269,6 +273,35 @@ fc need_ident(list<num>:tok, list<str>:ttext, list<num>:pos) -> str {
 
 fc parse_type(list<num>:tok, list<str>:ttext, list<num>:pos) -> num {
     str:word = cur_text(ttext, pos)
+    if word == "list" {
+        bump(pos)
+        need_op(tok, ttext, pos, "<")
+        num:element = parse_type(tok, ttext, pos)
+        need_op(tok, ttext, pos, ">")
+        if element == 1 {
+            return 5
+        }
+        if element == 2 {
+            return 6
+        }
+        sherr("list поддерживает только num и str", cur_line(tok, pos))
+        return 0
+    }
+    if word == "dict" {
+        bump(pos)
+        need_op(tok, ttext, pos, "<")
+        if cur_text(ttext, pos) != "str" {
+            sherr("ключом словаря может быть только str", cur_line(tok, pos))
+        }
+        bump(pos)
+        need_op(tok, ttext, pos, ",")
+        num:value = parse_type(tok, ttext, pos)
+        need_op(tok, ttext, pos, ">")
+        if value != 1 {
+            sherr("значением словаря пока может быть только num", cur_line(tok, pos))
+        }
+        return 7
+    }
     num:code = 0
     if word == "num" {
         code = 1
@@ -279,7 +312,7 @@ fc parse_type(list<num>:tok, list<str>:ttext, list<num>:pos) -> num {
     } elif word == "void" {
         code = 4
     } else {
-        sherr("ожидался тип (num, str, bool, void), а получено: " + word, cur_line(tok, pos))
+        sherr("ожидался тип (num, str, bool, void, list<...>, dict<...>), а получено: " + word, cur_line(tok, pos))
     }
     bump(pos)
     return code
@@ -289,7 +322,8 @@ fc parse_type(list<num>:tok, list<str>:ttext, list<num>:pos) -> num {
 
 // kind: 1 число, 2 строка, 3 bool, 4 переменная, 5 бинарная операция,
 // 6 унарная, 7 вызов, 8 print, 9 объявление, 10 присваивание, 11 if,
-// 12 while, 13 return, 14 break, 15 continue, 16 выражение-оператор.
+// 12 while, 13 return, 14 break, 15 continue, 16 выражение-оператор,
+// 17 list<...>(), 18 dict<str, num>(), 19 индекс, 20 метод, 21 x[i] = v.
 fc mknode(list<num>:ast, list<str>:ntext, num:kind, num:a, num:b, num:c, num:d, str:text) -> num {
     ast.append(kind)
     ast.append(a)
@@ -476,13 +510,46 @@ fc parse_primary(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, l
     if kind == 3 {
         str:name = cur_text(ttext, pos)
         bump(pos)
+        if name == "list" and peek_op(tok, ttext, pos, "<") {
+            bump(pos)
+            num:element = parse_type(tok, ttext, pos)
+            need_op(tok, ttext, pos, ">")
+            need_op(tok, ttext, pos, "(")
+            need_op(tok, ttext, pos, ")")
+            if element == 1 {
+                return mknode(ast, ntext, 17, 5, 0, 0, 0, "")
+            }
+            if element == 2 {
+                return mknode(ast, ntext, 17, 6, 0, 0, 0, "")
+            }
+            sherr("list поддерживает только num и str", cur_line(tok, pos))
+        }
+        if name == "dict" and peek_op(tok, ttext, pos, "<") {
+            bump(pos)
+            if cur_text(ttext, pos) != "str" {
+                sherr("ключом словаря может быть только str", cur_line(tok, pos))
+            }
+            bump(pos)
+            need_op(tok, ttext, pos, ",")
+            num:value = parse_type(tok, ttext, pos)
+            if value != 1 {
+                sherr("значением словаря пока может быть только num", cur_line(tok, pos))
+            }
+            need_op(tok, ttext, pos, ">")
+            need_op(tok, ttext, pos, "(")
+            need_op(tok, ttext, pos, ")")
+            return mknode(ast, ntext, 18, 7, 0, 0, 0, "")
+        }
+        num:node = 0
         if peek_op(tok, ttext, pos, "(") {
             bump(pos)
-            num:args = parse_args(tok, ttext, pos, ast, ntext)
+            num:callargs = parse_args(tok, ttext, pos, ast, ntext)
             need_op(tok, ttext, pos, ")")
-            return mknode(ast, ntext, 7, args, 0, 0, 0, name)
+            node = mknode(ast, ntext, 7, callargs, 0, 0, 0, name)
+        } else {
+            node = mknode(ast, ntext, 4, 0, 0, 0, 0, name)
         }
-        return mknode(ast, ntext, 4, 0, 0, 0, 0, name)
+        return parse_postfix(tok, ttext, pos, ast, ntext, node)
     }
     if kind == 4 {
         str:word = cur_text(ttext, pos)
@@ -622,6 +689,9 @@ fc parse_stmt(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list
         }
         sherr("неизвестное начало оператора: " + word, line)
     }
+    if tk(tok, pos[0]) == 3 and (cur_text(ttext, pos) == "list" or cur_text(ttext, pos) == "dict") and tk(tok, pos[0] + 1) == 5 and ttxt(ttext, pos[0] + 1) == "<" {
+        return parse_vardecl(tok, ttext, pos, ast, ntext)
+    }
     if tk(tok, pos[0]) == 3 and tk(tok, pos[0] + 1) == 5 and ttxt(ttext, pos[0] + 1) == "=" {
         str:name = cur_text(ttext, pos)
         bump(pos)
@@ -630,7 +700,40 @@ fc parse_stmt(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list
         return mknode(ast, ntext, 10, 0, value, 0, 0, name)
     }
     num:expr = parse_expr(tok, ttext, pos, ast, ntext)
+    if peek_op(tok, ttext, pos, "=") {
+        bump(pos)
+        num:value = parse_expr(tok, ttext, pos, ast, ntext)
+        if nk(ast, expr) != 19 {
+            sherr("слева от = должна быть переменная или элемент списка", cur_line(tok, pos))
+        }
+        return mknode(ast, ntext, 21, expr, value, 0, 0, "")
+    }
     return mknode(ast, ntext, 16, expr, 0, 0, 0, "")
+}
+
+// Постфикс: `l[i]` и `d.set(...)`, `l.append(...)`.
+fc parse_postfix(list<num>:tok, list<str>:ttext, list<num>:pos, list<num>:ast, list<str>:ntext,
+                 num:base) -> num {
+    num:node = base
+    num:keep = 1
+    while keep == 1 {
+        if peek_op(tok, ttext, pos, "[") {
+            bump(pos)
+            num:index = parse_expr(tok, ttext, pos, ast, ntext)
+            need_op(tok, ttext, pos, "]")
+            node = mknode(ast, ntext, 19, node, index, 0, 0, "")
+        } elif peek_op(tok, ttext, pos, ".") {
+            bump(pos)
+            str:method = need_ident(tok, ttext, pos)
+            need_op(tok, ttext, pos, "(")
+            num:args = parse_args(tok, ttext, pos, ast, ntext)
+            need_op(tok, ttext, pos, ")")
+            node = mknode(ast, ntext, 20, node, args, 0, 0, method)
+        } else {
+            keep = 0
+        }
+    }
+    return node
 }
 
 // ===== разбор функций =====
@@ -711,6 +814,12 @@ fc ctype(num:code) -> str {
     if code == 4 {
         return "void"
     }
+    if code == 5 or code == 6 {
+        return "kor_list*"
+    }
+    if code == 7 {
+        return "kor_dict*"
+    }
     return "long long"
 }
 
@@ -723,6 +832,15 @@ fc tletter(num:code) -> str {
     }
     if code == 3 {
         return "b"
+    }
+    if code == 5 {
+        return "L"
+    }
+    if code == 6 {
+        return "S"
+    }
+    if code == 7 {
+        return "D"
     }
     return "v"
 }
@@ -878,10 +996,100 @@ fc gen_un(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str
     return "i(-" + ecode(operand) + ")"
 }
 
+fc is_builtin(str:name) -> bool {
+    if name == "len" { return true }
+    if name == "str_slice" { return true }
+    if name == "str_char" { return true }
+    if name == "to_num" { return true }
+    if name == "to_str" { return true }
+    if name == "str_join" { return true }
+    if name == "read_file" { return true }
+    if name == "write_file" { return true }
+    if name == "args" { return true }
+    if name == "exit" { return true }
+    return false
+}
 fc gen_call(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
             list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
             list<num>:ids) -> str {
     str:name = ntextat(ntext, idx)
+    if is_builtin(name) {
+        list<str>:builtin = list<str>()
+        num:arg = na(ast, idx)
+        while arg != 0 {
+            builtin.append(gen_expr(ast, ntext, arg, vars, ftab, fret, fparams, pname, ptype, pnext, ids))
+            arg = nd(ast, arg)
+        }
+        if name == "len" {
+            if len(builtin) != 1 {
+                sherr("len принимает одно значение", 0)
+            }
+            if etype(builtin[0]) == "s" {
+                return "i((long long)strlen(" + ecode(builtin[0]) + "))"
+            }
+            if etype(builtin[0]) == "L" or etype(builtin[0]) == "S" {
+                return "i(kor_list_len(" + ecode(builtin[0]) + "))"
+            }
+            sherr("len работает со str и list", 0)
+        }
+        if name == "str_slice" {
+            if len(builtin) != 3 {
+                sherr("str_slice принимает строку и две границы", 0)
+            }
+            if etype(builtin[0]) != "s" or etype(builtin[1]) != "i" or etype(builtin[2]) != "i" {
+                sherr("str_slice(строка, начало, конец)", 0)
+            }
+            return "s(kor_str_slice(" + ecode(builtin[0]) + ", " + ecode(builtin[1]) + ", " + ecode(builtin[2]) + "))"
+        }
+        if name == "str_char" {
+            if len(builtin) != 2 or etype(builtin[0]) != "s" or etype(builtin[1]) != "i" {
+                sherr("str_char(строка, индекс)", 0)
+            }
+            return "s(kor_str_char(" + ecode(builtin[0]) + ", " + ecode(builtin[1]) + "))"
+        }
+        if name == "to_num" {
+            if len(builtin) != 1 or etype(builtin[0]) != "s" {
+                sherr("to_num принимает строку", 0)
+            }
+            return "i(kor_to_num(" + ecode(builtin[0]) + "))"
+        }
+        if name == "to_str" {
+            if len(builtin) != 1 or etype(builtin[0]) != "i" {
+                sherr("to_str принимает num", 0)
+            }
+            return "s(kor_to_str(" + ecode(builtin[0]) + "))"
+        }
+        if name == "str_join" {
+            if len(builtin) != 2 or etype(builtin[0]) != "S" or etype(builtin[1]) != "s" {
+                sherr("str_join(список строк, разделитель)", 0)
+            }
+            return "s(kor_str_join(" + ecode(builtin[0]) + ", " + ecode(builtin[1]) + "))"
+        }
+        if name == "read_file" {
+            if len(builtin) != 1 or etype(builtin[0]) != "s" {
+                sherr("read_file принимает путь", 0)
+            }
+            return "s(kor_read_file(" + ecode(builtin[0]) + "))"
+        }
+        if name == "write_file" {
+            if len(builtin) != 2 or etype(builtin[0]) != "s" or etype(builtin[1]) != "s" {
+                sherr("write_file(путь, текст)", 0)
+            }
+            return "v(kor_write_file(" + ecode(builtin[0]) + ", " + ecode(builtin[1]) + "))"
+        }
+        if name == "args" {
+            if len(builtin) != 0 {
+                sherr("args() не принимает аргументов", 0)
+            }
+            return "S(kor_args())"
+        }
+        if name == "exit" {
+            if len(builtin) != 1 or etype(builtin[0]) != "i" {
+                sherr("exit принимает код", 0)
+            }
+            return "v(exit((int)(" + ecode(builtin[0]) + ")))"
+        }
+    }
     if not ftab.has(name) {
         sherr("неизвестная функция: " + name, 0)
     }
@@ -921,6 +1129,81 @@ fc gen_call(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<s
     return tletter(fret[fi]) + "(" + call + ")"
 }
 
+fc gen_method(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
+              list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
+              list<num>:ids) -> str {
+    str:base = gen_expr(ast, ntext, na(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    str:method = ntextat(ntext, idx)
+    str:bt = etype(base)
+    list<str>:args = list<str>()
+    num:arg = nb(ast, idx)
+    while arg != 0 {
+        args.append(gen_expr(ast, ntext, arg, vars, ftab, fret, fparams, pname, ptype, pnext, ids))
+        arg = nd(ast, arg)
+    }
+    if method == "append" {
+        if bt != "L" and bt != "S" {
+            sherr("append есть только у list", 0)
+        }
+        if len(args) != 1 {
+            sherr("append принимает одно значение", 0)
+        }
+        if bt == "L" {
+            if etype(args[0]) != "i" {
+                sherr("в list<num> можно добавить только num", 0)
+            }
+            return "v(kor_list_push(" + ecode(base) + ", " + ecode(args[0]) + "))"
+        }
+        if etype(args[0]) != "s" {
+            sherr("в list<str> можно добавить только str", 0)
+        }
+        return "v(kor_list_push(" + ecode(base) + ", (long long)(intptr_t)(" + ecode(args[0]) + ")))"
+    }
+    if method == "set" {
+        if bt != "D" {
+            sherr("set есть только у dict", 0)
+        }
+        if len(args) != 2 {
+            sherr("set принимает ключ и значение", 0)
+        }
+        if etype(args[0]) != "s" {
+            sherr("ключ словаря должен быть str", 0)
+        }
+        if etype(args[1]) != "i" {
+            sherr("значение словаря должно быть num", 0)
+        }
+        return "v(kor_dict_set(" + ecode(base) + ", " + ecode(args[0]) + ", " + ecode(args[1]) + "))"
+    }
+    if method == "get" {
+        if bt != "D" {
+            sherr("get есть только у dict", 0)
+        }
+        if len(args) != 1 or etype(args[0]) != "s" {
+            sherr("get принимает ключ str", 0)
+        }
+        return "i(kor_dict_get(" + ecode(base) + ", " + ecode(args[0]) + "))"
+    }
+    if method == "keys" {
+        if bt != "D" {
+            sherr("keys есть только у dict", 0)
+        }
+        if len(args) != 0 {
+            sherr("keys() не принимает аргументов", 0)
+        }
+        return "S(kor_dict_keys(" + ecode(base) + "))"
+    }
+    if method == "has" {
+        if bt != "D" {
+            sherr("has есть только у dict", 0)
+        }
+        if len(args) != 1 or etype(args[0]) != "s" {
+            sherr("has принимает ключ str", 0)
+        }
+        return "b(kor_dict_has(" + ecode(base) + ", " + ecode(args[0]) + "))"
+    }
+    sherr("неизвестный метод: " + method, 0)
+    return "i0"
+}
 fc gen_expr(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<str, num>:ftab,
             list<num>:fret, list<num>:fparams, list<str>:pname, list<num>:ptype, list<num>:pnext,
             list<num>:ids) -> str {
@@ -951,6 +1234,32 @@ fc gen_expr(list<num>:ast, list<str>:ntext, num:idx, dict<str, num>:vars, dict<s
     if kind == 7 {
         return gen_call(ast, ntext, idx, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
     }
+    if kind == 17 {
+        if na(ast, idx) == 5 {
+            return "L(kor_list_new())"
+        }
+        return "S(kor_list_new())"
+    }
+    if kind == 18 {
+        return "D(kor_dict_new())"
+    }
+    if kind == 19 {
+        str:base = gen_expr(ast, ntext, na(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        str:where = gen_expr(ast, ntext, nb(ast, idx), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(where) != "i" {
+            sherr("индекс списка должен быть num", 0)
+        }
+        if etype(base) == "L" {
+            return "i(kor_list_get(" + ecode(base) + ", " + ecode(where) + "))"
+        }
+        if etype(base) == "S" {
+            return "s((const char*)(intptr_t)kor_list_get(" + ecode(base) + ", " + ecode(where) + "))"
+        }
+        sherr("индексировать можно только list", 0)
+    }
+    if kind == 20 {
+        return gen_method(ast, ntext, idx, vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+    }
     sherr("внутренняя ошибка: узел выражения " + to_str(kind), 0)
     return "i0"
 }
@@ -963,6 +1272,18 @@ fc gen_stmt_list(list<num>:ast, list<str>:ntext, num:head, dict<str, num>:vars, 
         gen_stmt(ast, ntext, node, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
         node = nd(ast, node)
     }
+}
+
+// Копия таблицы имён на входе в блок: внутренние объявления не протекают наружу.
+fc copy_vars(dict<str, num>:vars) -> dict<str, num> {
+    dict<str, num>:copy = dict<str, num>()
+    list<str>:names = vars.keys()
+    num:i = 0
+    while i < len(names) {
+        copy.set(names[i], vars.get(names[i]))
+        i = i + 1
+    }
+    return copy
 }
 
 fc gen_stmt(list<num>:ast, list<str>:ntext, num:node, dict<str, num>:vars, list<str>:out,
@@ -1023,14 +1344,14 @@ fc gen_stmt(list<num>:ast, list<str>:ntext, num:node, dict<str, num>:vars, list<
             sherr("условие if должно быть bool", 0)
         }
         out.append("if (" + ecode(cond) + ") {")
-        gen_stmt_list(ast, ntext, nb(ast, node), vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+        gen_stmt_list(ast, ntext, nb(ast, node), copy_vars(vars), out, ftab, fret, fparams, pname, ptype, pnext, ids)
         num:alt = nc(ast, node)
         if alt != 0 {
             out.append("} else {")
             if nk(ast, alt) == 11 {
                 gen_stmt(ast, ntext, alt, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
             } else {
-                gen_stmt_list(ast, ntext, alt, vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+                gen_stmt_list(ast, ntext, alt, copy_vars(vars), out, ftab, fret, fparams, pname, ptype, pnext, ids)
             }
             out.append("}")
         } else {
@@ -1042,7 +1363,7 @@ fc gen_stmt(list<num>:ast, list<str>:ntext, num:node, dict<str, num>:vars, list<
             sherr("условие while должно быть bool", 0)
         }
         out.append("while (" + ecode(cond) + ") {")
-        gen_stmt_list(ast, ntext, nb(ast, node), vars, out, ftab, fret, fparams, pname, ptype, pnext, ids)
+        gen_stmt_list(ast, ntext, nb(ast, node), copy_vars(vars), out, ftab, fret, fparams, pname, ptype, pnext, ids)
         out.append("}")
     } elif kind == 13 {
         num:value = na(ast, node)
@@ -1059,6 +1380,27 @@ fc gen_stmt(list<num>:ast, list<str>:ntext, num:node, dict<str, num>:vars, list<
     } elif kind == 16 {
         str:value = gen_expr(ast, ntext, na(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
         out.append(ecode(value) + ";")
+    } elif kind == 21 {
+        num:index_node = na(ast, node)
+        str:base = gen_expr(ast, ntext, na(ast, index_node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        str:where = gen_expr(ast, ntext, nb(ast, index_node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        str:value = gen_expr(ast, ntext, nb(ast, node), vars, ftab, fret, fparams, pname, ptype, pnext, ids)
+        if etype(where) != "i" {
+            sherr("индекс списка должен быть num", 0)
+        }
+        if etype(base) == "L" {
+            if etype(value) != "i" {
+                sherr("в list<num> можно положить только num", 0)
+            }
+            out.append("kor_list_set(" + ecode(base) + ", " + ecode(where) + ", " + ecode(value) + ");")
+        } elif etype(base) == "S" {
+            if etype(value) != "s" {
+                sherr("в list<str> можно положить только str", 0)
+            }
+            out.append("kor_list_set(" + ecode(base) + ", " + ecode(where) + ", (long long)(intptr_t)(" + ecode(value) + "));")
+        } else {
+            sherr("слева от = должна быть переменная или элемент списка", 0)
+        }
     } else {
         sherr("внутренняя ошибка: узел оператора " + to_str(kind), 0)
     }
@@ -1096,10 +1438,12 @@ fc gen_func(list<num>:ast, list<str>:ntext, num:fi, list<str>:fname, list<num>:f
         param = pnext[param]
     }
     if name == "main" {
-        head = "int main(void) {"
+        head = "int main(int argc, char** argv) {"
     }
     if name == "main" {
         // Вывод как у korc: в бинарном режиме, чтобы Windows не заменял \n на \r\n.
+        lines.append("    kor_argc = argc;")
+        lines.append("    kor_argv = argv;")
         lines.append("#ifdef _WIN32")
         lines.append("    _setmode(_fileno(stdout), _O_BINARY);")
         lines.append("#endif")
@@ -1118,15 +1462,185 @@ fc gen_func(list<num>:ast, list<str>:ntext, num:fi, list<str>:fname, list<num>:f
     out.append("")
 }
 
+// Прототипы: KOR разрешает вызывать функции ниже по файлу, C — нет.
+fc gen_prototypes(list<str>:fname, list<num>:fret, list<num>:fparams, list<num>:ptype,
+                  list<num>:pnext, list<str>:out) -> void {
+    num:fi = 0
+    while fi < len(fname) {
+        if fname[fi] != "main" {
+            str:line = "static " + ctype(fret[fi]) + " kor_" + fname[fi] + "("
+            num:param = fparams[fi]
+            num:first = 1
+            while param != 0 {
+                if first == 0 {
+                    line = line + ", "
+                }
+                line = line + ctype(ptype[param])
+                first = 0
+                param = pnext[param]
+            }
+            out.append(line + ");")
+        }
+        fi = fi + 1
+    }
+    out.append("")
+}
+
 fc gen_preamble(list<str>:out) -> void {
     out.append("// сгенерировано korc.kor — компилятором подмножества KOR на KOR")
+    out.append("#define _CRT_SECURE_NO_WARNINGS")
     out.append("#include <stdio.h>")
     out.append("#include <stdlib.h>")
     out.append("#include <string.h>")
+    out.append("#include <stdint.h>")
     out.append("#ifdef _WIN32")
     out.append("#include <io.h>")
     out.append("#include <fcntl.h>")
     out.append("#endif")
+    out.append("")
+    out.append("static const char* kor_str_dup(const char* s) {")
+    out.append("    size_t n = strlen(s);")
+    out.append("    char* r = (char*)malloc(n + 1);")
+    out.append("    memcpy(r, s, n + 1);")
+    out.append("    return r;")
+    out.append("}")
+    out.append("typedef struct { long long len, cap; long long* data; } kor_list;")
+    out.append("static kor_list* kor_list_new(void) {")
+    out.append("    kor_list* l = (kor_list*)malloc(sizeof(kor_list));")
+    out.append("    l->len = 0;")
+    out.append("    l->cap = 8;")
+    out.append("    l->data = (long long*)malloc(8 * sizeof(long long));")
+    out.append("    return l;")
+    out.append("}")
+    out.append("static void kor_list_push(kor_list* l, long long v) {")
+    out.append("    if (l->len == l->cap) {")
+    out.append("        l->cap = l->cap * 2;")
+    out.append("        l->data = (long long*)realloc(l->data, (size_t)l->cap * sizeof(long long));")
+    out.append("    }")
+    out.append("    l->data[l->len] = v;")
+    out.append("    l->len = l->len + 1;")
+    out.append("}")
+    out.append("static long long kor_list_len(kor_list* l) { return l->len; }")
+    out.append("static long long kor_list_get(kor_list* l, long long i) {")
+    out.append("    if (i < 0 || i >= l->len) { fputs(\"kor: индекс за границей списка\\n\", stderr); exit(1); }")
+    out.append("    return l->data[i];")
+    out.append("}")
+    out.append("static void kor_list_set(kor_list* l, long long i, long long v) {")
+    out.append("    if (i < 0 || i >= l->len) { fputs(\"kor: индекс за границей списка\\n\", stderr); exit(1); }")
+    out.append("    l->data[i] = v;")
+    out.append("}")
+    out.append("typedef struct { long long len, cap; char** keys; long long* vals; } kor_dict;")
+    out.append("static kor_dict* kor_dict_new(void) {")
+    out.append("    kor_dict* d = (kor_dict*)malloc(sizeof(kor_dict));")
+    out.append("    d->len = 0;")
+    out.append("    d->cap = 8;")
+    out.append("    d->keys = (char**)malloc(8 * sizeof(char*));")
+    out.append("    d->vals = (long long*)malloc(8 * sizeof(long long));")
+    out.append("    return d;")
+    out.append("}")
+    out.append("static long long kor_dict_find(kor_dict* d, const char* key) {")
+    out.append("    long long i = 0;")
+    out.append("    while (i < d->len) {")
+    out.append("        if (strcmp(d->keys[i], key) == 0) { return i; }")
+    out.append("        i = i + 1;")
+    out.append("    }")
+    out.append("    return -1;")
+    out.append("}")
+    out.append("static void kor_dict_set(kor_dict* d, const char* key, long long v) {")
+    out.append("    long long i = kor_dict_find(d, key);")
+    out.append("    if (i >= 0) { d->vals[i] = v; return; }")
+    out.append("    if (d->len == d->cap) {")
+    out.append("        d->cap = d->cap * 2;")
+    out.append("        d->keys = (char**)realloc(d->keys, (size_t)d->cap * sizeof(char*));")
+    out.append("        d->vals = (long long*)realloc(d->vals, (size_t)d->cap * sizeof(long long));")
+    out.append("    }")
+    out.append("    d->keys[d->len] = (char*)kor_str_dup(key);")
+    out.append("    d->vals[d->len] = v;")
+    out.append("    d->len = d->len + 1;")
+    out.append("}")
+    out.append("static long long kor_dict_get(kor_dict* d, const char* key) {")
+    out.append("    long long i = kor_dict_find(d, key);")
+    out.append("    if (i < 0) { fputs(\"kor: нет такого ключа\\n\", stderr); exit(1); }")
+    out.append("    return d->vals[i];")
+    out.append("}")
+    out.append("static long long kor_dict_has(kor_dict* d, const char* key) {")
+    out.append("    return kor_dict_find(d, key) >= 0 ? 1 : 0;")
+    out.append("}")
+    out.append("static kor_list* kor_dict_keys(kor_dict* d) {")
+    out.append("    kor_list* l = kor_list_new();")
+    out.append("    long long i = 0;")
+    out.append("    while (i < d->len) { kor_list_push(l, (long long)(intptr_t)d->keys[i]); i = i + 1; }")
+    out.append("    return l;")
+    out.append("}")
+    out.append("static const char* kor_str_slice(const char* s, long long a, long long b) {")
+    out.append("    long long n = (long long)strlen(s);")
+    out.append("    if (a < 0) { a = 0; }")
+    out.append("    if (b > n) { b = n; }")
+    out.append("    if (b < a) { b = a; }")
+    out.append("    long long len = b - a;")
+    out.append("    char* r = (char*)malloc((size_t)len + 1);")
+    out.append("    memcpy(r, s + a, (size_t)len);")
+    out.append("    r[len] = 0;")
+    out.append("    return r;")
+    out.append("}")
+    out.append("static const char* kor_str_char(const char* s, long long i) {")
+    out.append("    long long n = (long long)strlen(s);")
+    out.append("    char* r = (char*)malloc(2);")
+    out.append("    r[0] = (i >= 0 && i < n) ? s[i] : 0;")
+    out.append("    r[1] = 0;")
+    out.append("    return r;")
+    out.append("}")
+    out.append("static const char* kor_to_str(long long v) {")
+    out.append("    char buf[32];")
+    out.append("    snprintf(buf, sizeof(buf), \"%lld\", v);")
+    out.append("    return kor_str_dup(buf);")
+    out.append("}")
+    out.append("static long long kor_to_num(const char* s) { return strtoll(s, 0, 10); }")
+    out.append("static const char* kor_str_join(kor_list* l, const char* sep) {")
+    out.append("    size_t total = 0;")
+    out.append("    long long i = 0;")
+    out.append("    while (i < l->len) { total += strlen((const char*)(intptr_t)l->data[i]); i = i + 1; }")
+    out.append("    if (l->len > 1) { total += strlen(sep) * (size_t)(l->len - 1); }")
+    out.append("    char* r = (char*)malloc(total + 1);")
+    out.append("    size_t at = 0;")
+    out.append("    i = 0;")
+    out.append("    while (i < l->len) {")
+    out.append("        if (i > 0) { size_t sl = strlen(sep); memcpy(r + at, sep, sl); at += sl; }")
+    out.append("        const char* piece = (const char*)(intptr_t)l->data[i];")
+    out.append("        size_t pl = strlen(piece);")
+    out.append("        memcpy(r + at, piece, pl);")
+    out.append("        at += pl;")
+    out.append("        i = i + 1;")
+    out.append("    }")
+    out.append("    r[at] = 0;")
+    out.append("    return r;")
+    out.append("}")
+    out.append("static char* kor_read_file(const char* path) {")
+    out.append("    FILE* f = fopen(path, \"rb\");")
+    out.append("    if (!f) { fputs(\"kor: не открыть файл\\n\", stderr); exit(1); }")
+    out.append("    fseek(f, 0, SEEK_END);")
+    out.append("    long size = ftell(f);")
+    out.append("    fseek(f, 0, SEEK_SET);")
+    out.append("    char* r = (char*)malloc((size_t)size + 1);")
+    out.append("    size_t got = fread(r, 1, (size_t)size, f);")
+    out.append("    r[got] = 0;")
+    out.append("    fclose(f);")
+    out.append("    return r;")
+    out.append("}")
+    out.append("static void kor_write_file(const char* path, const char* text) {")
+    out.append("    FILE* f = fopen(path, \"wb\");")
+    out.append("    if (!f) { fputs(\"kor: не открыть файл на запись\\n\", stderr); exit(1); }")
+    out.append("    fwrite(text, 1, strlen(text), f);")
+    out.append("    fclose(f);")
+    out.append("}")
+    out.append("static int kor_argc;")
+    out.append("static char** kor_argv;")
+    out.append("static kor_list* kor_args(void) {")
+    out.append("    kor_list* l = kor_list_new();")
+    out.append("    int i = 1;")
+    out.append("    while (i < kor_argc) { kor_list_push(l, (long long)(intptr_t)kor_argv[i]); i = i + 1; }")
+    out.append("    return l;")
+    out.append("}")
     out.append("")
     out.append("static const char* kor_concat(const char* a, const char* b) {")
     out.append("    size_t la = strlen(a);")
@@ -1176,6 +1690,7 @@ fc main() -> void {
     parse_program(tok, ttext, pos, ast, ntext, fname, fret, fparams, fbody, ftab, pname, ptype, pnext)
     list<str>:out = list<str>()
     gen_preamble(out)
+    gen_prototypes(fname, fret, fparams, ptype, pnext, out)
     num:fi = 0
     while fi < len(fname) {
         gen_func(ast, ntext, fi, fname, fret, fparams, fbody, ftab, pname, ptype, pnext, out)

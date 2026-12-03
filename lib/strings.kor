@@ -1,0 +1,188 @@
+// Строковые утилиты: поиск, замена, обрезка, выравнивание.
+// Стандартный модуль KOR. Подключение: add: strings
+
+/// Начинается ли строка с префикса.
+fc starts_with(str:text, str:prefix) -> bool {
+    if len(prefix) > len(text) {
+        return false
+    }
+    return str_slice(text, 0, len(prefix)) == prefix
+}
+
+/// Заканчивается ли строка суффиксом.
+fc ends_with(str:text, str:suffix) -> bool {
+    if len(suffix) > len(text) {
+        return false
+    }
+    return str_slice(text, len(text) - len(suffix), len(text)) == suffix
+}
+
+/// Есть ли подстрока в строке.
+fc contains(str:text, str:needle) -> bool {
+    return str_find(text, needle) >= 0
+}
+
+/// Индекс первого вхождения или -1.
+fc index_of(str:text, str:needle) -> num {
+    return str_find(text, needle)
+}
+
+/// Индекс вхождения, начиная с позиции start, или -1.
+fc index_of_from(str:text, str:needle, num:start) -> num {
+    return str_find_from(text, needle, start)
+}
+
+/// Сколько раз подстрока встречается (вхождения не перекрываются).
+fc count_of(str:text, str:needle) -> num {
+    if len(needle) == 0 {
+        return 0
+    }
+    num:count = 0
+    num:at = 0
+    num:found = str_find(text, needle)
+    while found >= 0 {
+        count += 1
+        at = found + len(needle)
+        found = str_find_from(text, needle, at)
+    }
+    return count
+}
+
+/// Заменяет все вхождения from на to.
+fc replace_all(str:text, str:from, str:to) -> str {
+    if len(from) == 0 {
+        return text
+    }
+    str:result = ""
+    num:at = 0
+    num:found = str_find(text, from)
+    while found >= 0 {
+        result = result + str_slice(text, at, found) + to
+        at = found + len(from)
+        found = str_find_from(text, from, at)
+    }
+    return result + str_slice(text, at, len(text))
+}
+
+/// Пробельный ли символ (пробел, таб, перевод строки, CR).
+fc is_space(str:ch) -> bool {
+    return ch == " " or ch == "\t" or ch == "\n" or ch == "\r"
+}
+
+/// Убирает пробелы слева.
+fc trim_start(str:text) -> str {
+    num:at = 0
+    num:length = len(text)
+    while at < length and is_space(str_char(text, at)) {
+        at += 1
+    }
+    return str_slice(text, at, length)
+}
+
+/// Убирает пробелы справа.
+fc trim_end(str:text) -> str {
+    num:length = len(text)
+    while length > 0 and is_space(str_char(text, length - 1)) {
+        length -= 1
+    }
+    return str_slice(text, 0, length)
+}
+
+/// Убирает пробелы с обеих сторон.
+fc trim(str:text) -> str {
+    return trim_end(trim_start(text))
+}
+
+/// Пустая строка или только пробелы.
+fc is_blank(str:text) -> bool {
+    return len(trim(text)) == 0
+}
+
+/// Дополняет строку слева до ширины.
+fc pad_left(str:text, num:width, str:fill) -> str {
+    str:result = text
+    while len(result) < width {
+        result = fill + result
+    }
+    return result
+}
+
+/// Дополняет строку справа до ширины.
+fc pad_right(str:text, num:width, str:fill) -> str {
+    str:result = text
+    while len(result) < width {
+        result = result + fill
+    }
+    return result
+}
+
+/// Переворачивает строку по байтам.
+fc reverse(str:text) -> str {
+    str:result = ""
+    num:i = len(text) - 1
+    while i >= 0 {
+        result = result + str_char(text, i)
+        i -= 1
+    }
+    return result
+}
+
+/// Подстрока длиной count от start; границы обрезаются.
+fc substr(str:text, num:start, num:count) -> str {
+    num:first = start
+    if first < 0 {
+        first = 0
+    }
+    num:last = first + count
+    if last > len(text) {
+        last = len(text)
+    }
+    if last < first {
+        last = first
+    }
+    return str_slice(text, first, last)
+}
+
+/// Состоит ли строка только из цифр (непустая).
+fc is_digit_text(str:text) -> bool {
+    if len(text) == 0 {
+        return false
+    }
+    num:i = 0
+    while i < len(text) {
+        str:ch = str_char(text, i)
+        if ch < "0" or ch > "9" {
+            return false
+        }
+        i += 1
+    }
+    return true
+}
+
+/// Похоже ли на целое число: необязательный знак и цифры.
+fc is_number(str:text) -> bool {
+    if len(text) == 0 {
+        return false
+    }
+    str:first = str_char(text, 0)
+    if first == "-" or first == "+" {
+        if len(text) == 1 {
+            return false
+        }
+        return is_digit_text(str_slice(text, 1, len(text)))
+    }
+    return is_digit_text(text)
+}
+
+/// Один символ по индексу или пустая строка.
+fc char_at(str:text, num:index) -> str {
+    if index < 0 or index >= len(text) {
+        return ""
+    }
+    return str_char(text, index)
+}
+
+/// Строки текста (разделитель — перевод строки).
+fc lines(str:text) -> list<str> {
+    return str_split(text, "\n")
+}

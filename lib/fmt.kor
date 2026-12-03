@@ -1,0 +1,90 @@
+// Форматирование чисел и величин: выравнивание, байты, время, проценты.
+// Всё собирается из to_str и целочисленной арифметики — без float-погрешностей.
+// Стандартный модуль KOR. Подключение: add: fmt
+
+/// Число, выровненное пробелами до ширины.
+fc pad_int(num:value, num:width) -> str {
+    str:text = to_str(value)
+    while len(text) < width {
+        text = " " + text
+    }
+    return text
+}
+
+/// Число с ведущими нулями (знак остаётся перед нулями).
+fc pad_zero(num:value, num:width) -> str {
+    str:text = to_str(value)
+    str:sign = ""
+    if len(text) > 0 and str_char(text, 0) == "-" {
+        sign = "-"
+        text = str_slice(text, 1, len(text))
+    }
+    while len(sign) + len(text) < width {
+        text = "0" + text
+    }
+    return sign + text
+}
+
+/// Одно число после запятой из целого числа десятых.
+fc tenths_text(num:tenths) -> str {
+    num:negative = 0
+    num:value = tenths
+    if value < 0 {
+        negative = 1
+        value = 0 - value
+    }
+    num:whole = value / 10
+    num:fraction = value % 10
+    str:text = to_str(whole) + "." + to_str(fraction)
+    if negative == 1 {
+        return "-" + text
+    }
+    return text
+}
+
+/// Размер в байтах по-человечески: 512 B, 1.5 KB, 2.0 MB.
+fc human_bytes(num:bytes) -> str {
+    if bytes < 0 {
+        return to_str(bytes) + " B"
+    }
+    if bytes < 1024 {
+        return to_str(bytes) + " B"
+    }
+    if bytes < 1024 * 1024 {
+        return tenths_text(bytes * 10 / 1024) + " KB"
+    }
+    if bytes < 1024 * 1024 * 1024 {
+        return tenths_text(bytes * 10 / (1024 * 1024)) + " MB"
+    }
+    return tenths_text(bytes * 10 / (1024 * 1024 * 1024)) + " GB"
+}
+
+/// Длительность в миллисекундах: 340 ms, 1.2 s, 3.1 min.
+fc duration_ms(num:ms) -> str {
+    if ms < 0 {
+        return to_str(ms) + " ms"
+    }
+    if ms < 1000 {
+        return to_str(ms) + " ms"
+    }
+    if ms < 60000 {
+        return tenths_text(ms * 10 / 1000) + " s"
+    }
+    return tenths_text(ms * 10 / 60000) + " min"
+}
+
+/// Процент с одним знаком после запятой: 42.5%.
+fc percent(num:part, num:total) -> str {
+    if total == 0 {
+        return "0.0%"
+    }
+    return tenths_text(part * 1000 / total) + "%"
+}
+
+/// Дробь с одним знаком: 0.5.
+fc ratio(num:part, num:total) -> str {
+    if total == 0 {
+        return "0.0"
+    }
+    return tenths_text(part * 10 / total)
+}

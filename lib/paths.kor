@@ -1,0 +1,116 @@
+// Пути к файлам: склейка, имя, папка, расширение.
+// Работает и с "/", и с "\" (Windows).
+// Стандартный модуль KOR. Подключение: add: paths
+
+/// Индекс последнего разделителя пути или -1.
+fc last_sep(str:path) -> num {
+    num:best = -1
+    num:at = str_find(path, "/")
+    while at >= 0 {
+        best = at
+        at = str_find_from(path, "/", at + 1)
+    }
+    at = str_find(path, "\\")
+    while at >= 0 {
+        if at > best {
+            best = at
+        }
+        at = str_find_from(path, "\\", at + 1)
+    }
+    return best
+}
+
+/// Склеивает два пути через "/" (лишний разделитель не добавляется).
+fc path_join(str:left, str:right) -> str {
+    if len(left) == 0 {
+        return right
+    }
+    if len(right) == 0 {
+        return left
+    }
+    str:end = str_slice(left, len(left) - 1, len(left))
+    if end == "/" or end == "\\" {
+        return left + right
+    }
+    return left + "/" + right
+}
+
+/// Имя файла без папки.
+fc path_base(str:path) -> str {
+    num:at = last_sep(path)
+    return str_slice(path, at + 1, len(path))
+}
+
+/// Папка без имени файла ("" если папки нет).
+fc path_dir(str:path) -> str {
+    num:at = last_sep(path)
+    if at < 0 {
+        return ""
+    }
+    if at == 0 {
+        return str_slice(path, 0, 1)
+    }
+    return str_slice(path, 0, at)
+}
+
+/// Индекс последней точки в имени файла или -1.
+fc last_dot(str:name) -> num {
+    num:best = -1
+    num:at = str_find(name, ".")
+    while at >= 0 {
+        best = at
+        at = str_find_from(name, ".", at + 1)
+    }
+    return best
+}
+
+/// Расширение без точки ("" если нет; ".gitignore" расширения не имеет).
+fc path_ext(str:path) -> str {
+    str:name = path_base(path)
+    num:at = last_dot(name)
+    if at <= 0 {
+        return ""
+    }
+    return str_slice(name, at + 1, len(name))
+}
+
+/// Имя файла без расширения.
+fc path_stem(str:path) -> str {
+    str:name = path_base(path)
+    num:at = last_dot(name)
+    if at <= 0 {
+        return name
+    }
+    return str_slice(name, 0, at)
+}
+
+/// Абсолютный ли путь: начинается с "/", "\" или "C:".
+fc path_is_absolute(str:path) -> bool {
+    if len(path) == 0 {
+        return false
+    }
+    str:first = str_char(path, 0)
+    if first == "/" or first == "\\" {
+        return true
+    }
+    if len(path) >= 2 and str_char(path, 1) == ":" {
+        return true
+    }
+    return false
+}
+
+/// Меняет расширение (или добавляет, если его не было).
+fc path_with_ext(str:path, str:ext) -> str {
+    str:stem = path_stem(path)
+    str:dir = path_dir(path)
+    if len(ext) == 0 {
+        if len(dir) == 0 {
+            return stem
+        }
+        return path_join(dir, stem)
+    }
+    if len(dir) == 0 {
+        return stem + "." + ext
+    }
+    return path_join(dir, stem + "." + ext)
+}

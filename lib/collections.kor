@@ -1,0 +1,209 @@
+// Операции над списками: сумма, поиск, уникальные, разворот, диапазон.
+// Стандартный модуль KOR. Подключение: add: collections
+
+/// Сумма чисел списка.
+fc sum(list<num>:items) -> num {
+    num:total = 0
+    num:i = 0
+    while i < len(items) {
+        total += items[i]
+        i += 1
+    }
+    return total
+}
+
+/// Произведение чисел списка (пустой список даёт 1).
+fc product(list<num>:items) -> num {
+    num:total = 1
+    num:i = 0
+    while i < len(items) {
+        total = total * items[i]
+        i += 1
+    }
+    return total
+}
+
+/// Минимум; для пустого списка — 0.
+fc min_of(list<num>:items) -> num {
+    if len(items) == 0 {
+        return 0
+    }
+    num:best = items[0]
+    num:i = 1
+    while i < len(items) {
+        if items[i] < best {
+            best = items[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+/// Максимум; для пустого списка — 0.
+fc max_of(list<num>:items) -> num {
+    if len(items) == 0 {
+        return 0
+    }
+    num:best = items[0]
+    num:i = 1
+    while i < len(items) {
+        if items[i] > best {
+            best = items[i]
+        }
+        i += 1
+    }
+    return best
+}
+
+/// Среднее арифметическое; для пустого списка — 0.0.
+fc average(list<num>:items) -> float {
+    if len(items) == 0 {
+        return 0.0
+    }
+    return to_float(sum(items)) / to_float(len(items))
+}
+
+/// Индекс первого вхождения числа или -1.
+fc index_of_num(list<num>:items, num:value) -> num {
+    num:i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+/// Есть ли число в списке.
+fc contains_num(list<num>:items, num:value) -> bool {
+    return index_of_num(items, value) >= 0
+}
+
+/// Сколько раз число встречается.
+fc count_num(list<num>:items, num:value) -> num {
+    num:count = 0
+    num:i = 0
+    while i < len(items) {
+        if items[i] == value {
+            count += 1
+        }
+        i += 1
+    }
+    return count
+}
+
+/// Список без повторов, в порядке первого появления.
+fc unique_num(list<num>:items) -> list<num> {
+    list<num>:result = list<num>()
+    num:i = 0
+    while i < len(items) {
+        if not contains_num(result, items[i]) {
+            result.append(items[i])
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Разворачивает список на месте.
+fc reverse_nums(list<num>:items) -> void {
+    num:left = 0
+    num:right = len(items) - 1
+    while left < right {
+        num:tmp = items[left]
+        items[left] = items[right]
+        items[right] = tmp
+        left += 1
+        right -= 1
+    }
+}
+
+/// Копия списка чисел.
+fc copy_nums(list<num>:items) -> list<num> {
+    list<num>:result = list<num>()
+    num:i = 0
+    while i < len(items) {
+        result.append(items[i])
+        i += 1
+    }
+    return result
+}
+
+/// Список 0, 1, ..., count-1.
+fc range_list(num:count) -> list<num> {
+    list<num>:result = list<num>()
+    num:i = 0
+    while i < count {
+        result.append(i)
+        i += 1
+    }
+    return result
+}
+
+/// Список из count одинаковых значений.
+fc fill_list(num:count, num:value) -> list<num> {
+    list<num>:result = list<num>()
+    num:i = 0
+    while i < count {
+        result.append(value)
+        i += 1
+    }
+    return result
+}
+
+/// Индекс первого вхождения строки или -1.
+fc index_of_str(list<str>:items, str:value) -> num {
+    num:i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+/// Есть ли строка в списке.
+fc contains_str(list<str>:items, str:value) -> bool {
+    return index_of_str(items, value) >= 0
+}
+
+/// Сколько раз строка встречается.
+fc count_str(list<str>:items, str:value) -> num {
+    num:count = 0
+    num:i = 0
+    while i < len(items) {
+        if items[i] == value {
+            count += 1
+        }
+        i += 1
+    }
+    return count
+}
+
+/// Список строк без повторов, в порядке первого появления.
+fc unique_str(list<str>:items) -> list<str> {
+    list<str>:result = list<str>()
+    num:i = 0
+    while i < len(items) {
+        if not contains_str(result, items[i]) {
+            result.append(items[i])
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Разворачивает список строк на месте.
+fc reverse_strs(list<str>:items) -> void {
+    num:left = 0
+    num:right = len(items) - 1
+    while left < right {
+        str:tmp = items[left]
+        items[left] = items[right]
+        items[right] = tmp
+        left += 1
+        right -= 1
+    }
+}

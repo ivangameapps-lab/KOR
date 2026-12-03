@@ -26,7 +26,12 @@ main.kor
 Важное уточнение: это **не компилятор всего языка**, а self-hosted-компилятор
 **подмножества** KOR. На KOR написаны лексер, парсер и генератор C (синтаксис
 языка не менялся); полного `korc` он пока не заменяет — в подмножестве нет
-`list`, `dict`, структур, `float`, `try/except`, `for` и остального.
+структур, `enum`, `float`, `try/except`, `for`, `switch`, лямбд и остального.
+
+Зато компилятор **компилирует сам себя**: поколение 1 (собрано настоящим
+`korc`) собирает `korc.kor` в поколение 2, и оба поколения дают одинаковый
+вывод на всех тестах. Поддержаны `list<num>`, `list<str>`, `dict<str, num>`,
+индексы, методы и строковые функции.
 
 Настоящий `korc` собирает `selfhost/korc.kor`, затем этот компилятор переводит
 тестовые программы в C, clang — в исполняемый файл, а вывод сравнивается с
@@ -352,6 +357,11 @@ korc/
 | `io` | `read_numbers()` — числа по одному до пустой строки, `read_count()`, `read_number(i)`, `read_text()` |
 | `math` | `abs`, `min`, `max`, `clamp`, `gcd`, `pow_int` |
 | `sort` | `sort_desc(items)`, `is_sorted(items)` |
+| `strings` | `starts_with`, `ends_with`, `contains`, `index_of`, `count_of`, `replace_all`, `trim`, `pad_left`/`pad_right`, `reverse`, `substr`, `is_digit_text`, `is_number`, `char_at`, `lines` |
+| `collections` | `sum`, `product`, `min_of`/`max_of`, `average`, `contains_num`, `index_of_num`, `unique_num`, `reverse_nums`, `range_list`, `fill_list`, `contains_str`, `unique_str` |
+| `random` | `rng_new(seed)`, `rand_int`, `rand_unit`, `rand_bool`, `shuffle`, `shuffle_strs`, `pick`, `pick_str` — состояние передаётся явно |
+| `paths` | `path_join`, `path_base`, `path_dir`, `path_ext`, `path_stem`, `path_is_absolute`, `path_with_ext` |
+| `fmt` | `pad_int`, `pad_zero`, `human_bytes`, `duration_ms`, `percent`, `ratio` |
 
 ```
 add: math

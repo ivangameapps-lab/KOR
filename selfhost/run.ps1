@@ -1,6 +1,11 @@
-﻿# Собирает selfhost/korc.kor настоящим korc'ом и проверяет его на тестах:
-# каждый тест компилируется нашим компилятором в C (затем clang) и эталонным
-# korc; вывод программ сравнивается побайтно.
+﻿# Собирает selfhost/korc.kor настоящим korc'ом и проверяет его на тестах.
+#
+#   поколение 1 — korc.kor, собранный настоящим korc (Rust);
+#   поколение 2 — korc.kor, собранный самим собой (C -> clang).
+#
+# Каждый тест компилируется обоими поколениями и настоящим korc; вывод
+# сравнивается (переводы строк нормализуются: printf на Windows может писать
+# CRLF, korc — LF).
 $ErrorActionPreference = 'Stop'
 $selfhost = $PSScriptRoot
 $root = Split-Path -Parent $selfhost
@@ -23,35 +28,48 @@ if (-not (Test-Path $clang)) {
 $out = Join-Path $selfhost 'out'
 New-Item -ItemType Directory -Force $out | Out-Null
 
-Write-Host 'Сборка selfhost/korc.kor настоящим korc...'
+function Build-Compiler {
+    param([string]$Source, [string]$CFile, [string]$Exe)
+    & $Source $CFile 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "не удалось скомпилировать $Source" }
+    & $clang -O3 -Wno-parentheses-equality $CFile -o $Exe 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "clang не собрал $CFile" }
+}
+
+Write-Host 'Сборка поколения 1 (korc.kor настоящим korc)...'
 & $korc compile (Join-Path $selfhost 'korc.kor') 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'не удалось собрать korc.kor' }
-$self = Join-Path $selfhost 'korc.exe'
-if (-not (Test-Path $self)) { throw 'korc.exe не появился' }
+$gen1 = Join-Path $selfhost 'korc.exe'
+if (-not (Test-Path $gen1)) { throw 'korc.exe не появился' }
+
+Write-Host 'Сборка поколения 2 (korc.kor сам собой)...'
+$gen2c = Join-Path $out 'korc_gen2.c'
+$gen2 = Join-Path $out 'korc_gen2.exe'
+& $gen1 (Join-Path $selfhost 'korc.kor') $gen2c 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'поколение 1 не скомпилировало korc.kor' }
+& $clang -O3 -Wno-parentheses-equality $gen2c -o $gen2 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'clang не собрал поколение 2' }
+
+function Get-Output {
+    param([string]$Exe, [string]$Path, [string]$CFile, [string]$TxtFile)
+    & $Exe $Path $CFile 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $exe = [System.IO.Path]::ChangeExtension($CFile, '.exe')
+    & $clang -O3 -Wno-parentheses-equality $CFile -o $exe 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    Remove-Item $TxtFile -ErrorAction SilentlyContinue
+    $p = Start-Process -FilePath $exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $TxtFile
+    $text = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($TxtFile))
+    return $text.Replace("`r`n", "`n")
+}
 
 $failed = 0
 $total = 0
 foreach ($test in Get-ChildItem (Join-Path $selfhost 'tests') -Filter *.kor | Sort-Object Name) {
     $name = $test.BaseName
     $total = $total + 1
-    $c = Join-Path $out "$name.c"
-    $exe = Join-Path $out "$name.selfhost.exe"
-    $selfOut = Join-Path $out "$name.selfhost.txt"
-    $refOut = Join-Path $out "$name.ref.txt"
 
-    & $self $test.FullName $c 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "FAIL $name — компилятор selfhost"
-        $failed = $failed + 1
-        continue
-    }
-    & $clang -Wno-parentheses-equality $c -o $exe 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "FAIL $name — clang"
-        $failed = $failed + 1
-        continue
-    }
-
+    # эталон: настоящий korc
     & $korc compile $test.FullName 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "FAIL $name — эталонный korc"
@@ -59,26 +77,34 @@ foreach ($test in Get-ChildItem (Join-Path $selfhost 'tests') -Filter *.kor | So
         continue
     }
     $refExe = Join-Path $test.DirectoryName "$name.exe"
+    $refTxt = Join-Path $out "$name.ref.txt"
+    Remove-Item $refTxt -ErrorAction SilentlyContinue
+    Start-Process -FilePath $refExe -NoNewWindow -Wait -RedirectStandardOutput $refTxt | Out-Null
+    $reference = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($refTxt)).Replace("`r`n", "`n")
 
-    Remove-Item $selfOut, $refOut -ErrorAction SilentlyContinue
-    $p1 = Start-Process -FilePath $exe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $selfOut
-    $p2 = Start-Process -FilePath $refExe -NoNewWindow -Wait -PassThru -RedirectStandardOutput $refOut
+    $first = Get-Output $gen1 $test.FullName (Join-Path $out "$name.gen1.c") (Join-Path $out "$name.gen1.txt")
+    $second = Get-Output $gen2 $test.FullName (Join-Path $out "$name.gen2.c") (Join-Path $out "$name.gen2.txt")
 
-    # Сравниваем текст с нормализованными переводами строк: printf на Windows
-    # может писать CRLF, korc — LF, на смысл вывода это не влияет.
-    $a = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($selfOut)).Replace("`r`n", "`n")
-    $b = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($refOut)).Replace("`r`n", "`n")
-    $same = ($a -ceq $b)
-    if ($same) {
-        Write-Host "ok   $name ($($a.Length) символов вывода)"
-    } else {
-        Write-Host "FAIL $name — вывод отличается"
+    if ($null -eq $first -or $null -eq $second) {
+        Write-Host "FAIL $name — компилятор"
         $failed = $failed + 1
+        continue
     }
+    if ($first -cne $reference) {
+        Write-Host "FAIL $name — поколение 1 отличается от korc"
+        $failed = $failed + 1
+        continue
+    }
+    if ($second -cne $reference) {
+        Write-Host "FAIL $name — поколение 2 отличается от korc"
+        $failed = $failed + 1
+        continue
+    }
+    Write-Host "ok   $name (поколения 1 и 2, $($first.Length) символов)"
 }
 
 if ($failed -gt 0) {
     Write-Host "Провалено: $failed из $total"
     exit 1
 }
-Write-Host "Все тесты selfhost прошли: $total"
+Write-Host "Все тесты selfhost прошли: $total (два поколения)"

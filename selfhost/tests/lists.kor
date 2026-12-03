@@ -1,0 +1,41 @@
+﻿level_mem := auto
+
+fc sum(list<num>:items) -> num {
+    num:total = 0
+    num:i = 0
+    while i < len(items) {
+        total = total + items[i]
+        i = i + 1
+    }
+    return total
+}
+
+fc main() -> void {
+    list<num>:v = list<num>()
+    v.append(10)
+    v.append(20)
+    v.append(30)
+    v[1] = 25
+    print(len(v))
+    print(sum(v))
+
+    dict<str, num>:ages = dict<str, num>()
+    ages.set("ivan", 30)
+    ages.set("olga", 25)
+    print(ages.has("ivan"))
+    print(ages.has("petr"))
+    print(ages.get("olga"))
+
+    list<str>:words = list<str>()
+    words.append("a")
+    words.append("b")
+    words.append("c")
+    print(str_join(words, "-"))
+    print(words[1])
+
+    str:text = "hello"
+    print(str_slice(text, 1, 4))
+    print(str_char(text, 0))
+    print(to_num("42") + 1)
+    print(to_str(7) + "!")
+}

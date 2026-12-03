@@ -1676,6 +1676,160 @@ fn библиотека_sort() {
 }
 
 #[test]
+fn строки_склеиваются_в_цикле() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    str:w = ""
+    num:i = 0
+    while i < 3 {
+        w = w + "x" + "y"
+        i += 1
+    }
+    print(w)
+
+    str:r = ""
+    str:text = "a-b-c"
+    num:at = 0
+    num:found = str_find(text, "-")
+    while found >= 0 {
+        r = r + str_slice(text, at, found) + "+"
+        at = found + 1
+        found = str_find_from(text, "-", at)
+    }
+    print(r + str_slice(text, at, len(text)))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "xyxyxy\na+b+c\n", "{}", stderr);
+}
+
+#[test]
+fn сравнения_дробных() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    print(1.5 < 2.5)
+    print(2.5 <= 2.5)
+    print(3.0 > 1.0)
+    print(2.0 >= 2.5)
+    print(1.5 == 1.5)
+    print(1.5 != 2.5)
+    print(1 < 2.5)
+    print(2.5 > 2)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "true\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\ntrue\n",
+        "{}", stderr
+    );
+}
+
+#[test]
+fn библиотека_strings() {
+    let strings = stdlib("strings.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: strings\n\nfc main() -> void {\n    print(starts_with(\"kor\", \"ko\"))\n    print(ends_with(\"kor\", \"or\"))\n    print(contains(\"hello world\", \"lo w\"))\n    print(index_of(\"abcabc\", \"bc\"))\n    print(index_of(\"abc\", \"zz\"))\n    print(count_of(\"abab\", \"ab\"))\n    print(replace_all(\"a-b-c\", \"-\", \"+\"))\n    print(\"[\" + trim(\"  hi \\t\") + \"]\")\n    print(pad_left(\"7\", 3, \"0\"))\n    print(pad_right(\"7\", 3, \".\"))\n    print(reverse(\"abc\"))\n    print(substr(\"abcdef\", 2, 3))\n    print(is_digit_text(\"123\"))\n    print(is_number(\"-42\"))\n    print(\"[\" + char_at(\"abc\", 9) + \"]\")\n    print(lines(\"a\\nb\"))\n}\n",
+            ),
+            ("lib/strings.kor", strings.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(
+        stdout,
+        "true\ntrue\ntrue\n1\n-1\n2\na+b+c\n[hi]\n007\n7..\ncba\ncde\ntrue\ntrue\n[]\n[a, b]\n"
+    );
+}
+
+#[test]
+fn библиотека_collections() {
+    let collections = stdlib("collections.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: collections\n\nfc main() -> void {\n    list<num>:xs = list<num>()\n    xs.append(3)\n    xs.append(1)\n    xs.append(3)\n    xs.append(7)\n    print(sum(xs))\n    print(product(xs))\n    print(min_of(xs))\n    print(max_of(xs))\n    print(average(xs))\n    print(contains_num(xs, 3))\n    print(index_of_num(xs, 7))\n    print(count_num(xs, 3))\n    print(unique_num(xs))\n    reverse_nums(xs)\n    print(xs)\n    print(range_list(5))\n    print(fill_list(2, 9))\n    print(copy_nums(xs))\n}\n",
+            ),
+            ("lib/collections.kor", collections.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(
+        stdout,
+        "14\n63\n1\n7\n3.5\ntrue\n3\n2\n[3, 1, 7]\n[7, 3, 1, 3]\n[0, 1, 2, 3, 4]\n[9, 9]\n[7, 3, 1, 3]\n"
+    );
+}
+
+#[test]
+fn библиотека_random() {
+    let random = stdlib("random.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: random\nadd: collections\n\nfc main() -> void {\n    list<num>:rng = rng_new(42)\n    list<num>:rng2 = rng_new(42)\n    print(rand_int(rng, 1, 6) == rand_int(rng2, 1, 6))\n    print(rand_int(rng, 5, 5))\n    num:value = rand_int(rng, 1, 10)\n    print(value >= 1 and value <= 10)\n    list<num>:deck = range_list(10)\n    shuffle(deck, rng)\n    sort(deck)\n    print(deck)\n    print(rand_bool(rng) or true)\n    print(to_float(0) <= rand_unit(rng))\n}\n",
+            ),
+            ("lib/random.kor", random.as_str()),
+            ("lib/collections.kor", stdlib("collections.kor").as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(stdout, "true\n5\ntrue\n[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]\ntrue\ntrue\n");
+}
+
+#[test]
+fn библиотека_paths() {
+    let paths = stdlib("paths.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: paths\n\nfc main() -> void {\n    print(path_join(\"lib\", \"math.kor\"))\n    print(path_join(\"lib/\", \"math.kor\"))\n    print(path_base(\"C:\\\\tmp\\\\a.txt\"))\n    print(path_dir(\"C:\\\\tmp\\\\a.txt\"))\n    print(path_ext(\"a.tar.gz\"))\n    print(path_stem(\"a.tar.gz\"))\n    print(path_is_absolute(\"/x\"))\n    print(path_is_absolute(\"x/y\"))\n    print(path_with_ext(\"a.txt\", \"md\"))\n}\n",
+            ),
+            ("lib/paths.kor", paths.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(
+        stdout,
+        "lib/math.kor\nlib/math.kor\na.txt\nC:\\tmp\ngz\na.tar\ntrue\nfalse\na.md\n"
+    );
+}
+
+#[test]
+fn библиотека_fmt() {
+    let fmt = stdlib("fmt.kor");
+    let (stdout, _, _) = run_project(
+        &[
+            (
+                "main.kor",
+                "add: fmt\n\nfc main() -> void {\n    print(\"[\" + pad_int(7, 3) + \"]\")\n    print(pad_zero(-7, 4))\n    print(pad_zero(42, 4))\n    print(human_bytes(512))\n    print(human_bytes(1536))\n    print(duration_ms(340))\n    print(duration_ms(1250))\n    print(percent(1, 4))\n    print(ratio(1, 2))\n}\n",
+            ),
+            ("lib/fmt.kor", fmt.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(
+        stdout,
+        "[  7]\n-007\n0042\n512 B\n1.5 KB\n340 ms\n1.2 s\n25.0%\n0.5\n"
+    );
+}
+
+#[test]
 fn запас_памяти_списка() {
     let (stdout, _, _) = run(
         r#"
@@ -3439,6 +3593,60 @@ fn selfhost_компилятор_на_kor_собирает_программу() 
     assert_eq!(
         ours_text, reference_text,
         "вывод selfhost-компилятора отличается от korc"
+    );
+
+    // 5. Компилятор компилирует сам себя: поколение 2.
+    let self_c = directory.join("korc_self.c");
+    let self_exe = directory.join("korc_self.exe");
+    let status = std::process::Command::new(&compiler_exe)
+        .arg(&compiler_source)
+        .arg(&self_c)
+        .status()
+        .expect("не запустил self-компиляцию");
+    assert!(status.success(), "поколение 1 не скомпилировало korc.kor");
+    let built = std::process::Command::new(&toolchain.clang)
+        .arg("-O3")
+        .arg("-Wno-parentheses-equality")
+        .arg(&self_c)
+        .arg("-o")
+        .arg(&self_exe)
+        .output()
+        .expect("не запустил clang");
+    assert!(
+        built.status.success(),
+        "clang (поколение 2): {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+
+    // 6. Поколение 2 должно дать тот же вывод на той же программе.
+    let gen2_c = directory.join("program_gen2.c");
+    let gen2_exe = directory.join("program_gen2.exe");
+    let status = std::process::Command::new(&self_exe)
+        .arg(&test_source)
+        .arg(&gen2_c)
+        .status()
+        .expect("не запустил поколение 2");
+    assert!(status.success(), "поколение 2 не скомпилировало program.kor");
+    let built = std::process::Command::new(&toolchain.clang)
+        .arg("-O3")
+        .arg("-Wno-parentheses-equality")
+        .arg(&gen2_c)
+        .arg("-o")
+        .arg(&gen2_exe)
+        .output()
+        .expect("не запустил clang");
+    assert!(
+        built.status.success(),
+        "clang (программа поколения 2): {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let gen2 = std::process::Command::new(&gen2_exe)
+        .output()
+        .expect("не запустил программу поколения 2");
+    let gen2_text = String::from_utf8_lossy(&gen2.stdout).replace("\r\n", "\n");
+    assert_eq!(
+        gen2_text, reference_text,
+        "вывод программы, собранной поколением 2, отличается от korc"
     );
 }
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---

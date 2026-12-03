@@ -1,0 +1,91 @@
+// Псевдослучайные числа без глобального состояния: состояние живёт в
+// list<num> из одного элемента и передаётся в функции явно.
+// Стандартный модуль KOR. Подключение: add: random
+//
+// Алгоритм — xorshift64*: переполнение num (64 бита) заворачивается, этого
+// достаточно для игр, перемешивания и тестов. Криптостойкости нет.
+
+/// Новый генератор: состояние из зерна (0 заменяется на 1).
+fc rng_new(num:seed) -> list<num> {
+    list<num>:state = list<num>()
+    if seed == 0 {
+        seed = 1
+    }
+    state.append(seed)
+    return state
+}
+
+/// Следующее 64-битное число.
+fc rand_next(list<num>:state) -> num {
+    num:x = state[0]
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    state[0] = x
+    return x * 2685821657736338717
+}
+
+/// Неотрицательное число из генератора.
+fc rand_nonneg(list<num>:state) -> num {
+    num:value = rand_next(state)
+    return value & 9223372036854775807
+}
+
+/// Целое в диапазоне [low, high] включительно.
+fc rand_int(list<num>:state, num:low, num:high) -> num {
+    if high < low {
+        return low
+    }
+    num:span = high - low + 1
+    return low + rand_nonneg(state) % span
+}
+
+/// Дробное в [0, 1).
+fc rand_unit(list<num>:state) -> float {
+    return to_float(rand_nonneg(state) % 1000000) / 1000000.0
+}
+
+/// Случайный bool.
+fc rand_bool(list<num>:state) -> bool {
+    return rand_int(state, 0, 1) == 1
+}
+
+/// Перемешивает список чисел на месте (Фишер — Йетс).
+fc shuffle(list<num>:items, list<num>:state) -> void {
+    num:i = len(items) - 1
+    while i > 0 {
+        num:j = rand_int(state, 0, i)
+        num:tmp = items[i]
+        items[i] = items[j]
+        items[j] = tmp
+        i -= 1
+    }
+}
+
+/// Перемешивает список строк на месте.
+fc shuffle_strs(list<str>:items, list<num>:state) -> void {
+    num:i = len(items) - 1
+    while i > 0 {
+        num:j = rand_int(state, 0, i)
+        str:tmp = items[i]
+        items[i] = items[j]
+        items[j] = tmp
+        i -= 1
+    }
+}
+
+/// Случайный элемент списка чисел (пустой список даёт 0).
+fc pick(list<num>:items, list<num>:state) -> num {
+    if len(items) == 0 {
+        return 0
+    }
+    return items[rand_int(state, 0, len(items) - 1)]
+}
+
+/// Случайная строка из списка (пустой список даёт "").
+fc pick_str(list<str>:items, list<num>:state) -> str {
+    if len(items) == 0 {
+        return ""
+    }
+    return items[rand_int(state, 0, len(items) - 1)]
+}

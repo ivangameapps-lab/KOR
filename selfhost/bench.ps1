@@ -109,7 +109,7 @@ $rows = @()
 $rows += Bench-Program 'hello.kor' (Join-Path $selfhost 'tests\hello.kor') $true
 $rows += Bench-Program 'program.kor' (Join-Path $selfhost 'tests\program.kor') $true
 $rows += Bench-Program 'big.kor (300 функций)' $bigPath $true
-$rows += Bench-Program 'korc.kor (1110 строк)' (Join-Path $selfhost 'korc.kor') $false
+$rows += Bench-Program 'korc.kor (полный self-compile)' (Join-Path $selfhost 'korc.kor') $true
 
 $rows | Format-Table -AutoSize | Out-String | Write-Host
 Write-Host "Медиана по $Runs запускам, мс. Включает запуск процесса (~20-40 мс)."
