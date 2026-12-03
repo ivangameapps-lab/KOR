@@ -1,4 +1,6 @@
-// korc.kor — компилятор подмножества KOR, написанный на самом KOR.
+// korc.kor — self-hosted компилятор ПОДМНОЖЕСТВА KOR, написанный на самом KOR.
+// Это не компилятор всего языка: списков, словарей, структур, float, try/except,
+// for и прочего здесь нет (см. selfhost/README.md).
 //
 // Это шаг к self-hosting: фронтенд (лексер, парсер, генератор кода) целиком
 // на KOR, без новых синтаксических конструкций. Бэкенд на этом шаге — C:
@@ -1117,7 +1119,7 @@ fc gen_func(list<num>:ast, list<str>:ntext, num:fi, list<str>:fname, list<num>:f
 }
 
 fc gen_preamble(list<str>:out) -> void {
-    out.append("// сгенерировано korc.kor — компилятором KOR на KOR")
+    out.append("// сгенерировано korc.kor — компилятором подмножества KOR на KOR")
     out.append("#include <stdio.h>")
     out.append("#include <stdlib.h>")
     out.append("#include <string.h>")
