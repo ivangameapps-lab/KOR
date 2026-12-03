@@ -1,8 +1,0 @@
-Привет, KOR!
-язык KOR
-true
-false
-true
-true
-1
-3

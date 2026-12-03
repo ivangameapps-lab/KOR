@@ -25,3 +25,6 @@ bench/nums.txt
 bench/out*.txt
 bench/tools/corpus.txt
 bench/tools/metrics*.csv
+
+# Артефакты selfhost-сборки
+/selfhost/out/
