@@ -3289,6 +3289,24 @@ fn неизвестный_метод_структуры_ошибка() {
     );
     assert!(error.contains("нет метода nope"), "{}", error);
 }
+#[test]
+fn вызов_функции_модуля_по_имени() {
+    let main = "level_mem := auto\n\nadd: math\n\nfc main() -> void {\n    print(math::abs(-5))\n    print(math::gcd(12, 18))\n}\n";
+    let math = stdlib("math.kor");
+    let (stdout, stderr, code) = run_project(
+        &[("main.kor", main), ("lib/math.kor", math.as_str())],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "5\n6\n", "{}", stderr);
+}
+
+#[test]
+fn модуль_не_подключён_ошибка() {
+    let error = compile_error("fc main() -> void {\n    print(nope::f(1))\n}\n");
+    assert!(error.contains("Модуль nope не подключён"), "{}", error);
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

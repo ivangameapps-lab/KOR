@@ -50,6 +50,8 @@ pub struct Parser {
     struct_names: Vec<String>,
     /// Имена перечислений: по ним парсер узнаёт тип `Color` и `Color.Red`.
     enum_names: Vec<String>,
+    /// Подключённые модули (`add: math`) — для `math::abs(x)`.
+    modules: Vec<String>,
 }
 
 impl Parser {
@@ -60,6 +62,7 @@ impl Parser {
             file: file.to_string(),
             struct_names: Vec::new(),
             enum_names: Vec::new(),
+            modules: Vec::new(),
         }
     }
 
@@ -79,6 +82,18 @@ impl Parser {
 
     fn is_enum_name(&self, name: &str) -> bool {
         self.enum_names.iter().any(|known| known == name)
+    }
+
+    /// Имя модуля из пути `add:`: `lib/math.kor` -> `math`.
+    fn record_module(&mut self, path: &str) {
+        let file = path
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(path)
+            .trim_end_matches(".kor");
+        if !file.is_empty() && !self.modules.iter().any(|known| known == file) {
+            self.modules.push(file.to_string());
+        }
     }
 
     /// Заранее собирает имена структур, чтобы конструктор был известен
@@ -307,7 +322,9 @@ impl Parser {
             if token.ident() == Some("add")
                 && self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":")
             {
-                imports.push(self.parse_import()?);
+                let import = self.parse_import()?;
+                self.record_module(&import.path);
+                imports.push(import);
                 continue;
             }
             if matches!(token.keyword(), Some("while") | Some("for")) {
@@ -1597,6 +1614,26 @@ impl Parser {
             },
             Tok::Ident(name) => {
                 self.advance();
+                // `math::abs(x)` — вызов функции из подключённого модуля.
+                if self.current().op() == Some("::") {
+                    self.advance();
+                    let member = self.expect_ident()?;
+                    let member_name = member.ident().unwrap_or("").to_string();
+                    if !self.modules.iter().any(|known| known == name.as_str()) {
+                        return Err(self
+                            .error(format!("Модуль {} не подключён", name), &token)
+                            .expected(format!("add: {}", name))
+                            .received(name.clone())
+                            .hint("Подключи модуль в начале файла: add: math."));
+                    }
+                    if self.current().op() != Some("(") {
+                        return Err(self
+                            .error("После :: ожидается вызов функции", &member)
+                            .expected("имя_функции(")
+                            .hint("Пример: math::abs(x)."));
+                    }
+                    return self.parse_call(member_name, token.line);
+                }
                 if self.current().op() == Some("(") {
                     // Имя известной структуры со скобками — конструктор.
                     if self.is_struct_name(name) {

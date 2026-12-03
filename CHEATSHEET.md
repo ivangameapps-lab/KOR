@@ -10,6 +10,7 @@
 level_mem := auto  // ОБЯЗАТЕЛЬНО: auto — освобождать, manual — не освобождать
 
 add: net            // модуль из lib/net.kor
+add: math           // затем math::abs(x) — с именем модуля
 add: json
 add: threading_cores
 
