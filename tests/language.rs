@@ -748,6 +748,48 @@ fn примеры_компилируются() {
 }
 
 #[test]
+fn пример_трансформера_вперёд() {
+    let source = example("transformer_forward.kor");
+    let tensor = stdlib("tensor.kor");
+    let transformer = stdlib("transformer.kor");
+    let random = stdlib("random.kor");
+    let fmt = stdlib("fmt.kor");
+    let (stdout, stderr, code) = run_project(
+        &[
+            ("main.kor", source.as_str()),
+            ("lib/tensor.kor", tensor.as_str()),
+            ("lib/transformer.kor", transformer.as_str()),
+            ("lib/random.kor", random.as_str()),
+            ("lib/fmt.kor", fmt.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout.matches("true").count(), 8, "{}", stdout);
+    assert!(stdout.contains("tokens=4 dim=4 heads=2"), "{}", stdout);
+}
+
+#[test]
+fn пример_нейросети_учится() {
+    let source = example("nn_and.kor");
+    let tensor = stdlib("tensor.kor");
+    let nn = stdlib("nn.kor");
+    let (stdout, stderr, code) = run_project(
+        &[
+            ("main.kor", source.as_str()),
+            ("lib/tensor.kor", tensor.as_str()),
+            ("lib/nn.kor", nn.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert!(stdout.contains("accuracy = 1"), "{}", stdout);
+    assert!(stdout.contains("true"), "{}", stdout);
+}
+
+#[test]
 fn пример_тензоров_учится() {
     let source = example("tensor_demo.kor");
     let tensor = stdlib("tensor.kor");

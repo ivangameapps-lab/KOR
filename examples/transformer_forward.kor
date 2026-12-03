@@ -1,0 +1,109 @@
+// Прямой проход трансформер-блока на KOR: QKV, multi-head attention,
+// causal-маска, dropout, LayerNorm, FFN с ReLU и остаточные связи.
+// Запуск из корня проекта: korc run examples/transformer_forward.kor
+//
+// Это inference с фиксированными параметрами. Обучение (backprop через
+// attention) требует autograd-графа — следующий шаг.
+
+level_mem := auto
+
+add: tensor
+add: transformer
+add: fmt
+
+/// Небольшие фиксированные «веса» из формулы — без random, чтобы демо было
+/// воспроизводимым.
+fc weights(num:count, num:seed) -> list<float> {
+    list<float>:result = t_zeros(count)
+    num:i = 0
+    while i < count {
+        num:raw = (i * 37 + seed * 101) % 23
+        result[i] = (to_float(raw) - 11.0) * 0.05
+        i += 1
+    }
+    return result
+}
+
+fc abs_value(float:value) -> float {
+    if value < 0.0 {
+        return 0.0 - value
+    }
+    return value
+}
+
+fc main() -> void {
+    num:length = 4
+    num:dim = 4
+    num:heads = 2
+    num:hidden = 8
+
+    list<num>:tokens = list<num>()
+    tokens.append(0)
+    tokens.append(1)
+    tokens.append(2)
+    tokens.append(3)
+
+    list<float>:table = weights(length * dim, 1)
+    list<float>:positions = weights(length * dim, 2)
+    list<float>:x = t_add(tr_embedding(tokens, table, dim), tr_positional(length, dim, positions))
+
+    list<float>:wq = weights(dim * dim, 3)
+    list<float>:wk = weights(dim * dim, 4)
+    list<float>:wv = weights(dim * dim, 5)
+    list<float>:wo = weights(dim * dim, 6)
+    list<float>:w1 = weights(dim * hidden, 7)
+    list<float>:b1 = weights(hidden, 8)
+    list<float>:w2 = weights(hidden * dim, 9)
+    list<float>:b2 = weights(dim, 10)
+    list<float>:gamma1 = t_fill(dim, 1.0)
+    list<float>:beta1 = t_zeros(dim)
+    list<float>:gamma2 = t_fill(dim, 1.0)
+    list<float>:beta2 = t_zeros(dim)
+
+    list<num>:rng = rng_new(7)
+    list<float>:output = tr_block(x, length, dim, wq, wk, wv, wo, gamma1, beta1, w1, b1, hidden, w2, b2, gamma2, beta2, heads, 0, 0.0, rng)
+    print(len(output) == length * dim)
+
+    float:peak = 0.0
+    num:i = 0
+    while i < len(output) {
+        float:value = abs_value(output[i])
+        if value > peak {
+            peak = value
+        }
+        i += 1
+    }
+    print(peak < 1000.0)
+    print(peak > 0.0)
+
+    // Веса внимания нормированы построчно.
+    list<float>:q = tr_project(x, length, dim, wq)
+    list<float>:k = tr_project(x, length, dim, wk)
+    list<float>:scores = tr_scores(q, k, length, dim)
+    list<float>:attention = tr_softmax_rows(scores, length)
+    list<float>:row0 = t_zeros(length)
+    num:j = 0
+    while j < length {
+        row0[j] = attention[j]
+        j += 1
+    }
+    float:row_sum = t_sum(row0)
+    print(row_sum > 0.99 and row_sum < 1.01)
+
+    // Causal-маска: будущее выключено, диагональ остаётся.
+    list<float>:masked = tr_causal_mask(scores, length)
+    print(masked[1] < 0.0 - 1000000.0)
+    print(masked[0] > 0.0 - 1000000.0)
+
+    // Dropout меняет выход (детерминированно при том же зерне).
+    list<num>:rng2 = rng_new(7)
+    list<float>:dropped = tr_block(x, length, dim, wq, wk, wv, wo, gamma1, beta1, w1, b1, hidden, w2, b2, gamma2, beta2, heads, 0, 0.5, rng2)
+    print(t_l1(output, dropped) > 0.0)
+
+    // QKV-проекции различаются.
+    list<float>:v = tr_project(x, length, dim, wv)
+    print(t_l1(q, v) > 0.0)
+
+    // Сводка.
+    print("tokens=" + to_str(len(tokens)) + " dim=" + to_str(dim) + " heads=" + to_str(heads))
+}

@@ -1,0 +1,103 @@
+// Обучение линейного классификатора (логистическая регрессия) на KOR:
+// softmax + кросс-энтропия + SGD, всё на lib/nn.kor и lib/tensor.kor.
+// Задача — логическое И: класс 1 только у (1, 1).
+//
+// Запуск из корня проекта: korc run examples/nn_and.kor
+
+level_mem := auto
+
+add: tensor
+add: nn
+
+fc main() -> void {
+    // Четыре примера, два признака.
+    list<float>:xs = t_zeros(8)
+    xs[0] = 0.0
+    xs[1] = 0.0
+    xs[2] = 0.0
+    xs[3] = 1.0
+    xs[4] = 1.0
+    xs[5] = 0.0
+    xs[6] = 1.0
+    xs[7] = 1.0
+
+    list<num>:labels = list<num>()
+    labels.append(0)
+    labels.append(0)
+    labels.append(0)
+    labels.append(1)
+
+    // Веса 2x2 и смещение на 2 класса.
+    list<float>:weights = t_zeros(4)
+    list<float>:bias = t_zeros(2)
+
+    float:learning_rate = 0.5
+    num:epochs = 1000
+    num:epoch = 0
+    float:last_loss = 1.0
+    while epoch < epochs {
+        list<float>:grad_weights = t_zeros(4)
+        list<float>:grad_bias = t_zeros(2)
+        last_loss = 0.0
+
+        num:i = 0
+        while i < 4 {
+            list<float>:input = t_zeros(2)
+            input[0] = xs[i * 2]
+            input[1] = xs[i * 2 + 1]
+
+            list<float>:logits = nn_linear(weights, 2, 2, input, bias)
+            list<float>:probabilities = nn_softmax(logits)
+            last_loss = last_loss + nn_cross_entropy(probabilities, labels[i])
+
+            list<float>:delta = nn_softmax_grad(probabilities, labels[i])
+            list<float>:outer = t_outer(delta, input)
+            num:k = 0
+            while k < 4 {
+                grad_weights[k] = grad_weights[k] + outer[k]
+                k += 1
+            }
+            k = 0
+            while k < 2 {
+                grad_bias[k] = grad_bias[k] + delta[k]
+                k += 1
+            }
+            i += 1
+        }
+
+        num:k = 0
+        while k < 4 {
+            grad_weights[k] = grad_weights[k] / 4.0
+            k += 1
+        }
+        k = 0
+        while k < 2 {
+            grad_bias[k] = grad_bias[k] / 4.0
+            k += 1
+        }
+        nn_sgd(weights, grad_weights, learning_rate)
+        nn_sgd(bias, grad_bias, learning_rate)
+        last_loss = last_loss / 4.0
+        epoch += 1
+    }
+
+    // Вероятности на всех примерах и точность.
+    list<float>:all = t_zeros(8)
+    num:i = 0
+    while i < 4 {
+        list<float>:input = t_zeros(2)
+        input[0] = xs[i * 2]
+        input[1] = xs[i * 2 + 1]
+        list<float>:logits = nn_linear(weights, 2, 2, input, bias)
+        list<float>:probabilities = nn_softmax(logits)
+        all[i * 2] = probabilities[0]
+        all[i * 2 + 1] = probabilities[1]
+        i += 1
+    }
+
+    float:accuracy = nn_accuracy(all, labels, 2)
+    print("loss = " + to_str(last_loss))
+    print("accuracy = " + to_str(accuracy))
+    print(accuracy > 0.99)
+    print(last_loss < 0.05)
+}

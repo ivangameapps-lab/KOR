@@ -1,0 +1,232 @@
+// Трансформер-блок «самая база»: эмбеддинги, QKV, multi-head attention,
+// causal-маска, dropout, LayerNorm, FFN с ReLU и остаточные связи.
+// Подключение: add: transformer (tensor и random подтянутся сами)
+//
+// Всё — прямой проход (inference). Обучение требует autograd-графа; пока
+// параметры обновляются вручную, как в examples/nn_and.kor.
+
+add: tensor
+add: random
+
+/// Таблица эмбеддингов токенов: (len x dim) из таблицы (vocab x dim).
+fc tr_embedding(list<num>:tokens, list<float>:table, num:dim) -> list<float> {
+    list<float>:result = t_zeros(len(tokens) * dim)
+    num:token = 0
+    while token < len(tokens) {
+        num:base = tokens[token] * dim
+        num:j = 0
+        while j < dim {
+            result[token * dim + j] = table[base + j]
+            j += 1
+        }
+        token += 1
+    }
+    return result
+}
+
+/// Позиционная таблица (len x dim): в демо фиксированная, обучаемая — позже.
+fc tr_positional(num:length, num:dim, list<float>:table) -> list<float> {
+    list<float>:result = t_zeros(length * dim)
+    num:position = 0
+    while position < length {
+        num:j = 0
+        while j < dim {
+            result[position * dim + j] = table[position * dim + j]
+            j += 1
+        }
+        position += 1
+    }
+    return result
+}
+
+/// Проекция: (len x dim) умножить на (dim x dim).
+fc tr_project(list<float>:x, num:length, num:dim, list<float>:weights) -> list<float> {
+    return t_matmul(x, length, dim, weights, dim, dim)
+}
+
+/// Сырые оценки внимания: Q * K^T / sqrt(head_dim), размер (len x len).
+fc tr_scores(list<float>:q, list<float>:k, num:length, num:dim) -> list<float> {
+    list<float>:transposed = t_transpose(k, length, dim)
+    list<float>:scores = t_matmul(q, length, dim, transposed, dim, length)
+    float:scale = 1.0 / t_sqrt(to_float(dim))
+    return t_scale(scores, scale)
+}
+
+/// Причинная маска для decoder: верхний треугольник выключается.
+fc tr_causal_mask(list<float>:scores, num:length) -> list<float> {
+    list<float>:result = t_copy(scores)
+    num:row = 0
+    while row < length {
+        num:column = row + 1
+        while column < length {
+            result[row * length + column] = 0.0 - 1000000000.0
+            column += 1
+        }
+        row += 1
+    }
+    return result
+}
+
+/// Softmax построчно для матрицы (len x len).
+fc tr_softmax_rows(list<float>:scores, num:length) -> list<float> {
+    list<float>:result = t_zeros(length * length)
+    num:row = 0
+    while row < length {
+        list<float>:values = t_zeros(length)
+        num:j = 0
+        while j < length {
+            values[j] = scores[row * length + j]
+            j += 1
+        }
+        list<float>:probabilities = t_softmax(values)
+        j = 0
+        while j < length {
+            result[row * length + j] = probabilities[j]
+            j += 1
+        }
+        row += 1
+    }
+    return result
+}
+
+/// Срез головы: колонки [head*head_dim, ...) из (len x dim).
+fc tr_head_slice(list<float>:x, num:length, num:dim, num:head, num:head_dim) -> list<float> {
+    list<float>:result = t_zeros(length * head_dim)
+    num:row = 0
+    while row < length {
+        num:j = 0
+        while j < head_dim {
+            result[row * head_dim + j] = x[row * dim + head * head_dim + j]
+            j += 1
+        }
+        row += 1
+    }
+    return result
+}
+
+/// Записать голову обратно в общий буфер (len x dim).
+fc tr_write_head(list<float>:target, num:length, num:dim, num:head, num:head_dim, list<float>:values) -> void {
+    num:row = 0
+    while row < length {
+        num:j = 0
+        while j < head_dim {
+            target[row * dim + head * head_dim + j] = values[row * head_dim + j]
+            j += 1
+        }
+        row += 1
+    }
+}
+
+/// Inverted dropout: с вероятностью rate элемент обнуляется, остальные делятся на 1-rate.
+fc tr_dropout(list<float>:values, float:rate, list<num>:rng) -> list<float> {
+    list<float>:result = t_zeros(len(values))
+    float:keep = 1.0 - rate
+    if keep <= 0.0 {
+        return result
+    }
+    num:i = 0
+    while i < len(values) {
+        if rand_unit(rng) < rate {
+            result[i] = 0.0
+        } else {
+            result[i] = values[i] / keep
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Multi-head self-attention: QKV-проекции, головы, softmax, dropout, выходная проекция.
+fc tr_attention(list<float>:x, num:length, num:dim, list<float>:wq, list<float>:wk, list<float>:wv,
+                list<float>:wo, num:heads, num:causal, float:rate, list<num>:rng) -> list<float> {
+    list<float>:q = tr_project(x, length, dim, wq)
+    list<float>:k = tr_project(x, length, dim, wk)
+    list<float>:v = tr_project(x, length, dim, wv)
+    num:head_dim = dim / heads
+    list<float>:combined = t_zeros(length * dim)
+    num:head = 0
+    while head < heads {
+        list<float>:qh = tr_head_slice(q, length, dim, head, head_dim)
+        list<float>:kh = tr_head_slice(k, length, dim, head, head_dim)
+        list<float>:vh = tr_head_slice(v, length, dim, head, head_dim)
+        list<float>:scores = tr_scores(qh, kh, length, head_dim)
+        if causal == 1 {
+            scores = tr_causal_mask(scores, length)
+        }
+        list<float>:weights = tr_softmax_rows(scores, length)
+        if rate > 0.0 {
+            weights = tr_dropout(weights, rate, rng)
+        }
+        list<float>:head_out = t_matmul(weights, length, length, vh, length, head_dim)
+        tr_write_head(combined, length, dim, head, head_dim, head_out)
+        head += 1
+    }
+    return tr_project(combined, length, dim, wo)
+}
+
+/// LayerNorm построчно для матрицы (len x dim).
+fc tr_layernorm_rows(list<float>:x, num:length, num:dim, list<float>:gamma, list<float>:beta, float:eps) -> list<float> {
+    list<float>:result = t_zeros(length * dim)
+    num:row = 0
+    while row < length {
+        list<float>:values = t_zeros(dim)
+        num:j = 0
+        while j < dim {
+            values[j] = x[row * dim + j]
+            j += 1
+        }
+        list<float>:normalized = t_layer_norm(values, gamma, beta, eps)
+        j = 0
+        while j < dim {
+            result[row * dim + j] = normalized[j]
+            j += 1
+        }
+        row += 1
+    }
+    return result
+}
+
+/// FFN: (len x dim) -> (len x hidden) -> ReLU -> (len x dim), со смещениями.
+fc tr_ffn(list<float>:x, num:length, num:dim, list<float>:w1, list<float>:b1, num:hidden,
+          list<float>:w2, list<float>:b2) -> list<float> {
+    list<float>:expanded = t_matmul(x, length, dim, w1, dim, hidden)
+    num:row = 0
+    while row < length {
+        num:j = 0
+        while j < hidden {
+            expanded[row * hidden + j] = expanded[row * hidden + j] + b1[j]
+            j += 1
+        }
+        row += 1
+    }
+    list<float>:activated = t_relu(expanded)
+    list<float>:projected = t_matmul(activated, length, hidden, w2, hidden, dim)
+    row = 0
+    while row < length {
+        num:j = 0
+        while j < dim {
+            projected[row * dim + j] = projected[row * dim + j] + b2[j]
+            j += 1
+        }
+        row += 1
+    }
+    return projected
+}
+
+/// Остаточная связь: поэлементная сумма.
+fc tr_residual(list<float>:a, list<float>:b) -> list<float> {
+    return t_add(a, b)
+}
+
+/// Один блок трансформера: attention + residual + LN, FFN + residual + LN.
+fc tr_block(list<float>:x, num:length, num:dim, list<float>:wq, list<float>:wk, list<float>:wv,
+            list<float>:wo, list<float>:gamma1, list<float>:beta1, list<float>:w1, list<float>:b1,
+            num:hidden, list<float>:w2, list<float>:b2, list<float>:gamma2, list<float>:beta2,
+            num:heads, num:causal, float:rate, list<num>:rng) -> list<float> {
+    list<float>:attended = tr_attention(x, length, dim, wq, wk, wv, wo, heads, causal, rate, rng)
+    list<float>:residual1 = tr_residual(x, attended)
+    list<float>:normed1 = tr_layernorm_rows(residual1, length, dim, gamma1, beta1, 0.00001)
+    list<float>:fed = tr_ffn(normed1, length, dim, w1, b1, hidden, w2, b2)
+    list<float>:residual2 = tr_residual(normed1, fed)
+    return tr_layernorm_rows(residual2, length, dim, gamma2, beta2, 0.00001)
+}

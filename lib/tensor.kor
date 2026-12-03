@@ -372,6 +372,55 @@ fc t_cross_entropy(list<float>:probabilities, num:label) -> float {
     return 0.0 - t_log(probabilities[label])
 }
 
+/// Квадратный корень методом Ньютона (встроенного sqrt в KOR нет).
+fc t_sqrt(float:x) -> float {
+    if x <= 0.0 {
+        return 0.0
+    }
+    float:value = x
+    num:i = 0
+    while i < 40 {
+        value = 0.5 * (value + x / value)
+        i += 1
+    }
+    return value
+}
+
+/// Дисперсия значений.
+fc t_variance(list<float>:values) -> float {
+    if len(values) == 0 {
+        return 0.0
+    }
+    float:mean = t_mean(values)
+    float:total = 0.0
+    num:i = 0
+    while i < len(values) {
+        float:difference = values[i] - mean
+        total = total + difference * difference
+        i += 1
+    }
+    return total / to_float(len(values))
+}
+
+/// Нормализация слоя: (x - mean) / sqrt(var + eps) * gamma + beta.
+fc t_layer_norm(list<float>:values, list<float>:gamma, list<float>:beta, float:eps) -> list<float> {
+    list<float>:result = t_zeros(len(values))
+    if len(values) == 0 {
+        return result
+    }
+    float:mean = t_mean(values)
+    float:denominator = t_sqrt(t_variance(values) + eps)
+    if denominator == 0.0 {
+        denominator = 1.0
+    }
+    num:i = 0
+    while i < len(values) {
+        result[i] = (values[i] - mean) / denominator * gamma[i] + beta[i]
+        i += 1
+    }
+    return result
+}
+
 /// Сумма абсолютных разностей — удобно для проверок.
 fc t_l1(list<float>:a, list<float>:b) -> float {
     float:total = 0.0

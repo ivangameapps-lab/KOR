@@ -1,0 +1,94 @@
+// Нейросетевые кирпичики поверх tensor.kor: линейный слой, softmax,
+// кросс-энтропия, SGD, точность. Подключение: add: nn (tensor подтянется сам)
+//
+// API намеренно «функциональный», как у torch в режиме eager без autograd:
+// прямой проход и градиенты считаются явными вызовами. Autograd-граф — дело
+// следующего шага; пока слой = матрица весов + смещение, шаг = nn_sgd.
+
+add: tensor
+
+/// Логиты линейного слоя: out = W * x + b.
+/// weights — плоская матрица rows x cols, bias — вектор длины rows.
+fc nn_linear(list<float>:weights, num:rows, num:cols, list<float>:input, list<float>:bias) -> list<float> {
+    list<float>:result = t_matvec(weights, rows, cols, input)
+    num:i = 0
+    while i < rows {
+        result[i] = result[i] + bias[i]
+        i += 1
+    }
+    return result
+}
+
+/// Вероятности softmax от логитов.
+fc nn_softmax(list<float>:logits) -> list<float> {
+    return t_softmax(logits)
+}
+
+/// Кросс-энтропия одного примера: -log(p[label]).
+fc nn_cross_entropy(list<float>:probabilities, num:label) -> float {
+    return t_cross_entropy(probabilities, label)
+}
+
+/// Градиент softmax+кросс-энтропии по логитам: probs - onehot(label).
+fc nn_softmax_grad(list<float>:probabilities, num:label) -> list<float> {
+    list<float>:gradient = t_copy(probabilities)
+    if label >= 0 and label < len(gradient) {
+        gradient[label] = gradient[label] - 1.0
+    }
+    return gradient
+}
+
+/// Шаг SGD на месте: weights = weights - lr * gradient.
+fc nn_sgd(list<float>:weights, list<float>:gradient, float:learning_rate) -> void {
+    num:i = 0
+    while i < len(weights) {
+        weights[i] = weights[i] - learning_rate * gradient[i]
+        i += 1
+    }
+}
+
+/// Точность классификатора: probabilities — плоский count x classes.
+fc nn_accuracy(list<float>:probabilities, list<num>:labels, num:classes) -> float {
+    if len(labels) == 0 {
+        return 0.0
+    }
+    num:correct = 0
+    num:i = 0
+    while i < len(labels) {
+        num:best = 0
+        num:j = 1
+        while j < classes {
+            if probabilities[i * classes + j] > probabilities[i * classes + best] {
+                best = j
+            }
+            j += 1
+        }
+        if best == labels[i] {
+            correct += 1
+        }
+        i += 1
+    }
+    return to_float(correct) / to_float(len(labels))
+}
+
+/// Средняя потеря по батчу (плоские вероятности count x classes).
+fc nn_mean_loss(list<float>:probabilities, list<num>:labels, num:classes) -> float {
+    if len(labels) == 0 {
+        return 0.0
+    }
+    float:total = 0.0
+    num:i = 0
+    while i < len(labels) {
+        float:loss = 0.0
+        num:j = 0
+        while j < classes {
+            if j == labels[i] {
+                loss = 0.0 - t_log(probabilities[i * classes + j])
+            }
+            j += 1
+        }
+        total = total + loss
+        i += 1
+    }
+    return total / to_float(len(labels))
+}
