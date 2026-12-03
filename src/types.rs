@@ -14,6 +14,10 @@ pub enum Type {
     U64,
     /// Перечисление: `enum Color { Red Green Blue }`, значение — индекс.
     Enum(String),
+    /// Функция: параметры и возвращаемый тип. Значение — указатель на код.
+    Func(Vec<Type>, Box<Type>),
+    /// `fn` в объявлении переменной: сигнатура выводится из значения.
+    FuncAny,
     /// Беззнаковое 8-битное: байт.
     U8,
     /// Знаковое 8-битное.
@@ -54,6 +58,11 @@ impl Type {
         match self {
             Type::Num => "num".to_string(),
             Type::Enum(name) => name.clone(),
+            Type::Func(params, ret) => {
+                let types: Vec<String> = params.iter().map(|ty| ty.name()).collect();
+                format!("fn({}) -> {}", types.join(", "), ret.name())
+            }
+            Type::FuncAny => "fn".to_string(),
             Type::U64 => "u64".to_string(),
             Type::U8 => "u8".to_string(),
             Type::I8 => "i8".to_string(),
@@ -235,7 +244,7 @@ pub fn from_keyword(word: &str) -> Option<Type> {
 pub fn is_type_keyword(word: &str) -> bool {
     matches!(
         word,
-        "num" | "u64" | "u8" | "i8" | "u16" | "u32" | "i32" | "usize" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
+        "num" | "u64" | "u8" | "i8" | "u16" | "u32" | "i32" | "usize" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict" | "fn"
     )
 }
 

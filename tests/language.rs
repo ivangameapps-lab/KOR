@@ -3307,6 +3307,63 @@ fn модуль_не_подключён_ошибка() {
     let error = compile_error("fc main() -> void {\n    print(nope::f(1))\n}\n");
     assert!(error.contains("Модуль nope не подключён"), "{}", error);
 }
+#[test]
+fn лямбды_и_функции_как_значения() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc twice(num:x) -> num {
+    return x * 2
+}
+
+fc main() -> void {
+    fn:sq = lambda(num:x) -> num { return x * x }
+    print(sq(5))
+
+    fn:g = twice
+    print(g(21))
+
+    fn:h = sq
+    print(h(3))
+
+    fn:add = lambda(num:a, num:b) -> num { return a + b }
+    print(add(2, 3))
+
+    fn:make = lambda(num:x) -> str { return "v" + to_str(x) }
+    print(make(3))
+
+    fn:say = lambda(str:s) -> void { print("hi " + s) }
+    say("kor")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "25\n42\n9\n5\nv3\nhi kor\n", "{}", stderr);
+}
+
+#[test]
+fn лямбда_не_захватывает_переменные() {
+    let error = compile_error(
+        "fc main() -> void {\n    num:outer = 5\n    fn:bad = lambda(num:x) -> num { return x + outer }\n    print(bad(1))\n}\n",
+    );
+    assert!(error.contains("не захватывает"), "{}", error);
+}
+
+#[test]
+fn несовпадение_сигнатуры_лямбды_ошибка() {
+    let error = compile_error(
+        "fc main() -> void {\n    fn:f = lambda(num:x) -> num { return x }\n    f = lambda(num:a, num:b) -> num { return a + b }\n}\n",
+    );
+    assert!(error.contains("Тип функции не совпадает"), "{}", error);
+}
+
+#[test]
+fn fn_параметр_не_поддерживается() {
+    let error = compile_error(
+        "fc apply(fn:f, num:x) -> num {\n    return 1\n}\n\nfc main() -> void {\n    print(apply(1, 2))\n}\n",
+    );
+    assert!(error.contains("Параметры-функции пока не поддерживаются"), "{}", error);
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

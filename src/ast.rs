@@ -306,6 +306,13 @@ pub enum Expr {
         args: Vec<Expr>,
         line: usize,
     },
+    /// `lambda(num:x) -> num { ... }` — функция без захвата.
+    Lambda {
+        params: Vec<Param>,
+        return_type: Type,
+        body: Block,
+        line: usize,
+    },
     /// `условие ? так : иначе`
     Ternary {
         condition: Box<Expr>,
@@ -334,6 +341,7 @@ impl Expr {
             | Expr::MethodCall { line, .. }
             | Expr::Field { line, .. }
             | Expr::StructNew { line, .. }
+            | Expr::Lambda { line, .. }
             | Expr::Ternary { line, .. }
             | Expr::Input { line } => *line,
         }

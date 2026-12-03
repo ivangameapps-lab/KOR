@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use crate::ast::{BinOp, Block, Expr, FuncDecl, Program, Stmt, UnOp};
+use crate::ast::{BinOp, Block, Expr, FuncDecl, Param, Program, Stmt, UnOp};
 use crate::errors::{ErrorKind, KorError};
 use crate::lexer::UNITS;
 use crate::runtime::{runtime_module, Target};
@@ -47,6 +47,7 @@ fn ir_type(ty: &Type) -> String {
         // Пользовательская структура — именованный тип LLVM, лежит локально.
         Type::Struct(name) => format!("%struct.{}", name),
         Type::Enum(_) => "i64".to_string(),
+        Type::Func(_, _) | Type::FuncAny => "ptr".to_string(),
         Type::Void => "void".to_string(),
     }
 }
@@ -150,6 +151,10 @@ pub struct Emitter<'a> {
     escaped: HashSet<String>,
     /// Перечисления: имя → варианты в порядке объявления.
     enums: HashMap<String, Vec<String>>,
+    /// Счётчик лямбд: уникальные имена функций.
+    lambda_counter: usize,
+    /// Сейчас генерируется тело лямбды: внешние переменные не видны.
+    in_lambda: bool,
     /// Целевая платформа: на Windows у `_setjmp` второй аргумент — адрес кадра.
     target: Target,
     /// Сколько try-обработчиков активно на текущем пути исполнения.
@@ -193,6 +198,8 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
             .map(|declaration| (declaration.name.clone(), declaration.variants.clone()))
             .collect(),
         handler_depth: 0,
+        lambda_counter: 0,
+        in_lambda: false,
         manual: program.mem_level.as_deref() == Some("manual"),
         declared_refs: Vec::new(),
     };
@@ -556,6 +563,22 @@ impl<'a> Emitter<'a> {
                 .hint("Добавь return в конце функции и во всех ветках, где нужен результат."));
         }
 
+        for parameter in &declaration.params {
+            if parameter.ty == Type::FuncAny {
+                return Err(self
+                    .error(
+                        ErrorKind::Type,
+                        format!(
+                            "Параметр {} — функция без сигнатуры (fn)",
+                            parameter.name
+                        ),
+                        parameter.line,
+                    )
+                    .expected("num | float | str | bool | none | ptr | list | dict")
+                    .received("fn")
+                    .hint("Параметры-функции пока не поддерживаются: вызови лямбду напрямую."));
+            }
+        }
         let is_main = declaration.name == "main";
         if is_main && !declaration.params.is_empty() {
             return Err(self
@@ -896,7 +919,80 @@ impl<'a> Emitter<'a> {
                 constant,
                 line,
             } => {
-                let ty = ty.clone();
+                // `fn:f = lambda(...)` — сигнатура выводится из значения.
+                let ty = if *ty == Type::FuncAny {
+                    match value {
+                        Expr::Lambda {
+                            params,
+                            return_type,
+                            ..
+                        } => Type::Func(
+                            params
+                                .iter()
+                                .map(|parameter| parameter.ty.clone())
+                                .collect(),
+                            Box::new(return_type.clone()),
+                        ),
+                        Expr::Var { name: function, .. } => {
+                            if let Ok(existing) = self.lookup(function, *line) {
+                                match existing.ty {
+                                    Type::Func(params, ret) => Type::Func(params, ret),
+                                    other => {
+                                        return Err(self
+                                            .error(
+                                                ErrorKind::Type,
+                                                format!(
+                                                    "{} — не функция, а {}",
+                                                    function,
+                                                    other.name()
+                                                ),
+                                                *line,
+                                            )
+                                            .expected("функция")
+                                            .received(other.name()))
+                                    }
+                                }
+                            } else {
+                                match self.signatures.get(function) {
+                                    Some(signature) => Type::Func(
+                                        signature
+                                            .params
+                                            .iter()
+                                            .map(|(_, ty)| ty.clone())
+                                            .collect(),
+                                        Box::new(signature.return_type.clone()),
+                                    ),
+                                    None => {
+                                        return Err(self
+                                            .error(
+                                                ErrorKind::Compile,
+                                                format!(
+                                                    "fn требует лямбду или имя функции, а не {}",
+                                                    function
+                                                ),
+                                                *line,
+                                            )
+                                            .expected("lambda(...) или имя функции")
+                                            .received(function.clone())
+                                            .hint("Пример: fn:twice = lambda(num:x) -> num { return x * 2 }"))
+                                    }
+                                }
+                            }
+                        }
+                        other => {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Compile,
+                                    "fn принимает только лямбду или имя функции",
+                                    other.line(),
+                                )
+                                .expected("lambda(...) или имя функции")
+                                .received("выражение"));
+                        }
+                    }
+                } else {
+                    ty.clone()
+                };
                 // Структура должна быть объявлена: иначе alloca ссылалась бы
                 // на несуществующий тип LLVM.
                 if let Type::Struct(struct_name) = &ty {
@@ -957,6 +1053,12 @@ impl<'a> Emitter<'a> {
                         )
                         .variable(name)
                         .hint("Убери const при объявлении, если значение должно меняться."));
+                }
+                if matches!(local.ty, Type::Func(_, _)) {
+                    let expected = local.ty.clone();
+                    let value = self.emit_function_value(value, &expected, *line)?;
+                    self.line(&format!("store ptr {}, ptr %{}", value.code, local.slot));
+                    return Ok(false);
                 }
                 // `text = text + ...` — дописываем на месте, без retain левого.
                 if local.ty == Type::Str {
@@ -1692,6 +1794,15 @@ impl<'a> Emitter<'a> {
                         Type::Enum(name) => {
                             let label = self.enum_label(&name, &value.code);
                             self.line(&format!("call void @kor_print_str(ptr {})", label));
+                        }
+                        Type::Func(_, _) | Type::FuncAny => {
+                            return Err(self
+                                .error(
+                                    ErrorKind::Type,
+                                    "Функцию нельзя напечатать",
+                                    argument.line(),
+                                )
+                                .hint("Вызови её: f(x)."));
                         }
                         Type::Str => {
                             self.line(&format!("call void @kor_print_str(ptr {})", value.code))
@@ -2989,6 +3100,142 @@ impl<'a> Emitter<'a> {
         current
     }
 
+    /// `lambda(...) { ... }`: генерирует отдельную функцию и возвращает её
+    /// адрес. Захвата внешних переменных нет — тело видит только параметры.
+    fn emit_lambda(
+        &mut self,
+        params: &[Param],
+        return_type: &Type,
+        body: &Block,
+        line: usize,
+    ) -> Result<Value, KorError> {
+        self.lambda_counter += 1;
+        let name = format!("lambda_{}_{}", self.func_index, self.lambda_counter);
+        self.signatures.insert(
+            name.clone(),
+            Signature {
+                params: params
+                    .iter()
+                    .map(|parameter| (parameter.name.clone(), parameter.ty.clone()))
+                    .collect(),
+                return_type: return_type.clone(),
+            },
+        );
+        let declaration = FuncDecl {
+            name: name.clone(),
+            params: params.to_vec(),
+            return_type: return_type.clone(),
+            body: body.clone(),
+            line,
+        };
+        // emit_function настраивает состояние под новую функцию — сохраняем
+        // состояние внешней.
+        let saved_body = std::mem::take(&mut self.body);
+        let saved_allocas = std::mem::take(&mut self.allocas);
+        let saved_scopes = std::mem::take(&mut self.scopes);
+        let saved_temps = std::mem::take(&mut self.temps);
+        let saved_hoists = std::mem::take(&mut self.hoists);
+        let saved_escaped = std::mem::replace(&mut self.escaped, HashSet::new());
+        let saved_refs = std::mem::take(&mut self.declared_refs);
+        let saved_slot = self.slot_counter;
+        let saved_reg = self.reg_counter;
+        let saved_terminated = self.terminated;
+        let saved_function = std::mem::replace(&mut self.current_function, String::new());
+        let saved_index = self.func_index;
+        let saved_handler = self.handler_depth;
+        let saved_in_lambda = self.in_lambda;
+        self.in_lambda = true;
+        let result = self.emit_function(&declaration);
+        self.body = saved_body;
+        self.allocas = saved_allocas;
+        self.scopes = saved_scopes;
+        self.temps = saved_temps;
+        self.hoists = saved_hoists;
+        self.escaped = saved_escaped;
+        self.declared_refs = saved_refs;
+        self.slot_counter = saved_slot;
+        self.reg_counter = saved_reg;
+        self.terminated = saved_terminated;
+        self.current_function = saved_function;
+        self.func_index = saved_index;
+        self.handler_depth = saved_handler;
+        self.in_lambda = saved_in_lambda;
+        result?;
+        Ok(Value {
+            ty: Type::Func(
+                params.iter().map(|parameter| parameter.ty.clone()).collect(),
+                Box::new(return_type.clone()),
+            ),
+            code: format!("@kor_{}", name),
+            owned: false,
+        })
+    }
+
+    /// Значение функции: лямбда или имя объявленной функции. Проверяет, что
+    /// сигнатура совпадает с ожидаемой.
+    fn emit_function_value(
+        &mut self,
+        expr: &Expr,
+        expected: &Type,
+        line: usize,
+    ) -> Result<Value, KorError> {
+        let value = match expr {
+            Expr::Lambda { .. } => self.emit_expr(expr)?,
+            Expr::Var { name, .. } => {
+                let signature = match self.signatures.get(name) {
+                    Some(signature) => signature.clone(),
+                    None => {
+                        return Err(self
+                            .error(
+                                ErrorKind::Compile,
+                                format!("fn требует лямбду или имя функции, а не {}", name),
+                                line,
+                            )
+                            .expected("lambda(...) или имя функции")
+                            .received(name.clone()))
+                    }
+                };
+                Value {
+                    ty: Type::Func(
+                        signature
+                            .params
+                            .iter()
+                            .map(|(_, ty)| ty.clone())
+                            .collect(),
+                        Box::new(signature.return_type.clone()),
+                    ),
+                    code: format!("@kor_{}", name),
+                    owned: false,
+                }
+            }
+            other => {
+                return Err(self
+                    .error(
+                        ErrorKind::Compile,
+                        "fn принимает только лямбду или имя функции",
+                        other.line(),
+                    )
+                    .expected("lambda(...) или имя функции")
+                    .received("выражение"))
+            }
+        };
+        if &value.ty != expected {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!(
+                        "Тип функции не совпадает: ожидался {}, получен {}",
+                        expected.name(),
+                        value.ty.name()
+                    ),
+                    line,
+                )
+                .expected(expected.name())
+                .received(value.ty.name()));
+        }
+        Ok(value)
+    }
+
     /// `условие ? так : иначе`. Пока только для значений без ссылок: у
     /// строк/списков/словарей пришлось бы считать владение в двух ветках.
     fn emit_ternary(
@@ -3347,19 +3594,46 @@ impl<'a> Emitter<'a> {
                 owned: false,
             }),
             Expr::Var { name, line } => {
-                let local = self.lookup(name, *line)?;
-                let reg = self.reg();
-                self.line(&format!(
-                    "{} = load {}, ptr %{}",
-                    reg,
-                    ir_type(&local.ty),
-                    local.slot
-                ));
-                Ok(Value {
-                    ty: local.ty,
-                    code: reg,
-                    owned: false,
-                })
+                match self.lookup(name, *line) {
+                    Ok(local) => {
+                        let reg = self.reg();
+                        self.line(&format!(
+                            "{} = load {}, ptr %{}",
+                            reg,
+                            ir_type(&local.ty),
+                            local.slot
+                        ));
+                        Ok(Value {
+                            ty: local.ty,
+                            code: reg,
+                            owned: false,
+                        })
+                    }
+                    // Имя объявленной функции — значение-функция.
+                    Err(error) => match self.signatures.get(name).cloned() {
+                        Some(signature) => Ok(Value {
+                            ty: Type::Func(
+                                signature
+                                    .params
+                                    .iter()
+                                    .map(|(_, ty)| ty.clone())
+                                    .collect(),
+                                Box::new(signature.return_type),
+                            ),
+                            code: format!("@kor_{}", name),
+                            owned: false,
+                        }),
+                        None => {
+                            if self.in_lambda {
+                                Err(error.hint(
+                                    "Лямбда не захватывает внешние переменные: передай значение параметром.",
+                                ))
+                            } else {
+                                Err(error)
+                            }
+                        }
+                    },
+                }
             }
             Expr::Unary {
                 op,
@@ -3758,6 +4032,12 @@ impl<'a> Emitter<'a> {
                 })
             }
             Expr::StructNew { name, args, line } => self.emit_struct_new(name, args, *line),
+            Expr::Lambda {
+                params,
+                return_type,
+                body,
+                line,
+            } => self.emit_lambda(params, return_type, body, *line),
             Expr::Ternary {
                 condition,
                 then_branch,
@@ -4685,6 +4965,74 @@ impl<'a> Emitter<'a> {
         // конструктором: парсер такого файла знает её имя, а этот — нет.
         if self.structs.contains_key(name) {
             return self.emit_struct_new(name, args, line);
+        }
+        // Вызов через переменную-функцию: `f(1)`.
+        if let Ok(local) = self.lookup(name, line) {
+            if let Type::Func(params, ret) = local.ty.clone() {
+                if params.len() != args.len() {
+                    return Err(self
+                        .error(
+                            ErrorKind::Compile,
+                            format!(
+                                "Функция {} ждёт {} аргументов, а передано {}",
+                                name,
+                                params.len(),
+                                args.len()
+                            ),
+                            line,
+                        )
+                        .expected(format!("{} аргументов", params.len()))
+                        .received(format!("{}", args.len())));
+                }
+                let handle = self.reg();
+                self.line(&format!("{} = load ptr, ptr %{}", handle, local.slot));
+                let mut codes: Vec<String> = Vec::new();
+                for (argument, parameter_type) in args.iter().zip(params.iter()) {
+                    let value = self.emit_expr_as(argument, parameter_type)?;
+                    if value.ty != *parameter_type {
+                        return Err(self
+                            .error(
+                                ErrorKind::Type,
+                                format!(
+                                    "Аргумент должен иметь тип {}, а получен {}",
+                                    parameter_type.name(),
+                                    value.ty.name()
+                                ),
+                                argument.line(),
+                            )
+                            .expected(parameter_type.name())
+                            .received(value.ty.name()));
+                    }
+                    codes.push(value.code);
+                }
+                let arg_list: Vec<String> = params
+                    .iter()
+                    .zip(codes.iter())
+                    .map(|(parameter_type, code)| format!("{} {}", ir_type(parameter_type), code))
+                    .collect();
+                if *ret == Type::Void {
+                    self.line(&format!("call void {}({})", handle, arg_list.join(", ")));
+                    return Ok(Value {
+                        ty: Type::Void,
+                        code: String::new(),
+                        owned: false,
+                    });
+                }
+                let reg = self.reg();
+                self.line(&format!(
+                    "{} = call {} {}({})",
+                    reg,
+                    ir_type(&ret),
+                    handle,
+                    arg_list.join(", ")
+                ));
+                let owned = ret.is_reference();
+                return Ok(Value {
+                    ty: *ret,
+                    code: reg,
+                    owned,
+                });
+            }
         }
         // Длина строки, списка или словаря.
         if name == "len" {
@@ -6283,6 +6631,15 @@ impl<'a> Emitter<'a> {
                         "{} = call ptr @kor_str_clone(ptr {})",
                         reg, label
                     ));
+                }
+                Type::Func(_, _) | Type::FuncAny => {
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            "to_str не превращает функцию в строку",
+                            line,
+                        )
+                        .expected("num | float | str | bool | none | ptr"));
                 }
                 Type::Float => self.line(&format!(
                     "{} = call ptr @kor_to_str_float(double {})",

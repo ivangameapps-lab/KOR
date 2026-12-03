@@ -1,4 +1,4 @@
-﻿level_mem := auto
+level_mem := auto
 
 // Тернарник, switch, do/while и for по словарю.
 //
@@ -31,4 +31,7 @@ fc main() -> void {
         i += 1
     } while i < 3
     print(i)
+
+    fn:sq = lambda(num:x) -> num { return x * x }
+    print(sq(6))
 }

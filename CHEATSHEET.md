@@ -150,6 +150,12 @@ fc main() -> void {
 }
 ```
 
+fc twice(num:x) -> num { return x * 2 }
+fn:f = lambda(num:x) -> num { return x * x }  // лямбда без захвата
+fn:g = twice        // функция как значение
+print(f(5))         // 25
+print(g(21))        // 42
+
 ## Строки
 
 ```

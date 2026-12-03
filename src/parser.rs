@@ -676,6 +676,10 @@ impl Parser {
                 self.close_type()?;
                 return Ok(Type::List(Box::new(first)));
             }
+            if word == "fn" {
+                self.advance();
+                return Ok(Type::FuncAny);
+            }
             if word == "ptr" {
                 self.advance();
                 if self.current().op() == Some("<") {
@@ -1164,6 +1168,47 @@ impl Parser {
         })
     }
 
+    /// `lambda(num:x) -> num { ... }` — функция без захвата внешних переменных.
+    fn parse_lambda(&mut self) -> Result<Expr, KorError> {
+        let start = self.current();
+        self.expect_keyword("lambda")?;
+        self.expect_op("(")?;
+        let mut params: Vec<Param> = Vec::new();
+        if self.current().op() != Some(")") {
+            loop {
+                let type_token = self.current();
+                let ty = self.parse_type(false)?;
+                self.expect_op(":")?;
+                let name_token = self.expect_ident()?;
+                params.push(Param {
+                    name: name_token.ident().unwrap_or("").to_string(),
+                    ty,
+                    line: type_token.line,
+                });
+                if !self.match_op(",") {
+                    break;
+                }
+            }
+        }
+        self.expect_op(")")?;
+        if self.current().op() != Some("->") {
+            return Err(self
+                .error("После параметров лямбды нужен -> и тип результата", &self.current())
+                .expected("-> тип")
+                .received(self.current().describe())
+                .hint("Пример: lambda(num:x) -> num { return x * 2 }"));
+        }
+        self.advance();
+        let return_type = self.parse_type(true)?;
+        let body = self.parse_block()?;
+        Ok(Expr::Lambda {
+            params,
+            return_type,
+            body,
+            line: start.line,
+        })
+    }
+
     /// `do { ... } while условие` — тело выполняется хотя бы раз.
     fn parse_do_while(&mut self) -> Result<Stmt, KorError> {
         let start = self.current();
@@ -1580,6 +1625,7 @@ impl Parser {
                         line: token.line,
                     })
                 }
+                "lambda" => self.parse_lambda(),
                 "list" | "dict" => self.parse_container_new(word),
                 _ => Err(self
                     .error("Неожиданный элемент выражения", &token)
