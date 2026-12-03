@@ -32,7 +32,7 @@ fn main() -> ExitCode {
             print_usage();
             ExitCode::SUCCESS
         }
-        "--version" | "-V" => {
+        "--version" | "-V" | "version" => {
             println!("korc {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }

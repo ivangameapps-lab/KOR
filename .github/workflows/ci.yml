@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  test:
+    name: Тесты (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: LLVM (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm clang
+
+      - name: LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: choco install llvm -y --no-progress
+
+      - name: Кэш сборки
+        uses: Swatinem/rust-cache@v2
+
+      - name: Сборка
+        run: cargo build --release
+
+      - name: Версия и помощь
+        run: |
+          cargo run --release -- --version
+          cargo run --release -- --help
+
+      - name: Тесты
+        run: cargo test --release -- --test-threads=4
+
+      - name: Примеры (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\target\release\korc.exe run examples/hello.kor
+          .\target\release\korc.exe run examples/tensor_demo.kor
+
+      - name: Selfhost (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File selfhost/run.ps1

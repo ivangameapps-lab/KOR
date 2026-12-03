@@ -2,7 +2,7 @@
 name = "korc"
 version = "0.22.0"
 edition = "2021"
-description = "KOR — компилятор языка KOR: лексер, парсер, проверка типов, байткод и виртуальная машина"
+description = "KOR — компилятор языка KOR: лексер, парсер, проверка типов и генерация LLVM IR"
 license = "MIT"
 
 [lib]
