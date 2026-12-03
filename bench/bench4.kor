@@ -681,20 +681,22 @@ fc t_file(num:n) -> num {
 }
 
 fc t_sieve(num:n) -> num {
-    list<num>:flags = list<num>()
+    // Байтовый массив, как vector<char> у C++ и Vec<u8> у Rust: 1 байт на флаг.
+    // list<num> тратил бы 8 байт на флаг — это уже другое сравнение.
+    ptr<u8>:flags = alloc<u8>(n + 1)
     num:i = 0
     while i <= n {
-        flags.append(1)
+        flags[i] = 1
         i += 1
     }
-    flags.set(0, 0)
-    flags.set(1, 0)
+    flags[0] = 0
+    flags[1] = 0
     num:p = 2
     while p * p <= n {
         if flags[p] == 1 {
             num:m = p * p
             while m <= n {
-                flags.set(m, 0)
+                flags[m] = 0
                 m += p
             }
         }
@@ -706,6 +708,7 @@ fc t_sieve(num:n) -> num {
         count += flags[i]
         i += 1
     }
+    free flags
     return count
 }
 
