@@ -1,0 +1,7 @@
+# Язык KOR: GitHub определяет его по расширению только после регистрации в
+# github/linguist. До этого просим linguist считать файлы языком KOR.
+*.kor linguist-language=KOR linguist-detectable=true
+
+# Сгенерированный IR и артефакты сборки — не статистика языков.
+*.ll linguist-generated=true
+*.exe linguist-generated=true
