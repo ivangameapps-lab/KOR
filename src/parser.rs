@@ -15,7 +15,7 @@ use crate::ast::{
     BinOp, Block, Expr, FuncDecl, Import, Param, Program, Stmt, StructDecl, UnOp,
 };
 use crate::errors::KorError;
-use crate::lexer::{Token, Tok, UNITS};
+use crate::lexer::{Lexer, Token, Tok, UNITS};
 use crate::types::{from_keyword, is_container_keyword, is_type_keyword, Type};
 
 /// Приоритеты бинарных операторов (больше — крепче связывает).
@@ -1160,6 +1160,85 @@ impl Parser {
 
     // --- выражения --------------------------------------------------------
 
+    /// Строка с интерполяцией: `"Привет, ${name}!"`. Части склеиваются той же
+    /// операцией `+`, что и обычные строки, а нестроковые — через `to_str`,
+    /// поэтому кодоген и владение не меняются.
+    fn parse_interpolation(&mut self, text: &str, line: usize) -> Result<Expr, KorError> {
+        let mut parts: Vec<Expr> = Vec::new();
+        let mut literal = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find("${") {
+            literal.push_str(&rest[..start]);
+            if !literal.is_empty() {
+                parts.push(Expr::Str {
+                    value: std::mem::take(&mut literal),
+                    line,
+                });
+            }
+            let after = &rest[start + 2..];
+            let close = match after.find('}') {
+                Some(index) => index,
+                None => {
+                    return Err(self
+                        .error("Не закрыта интерполяция ${", &self.current())
+                        .expected("}")
+                        .hint("Напиши ${выражение} — фигурная скобка обязательна."))
+                }
+            };
+            let inner = &after[..close];
+            if inner.trim().is_empty() {
+                return Err(self
+                    .error("Пустая интерполяция ${}", &self.current())
+                    .hint("Внутри ${} должно быть выражение: ${name}."));
+            }
+            // Лексер получит выражение как отдельный «файл»; переводы строк
+            // в начале сохраняют номер строки в сообщениях об ошибках.
+            let prefixed = format!("{}{}", "\n".repeat(line.saturating_sub(1)), inner);
+            let tokens = Lexer::new(&prefixed, &self.file).tokenize()?;
+            let mut sub = Parser::new(tokens, &self.file);
+            sub.struct_names = self.struct_names.clone();
+            sub.skip_newlines();
+            let expr = sub.parse_expr(0)?;
+            sub.skip_newlines();
+            if !matches!(sub.current().tok, Tok::Eof) {
+                return Err(self
+                    .error("Лишний текст в интерполяции ${}", &self.current())
+                    .expected("}")
+                    .received(sub.current().describe())
+                    .hint("Внутри ${} должно быть одно выражение."));
+            }
+            parts.push(Expr::Call {
+                name: "to_str".to_string(),
+                args: vec![expr],
+                line,
+            });
+            rest = &after[close + 1..];
+        }
+        if !rest.is_empty() {
+            parts.push(Expr::Str {
+                value: rest.to_string(),
+                line,
+            });
+        }
+        let mut result = match parts.first() {
+            Some(first) => first.clone(),
+            None => {
+                return Ok(Expr::Str {
+                    value: String::new(),
+                    line,
+                })
+            }
+        };
+        for part in parts.iter().skip(1) {
+            result = Expr::Binary {
+                op: BinOp::Add,
+                left: Box::new(result),
+                right: Box::new(part.clone()),
+                line,
+            };
+        }
+        Ok(result)
+    }
     /// Выражение: сначала бинарные операторы, затем тернарник `? :`.
     fn parse_expr(&mut self, min_precedence: u8) -> Result<Expr, KorError> {
         let condition = self.parse_binary(min_precedence)?;
@@ -1260,6 +1339,9 @@ impl Parser {
             }
             Tok::Str(value) => {
                 self.advance();
+                if value.contains("${") {
+                    return self.parse_interpolation(value, token.line);
+                }
                 Ok(Expr::Str {
                     value: value.clone(),
                     line: token.line,

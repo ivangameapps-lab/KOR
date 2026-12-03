@@ -3048,6 +3048,40 @@ fc main() -> void {
         "{}", stderr
     );
 }
+#[test]
+fn интерполяция_строк() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    str:name = "Иван"
+    num:age = 42
+    print("Привет, ${name}! Тебе ${age} лет.")
+    print("Сумма: ${age + 1}, флаг: ${age > 40}")
+    print("JSON: {\"k\": 1}")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout,
+        "Привет, Иван! Тебе 42 лет.\nСумма: 43, флаг: true\nJSON: {\"k\": 1}\n",
+        "{}",
+        stderr
+    );
+}
+
+#[test]
+fn интерполяция_без_скобки_ошибка() {
+    let error = compile_error("fc main() -> void {\n    print(\"${name\")\n}\n");
+    assert!(error.contains("Не закрыта интерполяция"), "{}", error);
+}
+
+#[test]
+fn пустая_интерполяция_ошибка() {
+    let error = compile_error("fc main() -> void {\n    print(\"${}\")\n}\n");
+    assert!(error.contains("Пустая интерполяция"), "{}", error);
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

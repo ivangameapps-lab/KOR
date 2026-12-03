@@ -146,6 +146,9 @@ str_trim("  hi  ")         // "hi"
 str_join(parts, ", ")      // собрать список строк в одну
 str_repeat("ab", 3)        // "ababab"
 
+str:name = "Иван"
+print("Привет, ${name}!")  // интерполяция: ${выражение}
+
 to_str(42)                 // "42"
 to_num("42")               // 42
 to_float("3.5")            // 3.5
