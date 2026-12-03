@@ -94,15 +94,15 @@ const THREADS_LINUX: &str = include_str!("threads.linux.ll");
 #[allow(dead_code)]
 const THREADS_LINUX_STUB: &str = r#"
 ; ===== Потоки KOR: заглушка для Linux =====
-define i64 @kor_thread_start(ptr %entry, ptr %data) {
+define i64 @kor_thread_start(ptr %entry, ptr %data) uwtable {
 entry:
   ret i64 0
 }
-define void @kor_thread_join(i64 %handle) {
+define void @kor_thread_join(i64 %handle) uwtable {
 entry:
   ret void
 }
-define void @kor_thread_sleep(i64 %millis) {
+define void @kor_thread_sleep(i64 %millis) uwtable {
 entry:
   ret void
 }
@@ -116,32 +116,32 @@ const NETSOCK_LINUX_STUB: &str = r#"
 ; ===== Сеть KOR: заглушка для Linux =====
 @.kor.net.empty = private unnamed_addr constant [1 x i8] c"\00"
 @.kor.net.stub = private unnamed_addr constant [45 x i8] c"network is not available on this platform yet"
-define i64 @kor_tcp_connect(ptr %host, i64 %port) {
+define i64 @kor_tcp_connect(ptr %host, i64 %port) uwtable {
 entry:
   ret i64 0
 }
-define i64 @kor_tcp_send(i64 %handle, ptr %text) {
+define i64 @kor_tcp_send(i64 %handle, ptr %text) uwtable {
 entry:
   ret i64 -1
 }
-define ptr @kor_tcp_recv(i64 %handle, i64 %max) {
+define ptr @kor_tcp_recv(i64 %handle, i64 %max) uwtable {
 entry:
   %s = call ptr @kor_str_new(ptr @.kor.net.empty, i64 0)
   ret ptr %s
 }
-define i64 @kor_tcp_listen(i64 %port) {
+define i64 @kor_tcp_listen(i64 %port) uwtable {
 entry:
   ret i64 0
 }
-define i64 @kor_tcp_accept(i64 %listener) {
+define i64 @kor_tcp_accept(i64 %listener) uwtable {
 entry:
   ret i64 0
 }
-define void @kor_tcp_close(i64 %handle) {
+define void @kor_tcp_close(i64 %handle) uwtable {
 entry:
   ret void
 }
-define ptr @kor_tcp_error() {
+define ptr @kor_tcp_error() uwtable {
 entry:
   %s = call ptr @kor_str_new(ptr @.kor.net.stub, i64 45)
   ret ptr %s
@@ -185,7 +185,7 @@ pub fn runtime_module(target: Target) -> String {
          declare i32 @remove(ptr)\n\
          declare void @qsort(ptr, i64, i64, ptr)\n\
          declare i32 @rename(ptr, ptr)\n\
-         declare void @exit(i32)\n         declare i32 @fflush(ptr)\n         declare ptr @fopen(ptr, ptr)\n         declare i64 @fread(ptr, i64, i64, ptr)\n         declare i32 @fclose(ptr)\n\n",
+         declare void @exit(i32)\n         declare void @longjmp(ptr, i32)\n         declare i32 @fflush(ptr)\n         declare ptr @fopen(ptr, ptr)\n         declare i64 @fread(ptr, i64, i64, ptr)\n         declare i32 @fclose(ptr)\n\n",
     );
 
     // Форматные строки.
@@ -372,7 +372,7 @@ declare i32 @SetConsoleCP(i32)
 declare i32 @atexit(ptr)
 @kor.saved.out_cp = internal global i32 0
 @kor.saved.in_cp = internal global i32 0
-define void @kor_console_restore() {
+define void @kor_console_restore() uwtable {
 entry:
   %out = load i32, ptr @kor.saved.out_cp
   %out_ok = icmp sgt i32 %out, 0
@@ -396,7 +396,7 @@ restore_in:
 done:
   ret void
 }
-define void @kor_console_init() {
+define void @kor_console_init() uwtable {
 entry:
   %out = call i32 @GetConsoleOutputCP()
   store i32 %out, ptr @kor.saved.out_cp
@@ -431,7 +431,7 @@ in_done:
 /// Функции рантайма.
 const FUNCTIONS: &str = r#"
 ; --- создание строки из байтов ---
-define ptr @kor_str_new(ptr %data, i64 %len) alwaysinline {
+define ptr @kor_str_new(ptr %data, i64 %len) alwaysinline uwtable {
 entry:
   %nullp = getelementptr %kor_str, ptr null, i32 1
   %ssize = ptrtoint ptr %nullp to i64
@@ -462,7 +462,7 @@ oom:
 }
 
 ; --- длина строки в байтах ---
-define i64 @kor_str_len(ptr %s) alwaysinline nounwind readonly {
+define i64 @kor_str_len(ptr %s) alwaysinline nounwind readonly uwtable {
 entry:
   %lp = getelementptr %kor_str, ptr %s, i32 0, i32 1
   %len = load i64, ptr %lp
@@ -470,7 +470,7 @@ entry:
 }
 
 ; Сравнение содержимого двух строк (а не указателей на структуры).
-define i1 @kor_str_eq(ptr %a, ptr %b) nounwind readonly {
+define i1 @kor_str_eq(ptr %a, ptr %b) nounwind readonly uwtable {
 entry:
   %alen_p = getelementptr %kor_str, ptr %a, i32 0, i32 1
   %alen = load i64, ptr %alen_p
@@ -491,7 +491,7 @@ different:
 }
 
 ; --- счётчик ссылок ---
-define void @kor_str_retain(ptr %s) alwaysinline {
+define void @kor_str_retain(ptr %s) alwaysinline uwtable {
 entry:
   %is_null = icmp eq ptr %s, null
   br i1 %is_null, label %done, label %work
@@ -508,13 +508,13 @@ done:
   ret void
 }
 
-define ptr @kor_str_clone(ptr %s) {
+define ptr @kor_str_clone(ptr %s) uwtable {
 entry:
   call void @kor_str_retain(ptr %s)
   ret ptr %s
 }
 
-define void @kor_str_release(ptr %s) alwaysinline {
+define void @kor_str_release(ptr %s) alwaysinline uwtable {
 entry:
   %is_null = icmp eq ptr %s, null
   br i1 %is_null, label %done, label %work
@@ -545,7 +545,7 @@ done:
 }
 
 ; --- конкатенация строк ---
-define ptr @kor_str_concat(ptr %a, ptr %b) {
+define ptr @kor_str_concat(ptr %a, ptr %b) uwtable {
 entry:
   %alp = getelementptr %kor_str, ptr %a, i32 0, i32 1
   %alen = load i64, ptr %alp
@@ -589,19 +589,19 @@ oom:
 }
 
 ; --- печать ---
-define void @kor_print_int(i64 %v) {
+define void @kor_print_int(i64 %v) uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.int, i64 %v)
   ret void
 }
 
-define void @kor_print_uint(i64 %v) {
+define void @kor_print_uint(i64 %v) uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.uint, i64 %v)
   ret void
 }
 
-define void @kor_print_float(double %v) {
+define void @kor_print_float(double %v) uwtable {
 entry:
   %big = fcmp ogt double %v, 1.0e15
   %small = fcmp olt double %v, -1.0e15
@@ -620,20 +620,20 @@ general:
   ret void
 }
 
-define void @kor_print_bool(i1 %v) {
+define void @kor_print_bool(i1 %v) uwtable {
 entry:
   %s = select i1 %v, ptr @.kor.fmt.true, ptr @.kor.fmt.false
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.bool, ptr %s)
   ret void
 }
 
-define void @kor_print_none() {
+define void @kor_print_none() uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.none)
   ret void
 }
 
-define void @kor_print_str(ptr %s) {
+define void @kor_print_str(ptr %s) uwtable {
 entry:
   %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
   %data = load ptr, ptr %dp
@@ -644,19 +644,19 @@ entry:
   ret void
 }
 
-define void @kor_print_ptr(ptr %p) {
+define void @kor_print_ptr(ptr %p) uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.ptr, ptr %p)
   ret void
 }
 
-define void @kor_print_space() {
+define void @kor_print_space() uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.space)
   ret void
 }
 
-define void @kor_print_newline() {
+define void @kor_print_newline() uwtable {
 entry:
   %r = call i32 (ptr, ...) @printf(ptr @.kor.fmt.nl)
   %out = call ptr @kor_stdout()
@@ -665,7 +665,7 @@ entry:
 }
 
 ; --- ввод ---
-define i64 @kor_trim_line(ptr %buf) {
+define i64 @kor_trim_line(ptr %buf) uwtable {
 entry:
   %len0 = call i64 @strlen(ptr %buf)
   br label %loop
@@ -689,7 +689,7 @@ done:
   ret i64 %len
 }
 
-define i1 @kor_read_raw(ptr %buf) {
+define i1 @kor_read_raw(ptr %buf) uwtable {
 entry:
   %in = call ptr @kor_stdin()
   %r = call ptr @fgets(ptr %buf, i32 512, ptr %in)
@@ -719,7 +719,7 @@ done:
   ret i1 %ok
 }
 
-define i1 @kor_only_space(ptr %p) {
+define i1 @kor_only_space(ptr %p) uwtable {
 entry:
   br label %loop
 loop:
@@ -740,7 +740,7 @@ done:
   ret i1 true
 }
 
-define i64 @kor_read_int(ptr %file, i32 %line) {
+define i64 @kor_read_int(ptr %file, i32 %line) uwtable {
 entry:
   %buf = alloca [512 x i8], align 16
   %ok = call i1 @kor_read_raw(ptr %buf)
@@ -758,18 +758,18 @@ check_tail:
 ok2:
   ret i64 %value
 bad:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.int, ptr %file, i32 %line, ptr %buf)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.int, ptr %file, i32 %line, ptr %buf)
+  call void @kor_raise_text(ptr %msg)
   ret i64 0
 eof:
-  %err2 = call ptr @kor_stderr()
-  %r2 = call i32 @fprintf(ptr %err2, ptr @.kor.err.eof, ptr %file, i32 %line)
-  call void @exit(i32 1)
+  %msg2 = alloca [1024 x i8], align 16
+  %n2 = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg2, i64 1024, ptr @.kor.err.eof, ptr %file, i32 %line)
+  call void @kor_raise_text(ptr %msg2)
   ret i64 0
 }
 
-define double @kor_read_double(ptr %file, i32 %line) {
+define double @kor_read_double(ptr %file, i32 %line) uwtable {
 entry:
   %buf = alloca [512 x i8], align 16
   %ok = call i1 @kor_read_raw(ptr %buf)
@@ -787,18 +787,18 @@ check_tail:
 ok2:
   ret double %value
 bad:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.float, ptr %file, i32 %line, ptr %buf)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.float, ptr %file, i32 %line, ptr %buf)
+  call void @kor_raise_text(ptr %msg)
   ret double 0.0
 eof:
-  %err2 = call ptr @kor_stderr()
-  %r2 = call i32 @fprintf(ptr %err2, ptr @.kor.err.eof, ptr %file, i32 %line)
-  call void @exit(i32 1)
+  %msg2 = alloca [1024 x i8], align 16
+  %n2 = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg2, i64 1024, ptr @.kor.err.eof, ptr %file, i32 %line)
+  call void @kor_raise_text(ptr %msg2)
   ret double 0.0
 }
 
-define i1 @kor_read_bool(ptr %file, i32 %line) {
+define i1 @kor_read_bool(ptr %file, i32 %line) uwtable {
 entry:
   %buf = alloca [512 x i8], align 16
   %ok = call i1 @kor_read_raw(ptr %buf)
@@ -817,18 +817,18 @@ yes:
 no:
   ret i1 false
 bad:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.bool, ptr %file, i32 %line, ptr %buf)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.bool, ptr %file, i32 %line, ptr %buf)
+  call void @kor_raise_text(ptr %msg)
   ret i1 false
 eof:
-  %err2 = call ptr @kor_stderr()
-  %r2 = call i32 @fprintf(ptr %err2, ptr @.kor.err.eof, ptr %file, i32 %line)
-  call void @exit(i32 1)
+  %msg2 = alloca [1024 x i8], align 16
+  %n2 = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg2, i64 1024, ptr @.kor.err.eof, ptr %file, i32 %line)
+  call void @kor_raise_text(ptr %msg2)
   ret i1 false
 }
 
-define ptr @kor_read_str(ptr %file, i32 %line) {
+define ptr @kor_read_str(ptr %file, i32 %line) uwtable {
 entry:
   %buf = alloca [512 x i8], align 16
   %ok = call i1 @kor_read_raw(ptr %buf)
@@ -838,14 +838,14 @@ trim:
   %s = call ptr @kor_str_new(ptr %buf, i64 %len)
   ret ptr %s
 eof:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.eof, ptr %file, i32 %line)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.eof, ptr %file, i32 %line)
+  call void @kor_raise_text(ptr %msg)
   ret ptr null
 }
 
 ; --- преобразование значений в строку ---
-define ptr @kor_to_str_bool(i1 %v) {
+define ptr @kor_to_str_bool(i1 %v) uwtable {
 entry:
   %text = select i1 %v, ptr @.kor.fmt.true, ptr @.kor.fmt.false
   %length = select i1 %v, i64 4, i64 5
@@ -853,13 +853,13 @@ entry:
   ret ptr %s
 }
 
-define ptr @kor_to_str_none() {
+define ptr @kor_to_str_none() uwtable {
 entry:
   %s = call ptr @kor_str_new(ptr @.kor.fmt.none, i64 4)
   ret ptr %s
 }
 
-define ptr @kor_to_str_int(i64 %v) {
+define ptr @kor_to_str_int(i64 %v) uwtable {
 entry:
   %buf = alloca [64 x i8], align 16
   %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 64, ptr @.kor.fmt.int, i64 %v)
@@ -868,7 +868,7 @@ entry:
   ret ptr %s
 }
 
-define ptr @kor_to_str_float(double %v) {
+define ptr @kor_to_str_float(double %v) uwtable {
 entry:
   %buf = alloca [64 x i8], align 16
   %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 64, ptr @.kor.fmt.float, double %v)
@@ -877,7 +877,7 @@ entry:
   ret ptr %s
 }
 
-define ptr @kor_to_str_ptr(ptr %v) {
+define ptr @kor_to_str_ptr(ptr %v) uwtable {
 entry:
   %buf = alloca [64 x i8], align 16
   %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %buf, i64 64, ptr @.kor.fmt.ptr, ptr %v)
@@ -887,7 +887,7 @@ entry:
 }
 
 ; --- строка в число ---
-define i64 @kor_to_num(ptr %s, ptr %file, i32 %line) {
+define i64 @kor_to_num(ptr %s, ptr %file, i32 %line) uwtable {
 entry:
   %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
   %data = load ptr, ptr %dp
@@ -901,13 +901,13 @@ entry:
 good:
   ret i64 %value
 bad:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.int, ptr %file, i32 %line, ptr %data)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.int, ptr %file, i32 %line, ptr %data)
+  call void @kor_raise_text(ptr %msg)
   ret i64 0
 }
 
-define double @kor_to_float(ptr %s, ptr %file, i32 %line) {
+define double @kor_to_float(ptr %s, ptr %file, i32 %line) uwtable {
 entry:
   %dp = getelementptr %kor_str, ptr %s, i32 0, i32 0
   %data = load ptr, ptr %dp
@@ -921,25 +921,25 @@ entry:
 good:
   ret double %value
 bad:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.float, ptr %file, i32 %line, ptr %data)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.float, ptr %file, i32 %line, ptr %data)
+  call void @kor_raise_text(ptr %msg)
   ret double 0.0
 }
 
-define void @kor_range_error(ptr %file, i32 %line, i64 %value, i64 %min, i64 %max) {
+define void @kor_range_error(ptr %file, i32 %line, i64 %value, i64 %min, i64 %max) uwtable {
 entry:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.rangeval, ptr %file, i32 %line, i64 %value, i64 %min, i64 %max)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.rangeval, ptr %file, i32 %line, i64 %value, i64 %min, i64 %max)
+  call void @kor_raise_text(ptr %msg)
   ret void
 }
 
-define void @kor_div_zero(ptr %file, i32 %line) {
+define void @kor_div_zero(ptr %file, i32 %line) uwtable {
 entry:
-  %err = call ptr @kor_stderr()
-  %r = call i32 @fprintf(ptr %err, ptr @.kor.err.divzero, ptr %file, i32 %line)
-  call void @exit(i32 1)
+  %msg = alloca [1024 x i8], align 16
+  %n = call i32 (ptr, i64, ptr, ...) @snprintf(ptr %msg, i64 1024, ptr @.kor.err.divzero, ptr %file, i32 %line)
+  call void @kor_raise_text(ptr %msg)
   ret void
 }
 "#;

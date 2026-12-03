@@ -104,14 +104,55 @@ static void kor_put_int(void *stream, long long value) {
     }
 }
 
-/* Глубина try: если > 0, kor_fail не убивает процесс, а выставляет флаг. */
-int kor_try_depth = 0;
-int kor_err_flag = 0;
+/* --- try / except: откат стека ------------------------------------------
+ *
+ * После провалившейся операции продолжать нельзя: индекс мог выйти за
+ * границы, а указатель — оказаться нулевым. Поэтому kor_fail не возвращается,
+ * а снимает обработчик и прыгает через longjmp в ближайший except — в тот
+ * кадр, где кодогенератор поставил setjmp. Буферы setjmp лежат в стеке
+ * функций KOR, здесь хранится только стек их адресов; он свой у каждого
+ * потока (longjmp между потоками невозможен).
+ */
+#define KOR_TRY_MAX 256
+
+static _Thread_local void *kor_try_buffers[KOR_TRY_MAX];
+static _Thread_local int kor_try_count = 0;
+
+/* longjmp объявлен вручную: файл freestanding, заголовков нет. Сигнатура
+ * (ptr, i32) одинакова у glibc и ucrt, а буфер setjmp передаётся как есть. */
+extern void longjmp(void *buffer, int value);
+
+void kor_try_push(void *buffer) {
+    if (kor_try_count < KOR_TRY_MAX) {
+        kor_try_buffers[kor_try_count] = buffer;
+        kor_try_count += 1;
+    }
+}
+
+void kor_try_pop(void) {
+    if (kor_try_count > 0) {
+        kor_try_count -= 1;
+    }
+}
+
+/* Снимает обработчик и передаёт управление его except. */
+static void kor_unwind(void) {
+    kor_try_count -= 1;
+    longjmp(kor_try_buffers[kor_try_count], 1);
+}
+
+/* Ошибка, уже отформатированная в текст (для функций рантайма на IR). */
+void kor_raise_text(const char *text) {
+    if (kor_try_count > 0) {
+        kor_unwind();
+    }
+    fputs(text, kor_stderr());
+    exit(1);
+}
 
 static void kor_fail(const char *message, const char *file, int line) {
-    if (kor_try_depth > 0) {
-        kor_err_flag = 1;
-        return;
+    if (kor_try_count > 0) {
+        kor_unwind();
     }
     void *err = kor_stderr();
     fputs("KOR ERROR\n\nFile: ", err);
@@ -1663,9 +1704,7 @@ void *kor_file_read(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
-        if (kor_err_flag) {
-            return kor_str_new("", 0);
-        }
+        return kor_str_new("", 0);
     }
 
     long long capacity = 4096;
@@ -1701,9 +1740,7 @@ void kor_file_write(void *path_handle, void *text_handle, long long append, void
     void *stream = fopen(path->data, append ? "ab" : "wb");
     if (stream == 0) {
         kor_fail("Cannot open file for writing.", (const char *)file, line);
-        if (kor_err_flag) {
-            return;
-        }
+        return;
     }
     kor_size written = fwrite(text->data, 1, (kor_size)text->len, stream);
     int closed = fclose(stream);
@@ -1718,9 +1755,7 @@ long long kor_file_size(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
-        if (kor_err_flag) {
-            return 0;
-        }
+        return 0;
     }
 
     long long total = 0;
@@ -1755,9 +1790,7 @@ void *kor_file_read_lines(void *path_handle, void *file, int line) {
     void *stream = fopen(path->data, "rb");
     if (stream == 0) {
         kor_fail("Cannot open file for reading.", (const char *)file, line);
-        if (kor_err_flag) {
-            return kor_str_new("", 0);
-        }
+        return kor_str_new("", 0);
     }
 
     long long capacity = 4096;

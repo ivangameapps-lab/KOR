@@ -2837,6 +2837,151 @@ fn ошибка_вне_try_по_прежнему_фатальна() {
     assert!(stderr.contains("KOR ERROR"), "{}", stderr);
     assert!(stderr.contains("Cannot open file"), "{}", stderr);
 }
+
+#[test]
+fn try_ловит_все_ошибки_рантайма() {
+    // Откат стека, а не флаг: после ошибки выражение не продолжает считаться.
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    try {
+        list<num>:v = list<num>()
+        v.append(1)
+        print(v[5])
+        print("не должно")
+    } except {
+        print("граница")
+    }
+
+    try {
+        num:a = 10
+        num:b = to_num("0")
+        print(a / b)
+    } except {
+        print("деление")
+    }
+
+    try {
+        dict<str, num>:d = dict<str, num>()
+        d.set("a", 1)
+        print(d.get("nope"))
+    } except {
+        print("ключ")
+    }
+
+    try {
+        num:x = to_num("не число")
+        print(x)
+    } except {
+        print("разбор")
+    }
+
+    print("после")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "граница\nделение\nключ\nразбор\nпосле\n", "{}", stderr);
+}
+
+#[test]
+fn try_ловит_ошибку_из_вызванной_функции() {
+    // Рекурсивная функция не инлайнится: ошибка должна долететь через её кадр.
+    let (stdout, stderr, code) = run(
+        r#"
+fc deep(num:n) -> str {
+    if n <= 0 {
+        return read_file("нет_такого_файла_12345.txt")
+    }
+    return deep(n - 1)
+}
+
+fc main() -> void {
+    try {
+        str:s = deep(3)
+        print(s)
+    } except {
+        print("поймал")
+    }
+    print("после")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "поймал\nпосле\n", "{}", stderr);
+}
+
+#[test]
+fn try_вложенный_и_ошибка_в_except() {
+    // Ошибка внутри except уходит во внешний обработчик.
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    try {
+        try {
+            list<num>:v = list<num>()
+            print(v[9])
+        } except {
+            print("внутренний")
+            num:z = 0
+            num:q = 1 / z
+        }
+    } except {
+        print("внешний")
+    }
+    print("после")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "внутренний\nвнешний\nпосле\n", "{}", stderr);
+}
+
+#[test]
+fn try_с_return_break_continue() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc early(num:x) -> num {
+    try {
+        if x > 0 {
+            return 1
+        }
+        return 2
+    } except {
+        return -1
+    }
+}
+
+fc main() -> void {
+    print(early(5))
+    print(early(-5))
+    num:total = 0
+    num:i = 0
+    while i < 6 {
+        i += 1
+        try {
+            if i == 2 {
+                continue
+            }
+            if i == 5 {
+                break
+            }
+            total += i
+        } except {
+            print("не должно")
+        }
+    }
+    print(total)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "1\n2\n8\n", "{}", stderr);
+}
 // --- строки, логика, JSON, HTTP -----------------------------------------
 
 #[test]

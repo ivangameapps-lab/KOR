@@ -101,6 +101,9 @@ struct LoopInfo {
     continue_label: String,
     /// Сколько областей видимости оставить при выходе из цикла.
     scope_depth: usize,
+    /// Сколько try-обработчиков было активно на входе в цикл: при break и
+    /// continue обработчики, поставленные внутри тела, нужно снять.
+    handler_depth: usize,
 }
 
 /// Поднятые в регистры поля списка: на входе в цикл загружаются один раз.
@@ -142,6 +145,10 @@ pub struct Emitter<'a> {
     /// Списки, которые могут измениться под другим именем (переприсваивание,
     /// передача в вызов, возврат): для них поднимать items/len нельзя.
     escaped: HashSet<String>,
+    /// Целевая платформа: на Windows у `_setjmp` второй аргумент — адрес кадра.
+    target: Target,
+    /// Сколько try-обработчиков активно на текущем пути исполнения.
+    handler_depth: usize,
 }
 
 /// Генерирует модуль LLVM IR для программы.
@@ -169,6 +176,8 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         needs_prof: false,
         hoists: Vec::new(),
         escaped: HashSet::new(),
+        target,
+        handler_depth: 0,
     };
 
     for declaration in &program.functions {
@@ -257,6 +266,19 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
     let _ = writeln!(out, "source_filename = \"{}\"", file);
     let _ = writeln!(out, "target triple = \"{}\"", target.triple());
     let _ = writeln!(out);
+    // setjmp/longjmp — основа try/except: ошибка рантайма не «возвращает
+    // флаг», а откатывает стек до except. На Windows у _setjmp есть второй
+    // аргумент (адрес кадра), поэтому объявления платформенные.
+    match target {
+        Target::Windows => {
+            out.push_str("declare i32 @_setjmp(ptr, ptr) returns_twice\n");
+            out.push_str("declare ptr @llvm.frameaddress.p0(i32)\n");
+        }
+        Target::Linux => {
+            out.push_str("declare i32 @_setjmp(ptr) returns_twice\n");
+        }
+    }
+    let _ = writeln!(out);
     out.push_str(&runtime_module(target));
     out.push_str(&emitter.globals);
     out.push_str(&struct_types);
@@ -310,6 +332,13 @@ impl<'a> Emitter<'a> {
         let name = format!("v{}_{}", self.func_index, self.slot_counter);
         let ir = ir_type(&ty);
         self.allocas.push(format!("  %{} = alloca {}\n", name, ir));
+        // Ссылочные ячейки начинаются с null: если ошибка в try оборвёт
+        // объявление на середине, при выходе из функции release(null) — no-op,
+        // а не освобождение мусора из незаполненной ячейки.
+        if ty.is_reference() {
+            self.allocas
+                .push(format!("  store ptr null, ptr %{}\n", name));
+        }
         name
     }
 
@@ -438,6 +467,9 @@ impl<'a> Emitter<'a> {
     // --- функции ----------------------------------------------------------
 
     fn emit_function(&mut self, declaration: &FuncDecl) -> Result<(), KorError> {
+        // try-обработчики не переживают границу функции: setjmp ставится в
+        // теле той же функции, что и except.
+        self.handler_depth = 0;
         if matches!(
             declaration.name.as_str(),
             "len" | "sort" | "to_str" | "to_num" | "to_float" | "to_u64" | "to_u8" | "to_u16" | "to_i32" | "read_file" | "write_file" | "append_file" | "file_exists" | "file_size" | "file_lines" | "read_lines" | "remove_file" | "rename_file" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_close" | "tcp_error" | "str_find" | "str_slice" | "str_char" | "str_split" | "str_lower" | "str_trim" | "str_find_from" | "json_quote" | "json_parse_native" | "json_build_native" | "str_join" | "str_repeat" | "thread_start" | "thread_join" | "thread_sleep" | "tcp_listen" | "tcp_accept" | "tcp_set_timeout" | "tcp_send_bytes" | "tcp_recv_bytes" | "tcp_set_nodelay" | "tcp_set_buffer" | "run_capture" | "run_status" | "task_start" | "task_await" | "args" | "env" | "clock_ms" | "clock_us" | "now" | "exit" | "sleep_ms"
@@ -634,23 +666,17 @@ impl<'a> Emitter<'a> {
         };
 
         let mut text = if is_main {
-            format!("define {} @{}({}) {{\n", return_type, name, params.join(", "))
+            format!("define {} @{}({}) uwtable {{\n", return_type, name, params.join(", "))
         } else if block_calls(&declaration.body, &declaration.name) {
             // Рекурсивную функцию не заставляем инлайнить: инлайн-копия мешает
             // LLVM свернуть линейную рекурсию в цикл, и вызов уходит в глубину
             // стека вместо одного прохода.
-            format!("define {} @{}({}) noinline {{\n", return_type, name, params.join(", "))
+            format!("define {} @{}({}) noinline uwtable {{\n", return_type, name, params.join(", "))
         } else {
-            format!("define {} @{}({}) alwaysinline {{\n", return_type, name, params.join(", "))
+            format!("define {} @{}({}) alwaysinline uwtable {{\n", return_type, name, params.join(", "))
         };
         text.push_str("entry:\n");
         if is_main {
-            // Глобалы и так нулевые, но точку входа помечаем явно: пролог
-            // обычной функции не трогает состояние try — иначе ошибка внутри
-            // вызванной функции не долетает до try вызывающего, а на каждый
-            // вызов тратятся две записи в память (это видно на fib_rec).
-            text.push_str("  store i32 0, ptr @kor_try_depth\n");
-            text.push_str("  store i32 0, ptr @kor_err_flag\n");
             text.push_str("  store i32 %argc, ptr @kor_argc\n");
             text.push_str("  store ptr %argv, ptr @kor_argv\n");
         }
@@ -715,6 +741,15 @@ impl<'a> Emitter<'a> {
                 self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
                 self.emit_release(ty, &reg);
             }
+        }
+    }
+
+    /// Снимает try-обработчики, в которые управление уже не вернётся:
+    /// `keep` — сколько остаётся (обработчики циклов снаружи).
+    fn pop_handlers(&mut self, keep: usize) {
+        while self.handler_depth > keep {
+            self.line("call void @kor_try_pop()");
+            self.handler_depth -= 1;
         }
     }
 
@@ -1407,6 +1442,7 @@ impl<'a> Emitter<'a> {
                     break_label: end_label.clone(),
                     continue_label: cond_label.clone(),
                     scope_depth: self.scopes.len(),
+                    handler_depth: self.handler_depth,
                 });
                 let terminated = self.emit_block(body)?;
                 self.loops.pop();
@@ -1446,6 +1482,7 @@ impl<'a> Emitter<'a> {
                     }
                 };
                 self.emit_releases_above(info.scope_depth);
+                self.pop_handlers(info.handler_depth);
                 self.line(&format!("br label %{}", info.break_label));
                 self.terminated = true;
                 Ok(true)
@@ -1461,6 +1498,7 @@ impl<'a> Emitter<'a> {
                     }
                 };
                 self.emit_releases_above(info.scope_depth);
+                self.pop_handlers(info.handler_depth);
                 self.line(&format!("br label %{}", info.continue_label));
                 self.terminated = true;
                 Ok(true)
@@ -1505,6 +1543,7 @@ impl<'a> Emitter<'a> {
                         }
                         self.release_temps();
                         self.emit_all_scope_releases();
+                        self.pop_handlers(0);
                         self.line(&format!("ret {} {}", ir_type(&return_type), value.code));
                         self.terminated = true;
                         Ok(true)
@@ -1518,6 +1557,7 @@ impl<'a> Emitter<'a> {
                         }
                         self.release_temps();
                         self.emit_all_scope_releases();
+                        self.pop_handlers(0);
                         if self.current_function == "main" {
                             // Точка входа возвращает код процесса, а не void.
                             self.line("call void @kor_report_leaks(ptr @.kor.file)");
@@ -2451,19 +2491,44 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    /// `for item in items { ... }` — обход списка по элементам.
-    /// `try { ... } except { ... }`: ошибки рантайма внутри try ведут в except.
+    /// `try { ... } except { ... }`: любая ошибка рантайма внутри try
+    /// (границы, ключ, файл, деление на ноль, разбор) откатывает стек до
+    /// except. Механизм — setjmp/longjmp: флаг «ошибка была» не годится,
+    /// потому что после провалившейся операции продолжать нельзя.
     fn emit_try(&mut self, body: &Block, except_body: &Block) -> Result<bool, KorError> {
-        let except_label = self.label("kor_try_except");
-        let end_label = self.label("kor_try_end");
+        let except_label = self.label("try.except");
+        let body_label = self.label("try.body");
+        let end_label = self.label("try.end");
 
-        let depth = self.reg();
-        self.line(&format!("{} = load i32, ptr @kor_try_depth", depth));
-        let deeper = self.reg();
-        self.line(&format!("{} = add i32 {}, 1", deeper, depth));
-        self.line(&format!("store i32 {}, ptr @kor_try_depth", deeper));
-        self.line("store i32 0, ptr @kor_err_flag");
+        // Буфер setjmp — в стеке этой функции: longjmp вернётся сюда, пока
+        // кадр жив. 512 байт хватает и glibc (200), и ucrt (256).
+        self.slot_counter += 1;
+        let buffer = format!("jmp{}_{}", self.func_index, self.slot_counter);
+        self.allocas
+            .push(format!("  %{} = alloca [512 x i8], align 16\n", buffer));
 
+        self.line(&format!("call void @kor_try_push(ptr %{})", buffer));
+        let saved = self.reg();
+        if self.target == Target::Windows {
+            let frame = self.reg();
+            self.line(&format!("{} = call ptr @llvm.frameaddress.p0(i32 0)", frame));
+            self.line(&format!(
+                "{} = call i32 @_setjmp(ptr %{}, ptr {})",
+                saved, buffer, frame
+            ));
+        } else {
+            self.line(&format!("{} = call i32 @_setjmp(ptr %{})", saved, buffer));
+        }
+        let failed = self.reg();
+        self.line(&format!("{} = icmp ne i32 {}, 0", failed, saved));
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}",
+            failed, except_label, body_label
+        ));
+        self.line(&format!("{}:", body_label));
+
+        let outer = self.handler_depth;
+        self.handler_depth += 1;
         self.scopes.push(Scope {
             vars: HashMap::new(),
             ref_locals: Vec::new(),
@@ -2475,50 +2540,32 @@ impl<'a> Emitter<'a> {
                 break;
             }
             terminated = self.emit_statement(statement)?;
-            if terminated {
-                break;
-            }
-
-            let flag = self.reg();
-            self.line(&format!("{} = load i32, ptr @kor_err_flag", flag));
-            let failed = self.reg();
-            self.line(&format!("{} = icmp ne i32 {}, 0", failed, flag));
-            let next_label = self.label("kor_try_next");
-            self.line(&format!(
-                "br i1 {}, label %{}, label %{}",
-                failed, except_label, next_label
-            ));
-            self.line(&format!("{}:", next_label));
         }
-
         if !terminated {
             self.emit_scope_releases();
         }
         self.scopes.pop();
+        self.handler_depth = outer;
 
         if !terminated {
-            let stop = self.reg();
-            self.line(&format!("{} = load i32, ptr @kor_try_depth", stop));
-            let stopped = self.reg();
-            self.line(&format!("{} = sub i32 {}, 1", stopped, stop));
-            self.line(&format!("store i32 {}, ptr @kor_try_depth", stopped));
+            // Нормальный выход из try: снимаем обработчик.
+            self.line("call void @kor_try_pop()");
             self.line(&format!("br label %{}", end_label));
+        }
 
-            self.line(&format!("{}:", except_label));
-            let caught = self.reg();
-            self.line(&format!("{} = load i32, ptr @kor_try_depth", caught));
-            let cleared = self.reg();
-            self.line(&format!("{} = sub i32 {}, 1", cleared, caught));
-            self.line(&format!("store i32 {}, ptr @kor_try_depth", cleared));
-            self.line("store i32 0, ptr @kor_err_flag");
-            let except_terminated = self.emit_block(except_body)?;
-            if !except_terminated {
-                self.line(&format!("br label %{}", end_label));
-            }
+        // Сюда попадаем после longjmp: kor_unwind уже снял обработчик.
+        self.line(&format!("{}:", except_label));
+        let except_terminated = self.emit_block(except_body)?;
+        if !except_terminated {
+            self.line(&format!("br label %{}", end_label));
+        }
+        // Метка слияния нужна, только если в неё есть хотя бы один переход.
+        let both_terminated = terminated && except_terminated;
+        if !both_terminated {
             self.line(&format!("{}:", end_label));
         }
 
-        Ok(terminated)
+        Ok(both_terminated)
     }
 
     fn emit_for(
@@ -2604,6 +2651,7 @@ impl<'a> Emitter<'a> {
             break_label: end_label.clone(),
             continue_label: step_label.clone(),
             scope_depth: loop_depth,
+            handler_depth: self.handler_depth,
         });
 
         let terminated = self.emit_block(body)?;
@@ -2703,6 +2751,7 @@ impl<'a> Emitter<'a> {
             break_label: end_label.clone(),
             continue_label: step_label.clone(),
             scope_depth: loop_depth,
+            handler_depth: self.handler_depth,
         });
 
         let terminated = self.emit_block(body)?;
@@ -5880,6 +5929,11 @@ fn statement_returns_value(statement: &Stmt) -> bool {
             }
             None => false,
         },
+        // try возвращает значение, только если это делают и тело, и except:
+        // после ошибки управление уходит в except.
+        Stmt::Try {
+            body, except_body, ..
+        } => block_returns_value(body) && block_returns_value(except_body),
         _ => false,
     }
 }

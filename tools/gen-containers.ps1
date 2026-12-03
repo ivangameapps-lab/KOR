@@ -69,6 +69,10 @@ $lines = Get-Content $temp | Where-Object {
 
 $lines = $lines | ForEach-Object { $_ -replace '@\.str', '@.kor.containers.str' }
 $lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', 'kor_containers_' }
+# uwtable обязателен на Windows: longjmp (try/except) разматывает стек через
+# RtlUnwindEx, а тот требует .pdata для каждого кадра в цепочке. Без uwtable
+# clang не пишет .pdata, и программа падает в момент ошибки внутри try.
+$lines = $lines | ForEach-Object { $_ -replace '^(define .*?) \{$', '$1 uwtable {' }
 
 $header = @(
     "; ===== Рантайм контейнеров KOR: list<T> и dict<T> =====",
