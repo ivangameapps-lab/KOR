@@ -4,6 +4,8 @@ version = "0.22.0"
 edition = "2021"
 description = "KOR — компилятор языка KOR: лексер, парсер, проверка типов и генерация LLVM IR"
 license = "MIT"
+repository = "https://github.com/ivangameapps-lab/simple-c"
+homepage = "https://github.com/ivangameapps-lab/simple-c"
 
 [lib]
 name = "korc"

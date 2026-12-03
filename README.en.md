@@ -14,7 +14,7 @@ self-contained binary.
 main.kor ──► lexer ──► parser ──► type check ──► LLVM IR ──► clang ──► main.exe
 ```
 
-- **Repository:** `github.com/<your-account>/simple-c`
+- **Repository:** `github.com/ivangameapps-lab/simple-c`
 - **Status:** v0.22.0, first public alpha. 210 tests, Windows and Linux.
 - **License:** MIT.
 
@@ -43,7 +43,7 @@ main.kor ──► lexer ──► parser ──► type check ──► LLVM IR
 ## Quick start
 
 ```bash
-git clone https://github.com/<your-account>/simple-c.git
+git clone https://github.com/ivangameapps-lab/simple-c.git
 cd simple-c
 cargo build --release
 ```
