@@ -72,7 +72,7 @@ impl Token {
 
 /// Ключевые слова языка KOR.
 pub const KEYWORDS: &[&str] = &[
-    "fc", "fn", "if", "elif", "else", "while", "for", "break", "continue", "await", "return", "in", "true", "false", "none", "try", "except",
+    "fc", "fn", "if", "elif", "else", "while", "for", "do", "break", "continue", "await", "return", "in", "true", "false", "none", "try", "except", "switch", "case", "default",
     "alloc", "free", "print", "and", "or", "not", "div", "const", "num", "float", "str", "bool",
     "u8", "u16", "u64", "i32", "ptr", "void", "list", "dict", "struct",
 ];
@@ -99,7 +99,7 @@ const TWO_CHAR_OPS: &[&str] = &[
 /// Односимвольные операторы и разделители.
 const ONE_CHAR_OPS: &[&str] = &[
     "+", "-", "*", "/", "%", "=", ":", ",", "(", ")", "{", "}", "[", "]", ";", "<", ">", ".",
-    "&", "|", "^", "~",
+    "&", "|", "^", "~", "?",
 ];
 
 /// Лексер KOR.

@@ -740,6 +740,7 @@ fn примеры_компилируются() {
         "functions.kor",
         "memory.kor",
         "structs.kor",
+        "syntax.kor",
     ] {
         let source = example(name);
         compile_ok(&source);
@@ -3014,6 +3015,118 @@ fc main() -> void {
         "cleanup не читает ячейку из памяти (SROA унёс бы её в регистр):\n{}",
         after_except
     );
+}
+// --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
+
+#[test]
+fn тернарник_и_числа() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:x = 3
+    print(x > 2 ? 10 : 20)
+    print(x < 0 ? 1 : 0)
+    u64:big = x > 1 ? to_u64(x) : 0
+    print(big)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "10\n0\n3\n", "{}", stderr);
+}
+
+#[test]
+fn тернарник_не_умеет_строки() {
+    let error = compile_error(
+        "fc main() -> void {\n    str:s = true ? \"a\" : \"b\"\n    print(s)\n}\n",
+    );
+    assert!(error.contains("Тернарник не умеет str"), "{}", error);
+}
+
+#[test]
+fn do_while_выполняется_хотя_бы_раз() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:i = 10
+    do {
+        i += 1
+    } while i < 10
+    print(i)
+
+    num:total = 0
+    num:k = 0
+    do {
+        k += 1
+        if k == 2 {
+            continue
+        }
+        if k == 4 {
+            break
+        }
+        total += k
+    } while k < 10
+    print(total)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "11\n4\n", "{}", stderr);
+}
+
+#[test]
+fn switch_выбирает_один_блок() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    num:x = 2
+    switch x {
+        case 1 { print("one") }
+        case 2 { print("two") }
+        default { print("other") }
+    }
+    switch "hi" {
+        case "hello" { print("hello") }
+        case "hi" { print("hi") }
+    }
+    num:y = 9
+    switch y {
+        case 1 { print("no") }
+    }
+    print("after")
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "two\nhi\nafter\n", "{}", stderr);
+}
+
+#[test]
+fn for_по_словарю_обходит_ключи() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    dict<str, num>:d = dict<str, num>()
+    d.set("a", 1)
+    d.set("b", 2)
+    d.set("c", 3)
+    num:sum = 0
+    num:count = 0
+    for key in d {
+        sum += d.get(key)
+        count += 1
+    }
+    print(count)
+    print(sum)
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "3\n6\n", "{}", stderr);
 }
 // --- level_mem ------------------------------------------------------------
 

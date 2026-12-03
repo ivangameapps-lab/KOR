@@ -1545,6 +1545,19 @@ impl<'a> Emitter<'a> {
                 line,
             } => self.emit_for_range(var, start, end, body, *line),
 
+            Stmt::DoWhile {
+                body,
+                condition,
+                line,
+            } => self.emit_do_while(body, condition, *line),
+
+            Stmt::Switch {
+                value,
+                cases,
+                default,
+                line,
+            } => self.emit_switch(value, cases, default.as_ref(), *line),
+
             Stmt::Break { line } => {
                 let info = match self.loops.last() {
                     Some(info) => info.clone(),
@@ -2655,7 +2668,20 @@ impl<'a> Emitter<'a> {
         body: &Block,
         line: usize,
     ) -> Result<bool, KorError> {
-        let value = self.emit_expr(iterable)?;
+        let mut value = self.emit_expr(iterable)?;
+        // `for key in dict` — обходим ключи (в dict<str, T> ключ всегда строка).
+        if let Type::Dict(_) = value.ty {
+            let keys = self.reg();
+            self.line(&format!(
+                "{} = call ptr @kor_dict_keys(ptr {})",
+                keys, value.code
+            ));
+            value = Value {
+                ty: Type::List(Box::new(Type::Str)),
+                code: keys,
+                owned: true,
+            };
+        }
         let element = match value.ty.clone() {
             Type::List(element) => element,
             other => {
@@ -2759,6 +2785,227 @@ impl<'a> Emitter<'a> {
         Ok(false)
     }
 
+    /// `do { ... } while условие` — тело выполняется хотя бы раз.
+    fn emit_do_while(
+        &mut self,
+        body: &Block,
+        condition: &Expr,
+        line: usize,
+    ) -> Result<bool, KorError> {
+        let body_label = self.label("do.body");
+        let cond_label = self.label("do.cond");
+        let end_label = self.label("do.end");
+        self.line(&format!("br label %{}", body_label));
+        self.line(&format!("{}:", body_label));
+        self.loops.push(LoopInfo {
+            break_label: end_label.clone(),
+            continue_label: cond_label.clone(),
+            scope_depth: self.scopes.len(),
+            handler_depth: self.handler_depth,
+        });
+        let terminated = self.emit_block(body)?;
+        self.loops.pop();
+        if !terminated {
+            self.line(&format!("br label %{}", cond_label));
+        }
+        self.line(&format!("{}:", cond_label));
+        let condition = self.emit_expr(condition)?;
+        if condition.ty != Type::Bool {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    "Условие do/while должно быть логическим",
+                    line,
+                )
+                .expected("bool")
+                .received(condition.ty.name()));
+        }
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}",
+            condition.code, body_label, end_label
+        ));
+        self.line(&format!("{}:", end_label));
+        let _ = terminated;
+        self.terminated = false;
+        Ok(false)
+    }
+
+    /// `условие ? так : иначе`. Пока только для значений без ссылок: у
+    /// строк/списков/словарей пришлось бы считать владение в двух ветках.
+    fn emit_ternary(
+        &mut self,
+        condition: &Expr,
+        then_branch: &Expr,
+        else_branch: &Expr,
+        line: usize,
+    ) -> Result<Value, KorError> {
+        let condition = self.emit_expr(condition)?;
+        if condition.ty != Type::Bool {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    "Условие тернарника должно быть логическим",
+                    line,
+                )
+                .expected("bool")
+                .received(condition.ty.name()));
+        }
+        let then_label = self.label("tern.then");
+        let else_label = self.label("tern.else");
+        let end_label = self.label("tern.end");
+        self.line(&format!(
+            "br i1 {}, label %{}, label %{}",
+            condition.code, then_label, else_label
+        ));
+
+        self.line(&format!("{}:", then_label));
+        let then_value = self.emit_expr(then_branch)?;
+        if then_value.ty.is_reference() {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!(
+                        "Тернарник не умеет {}: используй if",
+                        then_value.ty.name()
+                    ),
+                    line,
+                )
+                .expected("num | u64 | u8 | u16 | i32 | float | bool")
+                .received(then_value.ty.name()));
+        }
+        let slot = self.slot(then_value.ty.clone());
+        self.line(&format!(
+            "store {} {}, ptr %{}",
+            ir_type(&then_value.ty),
+            then_value.code,
+            slot
+        ));
+        self.line(&format!("br label %{}", end_label));
+
+        self.line(&format!("{}:", else_label));
+        let else_value = self.emit_expr_as(else_branch, &then_value.ty)?;
+        self.line(&format!(
+            "store {} {}, ptr %{}",
+            ir_type(&then_value.ty),
+            else_value.code,
+            slot
+        ));
+        self.line(&format!("br label %{}", end_label));
+
+        self.line(&format!("{}:", end_label));
+        let result = self.reg();
+        self.line(&format!(
+            "{} = load {}, ptr %{}",
+            result,
+            ir_type(&then_value.ty),
+            slot
+        ));
+        Ok(Value {
+            ty: then_value.ty,
+            code: result,
+            owned: false,
+        })
+    }
+    /// `switch x { case 1 { } default { } }`. Провалов нет: выполняется ровно
+    /// один блок. Значение сравнивается с case той же логикой, что `==`.
+    fn emit_switch(
+        &mut self,
+        value: &Expr,
+        cases: &[(Expr, Block)],
+        default: Option<&Block>,
+        line: usize,
+    ) -> Result<bool, KorError> {
+        let value = self.emit_expr(value)?;
+        if !matches!(
+            value.ty,
+            Type::Num
+                | Type::U64
+                | Type::U8
+                | Type::U16
+                | Type::I32
+                | Type::Float
+                | Type::Bool
+                | Type::Str
+        ) {
+            return Err(self
+                .error(
+                    ErrorKind::Type,
+                    format!("switch не умеет сравнивать {}", value.ty.name()),
+                    line,
+                )
+                .expected("num | u64 | u8 | u16 | i32 | float | bool | str")
+                .received(value.ty.name()));
+        }
+        let slot = self.slot(value.ty.clone());
+        self.line(&format!(
+            "store {} {}, ptr %{}",
+            ir_type(&value.ty),
+            value.code,
+            slot
+        ));
+
+        let end_label = self.label("switch.end");
+        let checks: Vec<String> = (0..cases.len()).map(|_| self.label("switch.check")).collect();
+        let bodies: Vec<String> = (0..cases.len()).map(|_| self.label("switch.body")).collect();
+        let after_cases = self.label("switch.after");
+
+        self.line(&format!("br label %{}", checks[0]));
+        let mut all_terminate = default.is_some();
+        for (index, (case_value, body)) in cases.iter().enumerate() {
+            self.line(&format!("{}:", checks[index]));
+            let loaded = self.reg();
+            self.line(&format!(
+                "{} = load {}, ptr %{}",
+                loaded,
+                ir_type(&value.ty),
+                slot
+            ));
+            let expected = self.emit_expr_as(case_value, &value.ty)?;
+            let equal = self.emit_binary_values(
+                BinOp::Eq,
+                Value {
+                    ty: value.ty.clone(),
+                    code: loaded,
+                    owned: false,
+                },
+                expected,
+                line,
+            )?;
+            let next = if index + 1 < cases.len() {
+                checks[index + 1].clone()
+            } else {
+                after_cases.clone()
+            };
+            self.line(&format!(
+                "br i1 {}, label %{}, label %{}",
+                equal.code, bodies[index], next
+            ));
+            self.line(&format!("{}:", bodies[index]));
+            let terminated = self.emit_block(body)?;
+            if !terminated {
+                all_terminate = false;
+                self.line(&format!("br label %{}", end_label));
+            }
+        }
+        self.line(&format!("{}:", after_cases));
+        match default {
+            Some(block) => {
+                let terminated = self.emit_block(block)?;
+                if !terminated {
+                    all_terminate = false;
+                    self.line(&format!("br label %{}", end_label));
+                }
+            }
+            None => {
+                all_terminate = false;
+                self.line(&format!("br label %{}", end_label));
+            }
+        }
+        if !all_terminate {
+            self.line(&format!("{}:", end_label));
+        }
+        Ok(all_terminate)
+    }
     /// `for i in 0..n { ... }` — диапазон [0, n).
     fn emit_for_range(
         &mut self,
@@ -3284,6 +3531,12 @@ impl<'a> Emitter<'a> {
                 })
             }
             Expr::StructNew { name, args, line } => self.emit_struct_new(name, args, *line),
+            Expr::Ternary {
+                condition,
+                then_branch,
+                else_branch,
+                line,
+            } => self.emit_ternary(condition, then_branch, else_branch, *line),
             Expr::MethodCall {
                 receiver,
                 method,
@@ -6089,6 +6342,23 @@ fn statement_calls(statement: &Stmt, name: &str) -> bool {
         Stmt::Try {
             body, except_body, ..
         } => block_calls(body, name) || block_calls(except_body, name),
+        Stmt::DoWhile { body, condition, .. } => {
+            expr_calls(condition, name) || block_calls(body, name)
+        }
+        Stmt::Switch {
+            value,
+            cases,
+            default,
+            ..
+        } => {
+            expr_calls(value, name)
+                || cases.iter().any(|(case_value, body)| {
+                    expr_calls(case_value, name) || block_calls(body, name)
+                })
+                || default
+                    .as_ref()
+                    .is_some_and(|body| block_calls(body, name))
+        }
         Stmt::ExprStmt { expr, .. } => expr_calls(expr, name),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Free { .. } => false,
     }
@@ -6101,6 +6371,16 @@ fn expr_calls(expr: &Expr, name: &str) -> bool {
         }
         Expr::Binary { left, right, .. } => {
             expr_calls(left, name) || expr_calls(right, name)
+        }
+        Expr::Ternary {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            expr_calls(condition, name)
+                || expr_calls(then_branch, name)
+                || expr_calls(else_branch, name)
         }
         Expr::Unary { operand, .. } => expr_calls(operand, name),
         Expr::Alloc { size, .. } => expr_calls(size, name),
@@ -6122,6 +6402,16 @@ fn expr_uses(expr: &Expr, name: &str) -> bool {
     match expr {
         Expr::Var { name: other, .. } => other == name,
         Expr::Binary { left, right, .. } => expr_uses(left, name) || expr_uses(right, name),
+        Expr::Ternary {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            expr_uses(condition, name)
+                || expr_uses(then_branch, name)
+                || expr_uses(else_branch, name)
+        }
         Expr::Unary { operand, .. } => expr_uses(operand, name),
         Expr::Call { args, .. } => args.iter().any(|arg| expr_uses(arg, name)),
         Expr::Alloc { size, .. } => expr_uses(size, name),
@@ -6438,6 +6728,25 @@ fn collect_list_reads_stmt(statement: &Stmt, out: &mut HashSet<String>) {
             collect_list_reads_block(body, out);
             collect_list_reads_block(except_body, out);
         }
+        Stmt::DoWhile { body, condition, .. } => {
+            collect_list_reads_expr(condition, out);
+            collect_list_reads_block(body, out);
+        }
+        Stmt::Switch {
+            value,
+            cases,
+            default,
+            ..
+        } => {
+            collect_list_reads_expr(value, out);
+            for (case_value, body) in cases {
+                collect_list_reads_expr(case_value, out);
+                collect_list_reads_block(body, out);
+            }
+            if let Some(body) = default {
+                collect_list_reads_block(body, out);
+            }
+        }
         Stmt::ExprStmt { expr, .. } => collect_list_reads_expr(expr, out),
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Free { .. } => {}
     }
@@ -6468,6 +6777,16 @@ fn collect_list_reads_expr(expr: &Expr, out: &mut HashSet<String>) {
         Expr::Binary { left, right, .. } => {
             collect_list_reads_expr(left, out);
             collect_list_reads_expr(right, out);
+        }
+        Expr::Ternary {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_list_reads_expr(condition, out);
+            collect_list_reads_expr(then_branch, out);
+            collect_list_reads_expr(else_branch, out);
         }
         Expr::Unary { operand, .. } => collect_list_reads_expr(operand, out),
         Expr::Call { args, .. } => {
@@ -6538,6 +6857,23 @@ fn stmt_mutates_list(statement: &Stmt, name: &str) -> bool {
         Stmt::Try {
             body, except_body, ..
         } => list_mutated(body, name) || list_mutated(except_body, name),
+        Stmt::DoWhile { body, condition, .. } => {
+            expr_mutates_list(condition, name) || list_mutated(body, name)
+        }
+        Stmt::Switch {
+            value,
+            cases,
+            default,
+            ..
+        } => {
+            expr_mutates_list(value, name)
+                || cases.iter().any(|(case_value, body)| {
+                    expr_mutates_list(case_value, name) || list_mutated(body, name)
+                })
+                || default
+                    .as_ref()
+                    .is_some_and(|body| list_mutated(body, name))
+        }
         Stmt::Free { name: target, .. } => target == name,
         Stmt::ExprStmt { expr, .. } => expr_mutates_list(expr, name),
         Stmt::Break { .. } | Stmt::Continue { .. } => false,
@@ -6562,6 +6898,16 @@ fn expr_mutates_list(expr: &Expr, name: &str) -> bool {
         }
         Expr::Binary { left, right, .. } => {
             expr_mutates_list(left, name) || expr_mutates_list(right, name)
+        }
+        Expr::Ternary {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            expr_mutates_list(condition, name)
+                || expr_mutates_list(then_branch, name)
+                || expr_mutates_list(else_branch, name)
         }
         Expr::Unary { operand, .. } => expr_mutates_list(operand, name),
         Expr::Call { name: callee, args, .. } => {
@@ -6664,6 +7010,25 @@ fn collect_escapes_stmt(statement: &Stmt, out: &mut HashSet<String>) {
             collect_escapes_block(body, out);
             collect_escapes_block(except_body, out);
         }
+        Stmt::DoWhile { body, condition, .. } => {
+            collect_escapes_expr(condition, out);
+            collect_escapes_block(body, out);
+        }
+        Stmt::Switch {
+            value,
+            cases,
+            default,
+            ..
+        } => {
+            collect_escapes_expr(value, out);
+            for (case_value, body) in cases {
+                collect_escapes_expr(case_value, out);
+                collect_escapes_block(body, out);
+            }
+            if let Some(body) = default {
+                collect_escapes_block(body, out);
+            }
+        }
         Stmt::Free { name, .. } => {
             out.insert(name.clone());
         }
@@ -6714,6 +7079,16 @@ fn collect_escapes_expr(expr: &Expr, out: &mut HashSet<String>) {
         Expr::Binary { left, right, .. } => {
             collect_escapes_expr(left, out);
             collect_escapes_expr(right, out);
+        }
+        Expr::Ternary {
+            condition,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_escapes_expr(condition, out);
+            collect_escapes_expr(then_branch, out);
+            collect_escapes_expr(else_branch, out);
         }
         Expr::Unary { operand, .. } => collect_escapes_expr(operand, out),
         Expr::Index { index, .. } => collect_escapes_expr(index, out),

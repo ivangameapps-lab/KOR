@@ -138,6 +138,19 @@ pub enum Stmt {
         except_body: Block,
         line: usize,
     },
+    /// `do { } while условие`
+    DoWhile {
+        body: Block,
+        condition: Expr,
+        line: usize,
+    },
+    /// `switch x { case 1 { } default { } }` — без провалов.
+    Switch {
+        value: Expr,
+        cases: Vec<(Expr, Block)>,
+        default: Option<Block>,
+        line: usize,
+    },
     /// `free data`
     Free {
         name: String,
@@ -166,6 +179,8 @@ impl Stmt {
             | Stmt::Return { line, .. }
             | Stmt::Print { line, .. }
             | Stmt::Try { line, .. }
+            | Stmt::DoWhile { line, .. }
+            | Stmt::Switch { line, .. }
             | Stmt::Free { line, .. }
             | Stmt::ExprStmt { line, .. } => *line,
         }
@@ -266,6 +281,13 @@ pub enum Expr {
         args: Vec<Expr>,
         line: usize,
     },
+    /// `условие ? так : иначе`
+    Ternary {
+        condition: Box<Expr>,
+        then_branch: Box<Expr>,
+        else_branch: Box<Expr>,
+        line: usize,
+    },
 }
 
 impl Expr {
@@ -287,6 +309,7 @@ impl Expr {
             | Expr::MethodCall { line, .. }
             | Expr::Field { line, .. }
             | Expr::StructNew { line, .. }
+            | Expr::Ternary { line, .. }
             | Expr::Input { line } => *line,
         }
     }

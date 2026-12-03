@@ -71,6 +71,15 @@ if x > 0 {
 } else {
     print("минус")
 }
+
+num:kind = x > 0 ? 1 : -1       // тернарник: лениво, числа/bool/float
+
+switch x {
+    case 1 { print("один") }
+    case 2 { print("два") }
+    default { print("другое") }
+}
+// switch без провалов: ровно один блок; сравнение через == (num/str/bool/…)
 ```
 
 ## Циклы
@@ -91,6 +100,14 @@ for i in 0..10 {           // диапазон: 0..9
 for key in data.keys() {   // по ключам словаря
     print(key, data[key])
 }
+
+for key in data {          // то же: for по словарю идёт по ключам
+    print(key, data[key])
+}
+
+do {                       // тело хотя бы один раз
+    x = x + 1
+} while x < 10
 
 break                      // выйти из цикла
 continue                   // к следующей итерации

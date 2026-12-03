@@ -1,0 +1,34 @@
+﻿level_mem := auto
+
+// Тернарник, switch, do/while и for по словарю.
+//
+// Запуск: korc run examples/syntax.kor
+
+fc classify(num:score) -> num {
+    return score >= 90 ? 3 : score >= 70 ? 2 : 1
+}
+
+fc main() -> void {
+    num:score = 75
+    switch classify(score) {
+        case 1 { print("слабо") }
+        case 2 { print("нормально") }
+        case 3 { print("отлично") }
+        default { print("неизвестно") }
+    }
+
+    dict<str, num>:ages = dict<str, num>()
+    ages.set("Аня", 20)
+    ages.set("Боря", 21)
+    num:total = 0
+    for name in ages {
+        total += ages.get(name)
+    }
+    print("сумма возрастов: " + to_str(total))
+
+    num:i = 0
+    do {
+        i += 1
+    } while i < 3
+    print(i)
+}

@@ -727,6 +727,8 @@ impl Parser {
                 "if" => return self.parse_if(),
                 "while" => return self.parse_while(),
                 "for" => return self.parse_for(),
+                "do" => return self.parse_do_while(),
+                "switch" => return self.parse_switch(),
                 "try" => return self.parse_try(),
                 "break" => {
                     let start = self.current();
@@ -975,6 +977,77 @@ impl Parser {
         })
     }
 
+    /// `do { ... } while условие` — тело выполняется хотя бы раз.
+    fn parse_do_while(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("do")?;
+        let body = self.parse_block()?;
+        self.expect_keyword("while")?;
+        let condition = self.parse_expr(0)?;
+        Ok(Stmt::DoWhile {
+            body,
+            condition,
+            line: start.line,
+        })
+    }
+
+    /// `switch x { case 1 { ... } default { ... } }` — без провалов.
+    fn parse_switch(&mut self) -> Result<Stmt, KorError> {
+        let start = self.current();
+        self.expect_keyword("switch")?;
+        let value = self.parse_expr(0)?;
+        self.expect_op("{")?;
+        let mut cases: Vec<(Expr, Block)> = Vec::new();
+        let mut default: Option<Block> = None;
+        loop {
+            self.skip_newlines();
+            let token = self.current();
+            if token.op() == Some("}") {
+                self.advance();
+                break;
+            }
+            if matches!(token.tok, Tok::Eof) {
+                return Err(self
+                    .error("Не закрыт блок switch", &token)
+                    .expected("}")
+                    .hint("Каждый case пишется как case значение { ... }, default — необязателен."));
+            }
+            if token.keyword() == Some("case") {
+                self.advance();
+                let case_value = self.parse_expr(0)?;
+                let case_body = self.parse_block()?;
+                cases.push((case_value, case_body));
+                continue;
+            }
+            if token.keyword() == Some("default") {
+                self.advance();
+                if default.is_some() {
+                    return Err(self
+                        .error("default уже указан", &token)
+                        .hint("В switch может быть только один default."));
+                }
+                default = Some(self.parse_block()?);
+                continue;
+            }
+            return Err(self
+                .error("В switch ожидается case или default", &token)
+                .expected("case | default | }")
+                .received(token.describe())
+                .hint("Пример: switch x { case 1 { print(1) } default { print(0) } }"));
+        }
+        if cases.is_empty() && default.is_none() {
+            return Err(self
+                .error("Пустой switch", &self.current())
+                .hint("Добавь хотя бы один case."));
+        }
+        Ok(Stmt::Switch {
+            value,
+            cases,
+            default,
+            line: start.line,
+        })
+    }
+
     /// `for item in items { ... }` — обход списка по элементам.
     fn parse_for(&mut self) -> Result<Stmt, KorError> {
         let start = self.current();
@@ -1078,7 +1151,26 @@ impl Parser {
 
     // --- выражения --------------------------------------------------------
 
+    /// Выражение: сначала бинарные операторы, затем тернарник `? :`.
     fn parse_expr(&mut self, min_precedence: u8) -> Result<Expr, KorError> {
+        let condition = self.parse_binary(min_precedence)?;
+        if min_precedence == 0 && self.current().op() == Some("?") {
+            let line = self.current().line;
+            self.advance(); // ?
+            let then_branch = self.parse_expr(0)?;
+            self.expect_op(":")?;
+            let else_branch = self.parse_expr(0)?;
+            return Ok(Expr::Ternary {
+                condition: Box::new(condition),
+                then_branch: Box::new(then_branch),
+                else_branch: Box::new(else_branch),
+                line,
+            });
+        }
+        Ok(condition)
+    }
+
+    fn parse_binary(&mut self, min_precedence: u8) -> Result<Expr, KorError> {
         let left = self.parse_prefix()?;
         let mut left = self.parse_postfix(left)?;
 
@@ -1104,7 +1196,7 @@ impl Parser {
                 break;
             }
             self.advance();
-            let right = self.parse_expr(op_precedence + 1)?;
+            let right = self.parse_binary(op_precedence + 1)?;
             left = Expr::Binary {
                 op: match op {
                     "+" => BinOp::Add,
