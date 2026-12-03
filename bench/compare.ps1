@@ -129,7 +129,12 @@ Pop-Location
 if ($buildCode -ne 0) { throw "не собрался bench4.kor" }
 Copy-Item (Join-Path $bench "bench4.exe") (Join-Path $out "bench4_kor.exe") -Force
 
-& $clang -O3 -std=c++17 (Join-Path $bench "bench4.cpp") -o (Join-Path $out "bench4_cpp.exe") 2>&1 | Out-Null
+$cxxFlags = @("-O3", "-std=c++17")
+if ($env:OS -eq "Windows_NT") {
+    # MSVC STL из VS 2026 требует Clang 22+, старые clang иначе не собирают C++.
+    $cxxFlags += "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+}
+& $clang @cxxFlags (Join-Path $bench "bench4.cpp") -o (Join-Path $out "bench4_cpp.exe") 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "не собрался bench4.cpp" }
 
 & $rustcCmd.Source -O --edition 2021 (Join-Path $bench "bench4.rs") -o (Join-Path $out "bench4_rs.exe") 2>&1 | Out-Null

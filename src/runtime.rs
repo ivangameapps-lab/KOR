@@ -324,9 +324,12 @@ fn platform_streams(target: Target) -> String {
                 .to_string()
         }
         Target::Linux => {
-            "@kor.stdin = external global ptr\n\
-             @kor.stdout = external global ptr\n\
-             @kor.stderr = external global ptr\n\
+            "@kor.stdin = global ptr null\n\
+             @kor.stdout = global ptr null\n\
+             @kor.stderr = global ptr null\n\
+             @stdin = external global ptr\n\
+             @stdout = external global ptr\n\
+             @stderr = external global ptr\n\
              declare i32 @socket(i32, i32, i32)\n\
              declare i32 @connect(i32, ptr, i32)\n\
              declare i64 @send(i32, ptr, i64, i32)\n\
@@ -421,7 +424,7 @@ in_done:
             .to_string()
         }
         Target::Linux => {
-            "define void @kor_console_init() {\nentry:\n  ret void\n}\n\
+            "define void @kor_console_init() {\nentry:\n  %in = load ptr, ptr @stdin\n  store ptr %in, ptr @kor.stdin\n  %out = load ptr, ptr @stdout\n  store ptr %out, ptr @kor.stdout\n  %err = load ptr, ptr @stderr\n  store ptr %err, ptr @kor.stderr\n  ret void\n}\n\
              define void @kor_console_restore() {\nentry:\n  ret void\n}\n"
                 .to_string()
         }

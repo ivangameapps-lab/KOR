@@ -87,8 +87,14 @@ fn сравнение_контрольных_сумм_с_cpp_и_rust() {
     } else {
         "bench4_cpp"
     });
+    let mut cxx_flags: Vec<String> = vec!["-O3".to_string(), "-std=c++17".to_string()];
+    if cfg!(windows) {
+        // MSVC STL из VS 2026 требует Clang 22+; этот макрос снимает проверку
+        // версии, иначе clang 15-21 не может собрать bench4.cpp.
+        cxx_flags.push("-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH".to_string());
+    }
     let status = Command::new(&clangpp)
-        .args(["-O3", "-std=c++17"])
+        .args(&cxx_flags)
         .arg(root.join("bench").join("bench4.cpp"))
         .arg("-o")
         .arg(&cpp)
