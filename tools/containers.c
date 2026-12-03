@@ -145,8 +145,49 @@ static void kor_unwind(void) {
     longjmp(kor_try_buffers[kor_try_count], 1);
 }
 
+/* Текст последней ошибки — его получает `except (e)`. Свой у каждого потока. */
+static _Thread_local void *kor_last_error = 0;
+
+static void kor_set_error(const char *text) {
+    const char *message = text;
+    /* У ошибок рантайма на IR первая часть — шапка `KOR ERROR ...`:
+     * в `except (e)` кладём только сам текст ошибки. */
+    if (text[0] == 'K' && text[1] == 'O' && text[2] == 'R' && text[3] == ' ') {
+        const char *cursor = text;
+        while (*cursor != 0) {
+            if (cursor[0] == '\n' && cursor[1] == '\n') {
+                message = cursor + 2;
+            }
+            cursor += 1;
+        }
+    }
+    long long length = 0;
+    while (message[length] != 0) {
+        length += 1;
+    }
+    /* Хвостовой перевод строки в тексте ошибки не нужен. */
+    while (length > 0 && (message[length - 1] == '\n' || message[length - 1] == '\r')) {
+        length -= 1;
+    }
+    void *next = kor_str_new((void *)message, length);
+    if (kor_last_error != 0) {
+        kor_str_release(kor_last_error);
+    }
+    kor_last_error = next;
+}
+
+/* Текст последней ошибки; вызывающий владеет ссылкой. */
+void *kor_error_text(void) {
+    if (kor_last_error == 0) {
+        return kor_str_new("", 0);
+    }
+    kor_str_retain(kor_last_error);
+    return kor_last_error;
+}
+
 /* Ошибка, уже отформатированная в текст (для функций рантайма на IR). */
 void kor_raise_text(const char *text) {
+    kor_set_error(text);
     if (kor_try_count > 0) {
         kor_unwind();
     }
@@ -155,6 +196,7 @@ void kor_raise_text(const char *text) {
 }
 
 static void kor_fail(const char *message, const char *file, int line) {
+    kor_set_error(message);
     if (kor_try_count > 0) {
         kor_unwind();
     }

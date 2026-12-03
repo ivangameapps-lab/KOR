@@ -957,10 +957,19 @@ impl Parser {
         self.expect_keyword("try")?;
         let body = self.parse_block()?;
         self.expect_keyword("except")?;
+        // `except (e) { ... }` — пойманный текст ошибки в переменной e.
+        let mut except_name = None;
+        if self.current().op() == Some("(") {
+            self.advance();
+            let name = self.expect_ident()?;
+            except_name = Some(name.ident().unwrap_or("").to_string());
+            self.expect_op(")")?;
+        }
         let except_body = self.parse_block()?;
         Ok(Stmt::Try {
             body,
             except_body,
+            except_name,
             line: start.line,
         })
     }

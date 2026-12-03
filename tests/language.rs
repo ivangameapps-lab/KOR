@@ -3016,6 +3016,38 @@ fc main() -> void {
         after_except
     );
 }
+#[test]
+fn except_с_переменной_ошибки() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    try {
+        str:s = read_file("нет_такого_файла_12345.txt")
+        print(s)
+    } except (e) {
+        print(e)
+    }
+    try {
+        num:z = 0
+        num:q = 1 / z
+    } except (e) {
+        print(str_find(e, "Division by zero") >= 0)
+    }
+    try {
+        print("ok")
+    } except (e) {
+        print("не должно")
+    }
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout, "Cannot open file for reading.\ntrue\nok\n",
+        "{}", stderr
+    );
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]

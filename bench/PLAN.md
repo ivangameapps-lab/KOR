@@ -150,6 +150,9 @@ C++ 16 побед / 14 ничьих / 16 поражений, Rust 21 / 12 / 13.
   `switch x { case ... default ... }` без провалов (num/u64/u8/u16/i32/float/
   bool/str), `for key in dict` по ключам. Тесты на каждый, SPEC 5/7.1/8,
   CHEATSHEET.
+* 03.12 (10): `except (e)` — текст пойманной ошибки в переменной: шапка
+  `KOR ERROR` отрезается, для файлов `e` = «Cannot open file for reading.».
+  Тест на файл и деление. SPEC 6.6, CHEATSHEET.
 
 ## Как продолжить (для новой сессии)
 

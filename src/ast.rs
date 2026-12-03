@@ -132,10 +132,12 @@ pub enum Stmt {
         args: Vec<Expr>,
         line: usize,
     },
-    /// `try { } except { }`
+    /// `try { } except { }` / `except (e) { }`
     Try {
         body: Block,
         except_body: Block,
+        /// `except (e)` — переменная с текстом пойманной ошибки.
+        except_name: Option<String>,
         line: usize,
     },
     /// `do { } while условие`

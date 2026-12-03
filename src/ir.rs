@@ -1715,8 +1715,9 @@ impl<'a> Emitter<'a> {
             Stmt::Try {
                 body,
                 except_body,
-                ..
-            } => self.emit_try(body, except_body),
+                except_name,
+                line,
+            } => self.emit_try(body, except_body, except_name.as_deref(), *line),
 
             Stmt::Free { name, line } => {
                 let local = self.lookup(name, *line)?;
@@ -2581,7 +2582,13 @@ impl<'a> Emitter<'a> {
     /// (границы, ключ, файл, деление на ноль, разбор) откатывает стек до
     /// except. Механизм — setjmp/longjmp: флаг «ошибка была» не годится,
     /// потому что после провалившейся операции продолжать нельзя.
-    fn emit_try(&mut self, body: &Block, except_body: &Block) -> Result<bool, KorError> {
+    fn emit_try(
+        &mut self,
+        body: &Block,
+        except_body: &Block,
+        except_name: Option<&str>,
+        line: usize,
+    ) -> Result<bool, KorError> {
         let except_label = self.label("try.except");
         let body_label = self.label("try.body");
         let end_label = self.label("try.end");
@@ -2648,7 +2655,28 @@ impl<'a> Emitter<'a> {
         for (slot, ty) in abandoned.iter().rev() {
             self.emit_slot_release_volatile(slot, ty, true);
         }
-        let except_terminated = self.emit_block(except_body)?;
+        // Область видимости except: сюда же кладётся `except (e)`.
+        self.scopes.push(Scope {
+            vars: HashMap::new(),
+            ref_locals: Vec::new(),
+        });
+        if let Some(name) = except_name {
+            let slot = self.declare(name, Type::Str, false, line)?;
+            let text = self.reg();
+            self.line(&format!("{} = call ptr @kor_error_text()", text));
+            self.line(&format!("store ptr {}, ptr %{}", text, slot));
+        }
+        let mut except_terminated = false;
+        for statement in &except_body.statements {
+            if except_terminated {
+                break;
+            }
+            except_terminated = self.emit_statement(statement)?;
+        }
+        if !except_terminated {
+            self.emit_scope_releases();
+        }
+        self.scopes.pop();
         if !except_terminated {
             self.line(&format!("br label %{}", end_label));
         }
