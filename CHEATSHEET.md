@@ -199,6 +199,18 @@ print(len(ages))
 ## Структуры
 
 ```
+struct Point { num:x num:y }
+Point:p = Point(1, 2)      // конструктор по порядку полей
+p.x = 5                    // поле читается и пишется
+print(p.x + p.y)
+
+fc norm(Point:p) -> num {  // метод: первый параметр — структура
+    return p.x * p.x + p.y * p.y
+}
+print(p.norm())            // = norm(p)
+```
+
+```
 struct Point {
     num:x
     num:y

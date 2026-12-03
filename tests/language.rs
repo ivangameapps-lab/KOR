@@ -911,40 +911,31 @@ fc main() -> void {
 }
 
 #[test]
-fn структура_не_передаётся_не_возвращается_и_не_сравнивается() {
-    let passed = compile_error(
+fn структуры_передаются_и_возвращаются_но_не_сравниваются() {
+    let (stdout, stderr, code) = run(
         r#"
 struct Point {
     num:x
+    num:y
 }
 
-fc show(Point:p) -> void {
-    print(p.x)
+fc sum(Point:p) -> num {
+    return p.x + p.y
 }
 
-fc main() -> void {
-    print(1)
-}
-"#,
-    );
-    assert!(passed.contains("Структуру Point нельзя передать в функцию"), "{}", passed);
-
-    let returned = compile_error(
-        r#"
-struct Point {
-    num:x
-}
-
-fc make() -> Point {
-    return Point(1)
+fc make(num:a, num:b) -> Point {
+    return Point(a, b)
 }
 
 fc main() -> void {
-    print(1)
+    Point:p = make(2, 3)
+    print(sum(p))
 }
 "#,
+        "",
     );
-    assert!(returned.contains("Структуру Point нельзя вернуть из функции"), "{}", returned);
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "5\n", "{}", stderr);
 
     let compared = compile_error(
         r#"
@@ -3252,6 +3243,51 @@ fc main() -> void {
 fn format_число_подстановок_ошибка() {
     let error = compile_error("fc main() -> void {\n    print(format(\"{} {}\", 1))\n}\n");
     assert!(error.contains("мест {}"), "{}", error);
+}
+#[test]
+fn методы_структур() {
+    let (stdout, stderr, code) = run(
+        r#"
+struct Point {
+    num:x
+    num:y
+}
+
+fc norm(Point:p) -> num {
+    return p.x * p.x + p.y * p.y
+}
+
+fc dist(Point:a, Point:b) -> num {
+    num:dx = a.x - b.x
+    num:dy = a.y - b.y
+    return dx * dx + dy * dy
+}
+
+fc shifted(Point:p, num:dx, num:dy) -> Point {
+    return Point(p.x + dx, p.y + dy)
+}
+
+fc main() -> void {
+    Point:p = Point(3, 4)
+    print(p.norm())
+    print(p.dist(Point(0, 0)))
+    Point:q = p.shifted(1, 1)
+    print(q.x)
+    print(q.dist(Point(3, 4)))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "25\n25\n4\n2\n", "{}", stderr);
+}
+
+#[test]
+fn неизвестный_метод_структуры_ошибка() {
+    let error = compile_error(
+        "struct Point {\n    num:x\n}\n\nfc main() -> void {\n    Point:p = Point(1)\n    print(p.nope())\n}\n",
+    );
+    assert!(error.contains("нет метода nope"), "{}", error);
 }
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 

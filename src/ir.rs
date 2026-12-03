@@ -540,32 +540,8 @@ impl<'a> Emitter<'a> {
                 .hint("Переименуй функцию: len, sort, to_str, to_num, to_float и файловые функции встроены в язык."));
         }
 
-        // Структура — локальное значение: через границу функции она не ходит.
-        if let Type::Struct(name) = &declaration.return_type {
-            return Err(self
-                .error(
-                    ErrorKind::Type,
-                    format!("Структуру {} нельзя вернуть из функции", name),
-                    declaration.line,
-                )
-                .expected("num | float | str | bool | none | ptr | list | dict | void")
-                .received(name.clone())
-                .hint("Структура живёт только внутри функции: верни поле (например, p.x)."));
-        }
-        for parameter in &declaration.params {
-            if let Type::Struct(name) = &parameter.ty {
-                return Err(self
-                    .error(
-                        ErrorKind::Type,
-                        format!("Структуру {} нельзя передать в функцию", name),
-                        parameter.line,
-                    )
-                    .expected("num | float | str | bool | none | ptr | list | dict")
-                    .received(name.clone())
-                    .variable(&parameter.name)
-                    .hint("Передача структур не поддерживается: передай нужные поля по отдельности."));
-            }
-        }
+        // Структура передаётся и возвращается как агрегатное значение LLVM
+        // (все поля — машинные слова, ссылок внутри нет).
         if declaration.return_type != Type::Void && !block_returns_value(&declaration.body) {
             return Err(self
                 .error(
@@ -2148,6 +2124,75 @@ impl<'a> Emitter<'a> {
         args: &[Expr],
         line: usize,
     ) -> Result<Value, KorError> {
+        // `p.method(...)` у структуры — вызов обычной функции, у которой
+        // первый параметр имеет тип этой структуры. Проверяем до вычисления
+        // получателя, чтобы не посчитать его дважды.
+        if let Expr::Var {
+            name: receiver_name,
+            line: receiver_line,
+        } = receiver
+        {
+            if let Ok(local) = self.lookup(receiver_name, *receiver_line) {
+                if let Type::Struct(struct_name) = local.ty.clone() {
+                    if let Some(signature) = self.signatures.get(method).cloned() {
+                        let first_is_struct = matches!(
+                            signature.params.first().map(|(_, ty)| ty),
+                            Some(Type::Struct(name)) if *name == struct_name
+                        );
+                        if first_is_struct {
+                            if signature.params.len() != args.len() + 1 {
+                                return Err(self
+                                    .error(
+                                        ErrorKind::Compile,
+                                        format!(
+                                            "Метод {} ждёт {} аргументов, а передано {}",
+                                            method,
+                                            signature.params.len() - 1,
+                                            args.len()
+                                        ),
+                                        line,
+                                    )
+                                    .expected(format!("{} аргументов", signature.params.len() - 1))
+                                    .received(format!("{}", args.len())));
+                            }
+                            let mut call_args = Vec::with_capacity(args.len() + 1);
+                            call_args.push(receiver.clone());
+                            call_args.extend(args.iter().cloned());
+                            return self.emit_call(method, &call_args, line);
+                        }
+                    }
+                    let mut available: Vec<String> = self
+                        .signatures
+                        .iter()
+                        .filter(|(_, candidate)| {
+                            matches!(
+                                candidate.params.first().map(|(_, ty)| ty),
+                                Some(Type::Struct(name)) if *name == struct_name
+                            )
+                        })
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    available.sort();
+                    let hint = if available.is_empty() {
+                        format!(
+                            "У {} пока нет методов: объяви функцию с первым параметром {}.",
+                            struct_name, struct_name
+                        )
+                    } else {
+                        format!("Методы {}: {}.", struct_name, available.join(", "))
+                    };
+                    return Err(self
+                        .error(
+                            ErrorKind::Type,
+                            format!("У структуры {} нет метода {}", struct_name, method),
+                            line,
+                        )
+                        .expected("объявленный метод структуры")
+                        .received(method)
+                        .hint(hint));
+                }
+            }
+        }
         let value = self.emit_expr(receiver)?;
         let handle = value.code.clone();
         let receiver_name = match receiver {
