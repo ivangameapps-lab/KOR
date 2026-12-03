@@ -309,6 +309,20 @@ full `KOR → IR → native → run` cycle.
 
 `bench/RESULTS.md` compares KOR with C++ and Rust on 30 tasks (median times).
 
+## Comparison tests
+
+`bench/compare.ps1` builds the same task set in KOR, C++ and Rust, checks that
+the checksums match (modulo 2^64: KOR prints `num` as signed i64, Rust computes
+in u64) and prints a markdown table. A fast subset also runs in the test suite:
+
+```bash
+cargo test --release --test compare
+```
+
+CI (`.github/workflows/compare.yml`) runs the quick comparison on Windows and
+Linux and publishes the table to the workflow summary. A sample result is in
+`bench/COMPARISON.md`.
+
 ## Self-hosted subset
 
 `selfhost/korc.kor` is a KOR compiler for a subset of KOR (no structs, enums,

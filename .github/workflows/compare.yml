@@ -1,0 +1,50 @@
+name: Compare
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compare:
+    name: KOR vs C++ vs Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: LLVM (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm clang
+
+      - name: LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: choco install llvm -y --no-progress
+
+      - name: Кэш сборки
+        uses: Swatinem/rust-cache@v2
+
+      - name: Сборка korc
+        run: cargo build --release
+
+      - name: Сравнение KOR, C++ и Rust
+        shell: pwsh
+        run: |
+          ./bench/compare.ps1 -Quick -Runs 3 -OutFile "compare-${{ matrix.os }}.md"
+          Get-Content "compare-${{ matrix.os }}.md" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison-${{ matrix.os }}
+          path: compare-${{ matrix.os }}.md

@@ -319,6 +319,9 @@ cargo test --release
 `bench/run_all.ps1` гоняет 30 базовых задач на KOR, C++ (`bench_cpp.cpp`) и
 Rust (`bench_rs.rs`) с одинаковыми размерами и сверкой контрольных сумм.
 Текущая таблица и разбор узких мест — в [bench/RESULTS.md](bench/RESULTS.md):
+Сравнительные тесты — `bench/compare.ps1` (суммы KOR, C++ и Rust обязаны
+совпасть) и `cargo test --release --test compare`; в CI таблица публикуется в
+summary workflow `Compare`, образец — [bench/COMPARISON.md](bench/COMPARISON.md).
 на 02.12.2026 KOR быстрее C++ в 14 тестах из 24, быстрее или наравне с Rust —
 в 16 из 24.
 

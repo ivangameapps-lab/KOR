@@ -28,3 +28,6 @@ bench/tools/metrics*.csv
 
 # Артефакты selfhost-сборки
 /selfhost/out/
+
+# Артефакты сравнительных прогонов
+bench/compare_out/
