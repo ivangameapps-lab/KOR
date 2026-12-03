@@ -167,6 +167,7 @@ str_repeat("ab", 3)        // "ababab"
 
 str:name = "Иван"
 print("Привет, ${name}!")  // интерполяция: ${выражение}
+print(format("{} + {} = {}", 2, 3, 5))  // format: {} по порядку
 
 to_str(42)                 // "42"
 to_num("42")               // 42

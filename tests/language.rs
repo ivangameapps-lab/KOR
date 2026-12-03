@@ -892,8 +892,8 @@ fc main() -> void {
 }
 "#,
     );
-    assert!(error.contains("Неизвестная структура: Point"), "{}", error);
-    assert!(error.contains("Expected: объявленная структура"), "{}", error);
+    assert!(error.contains("Неизвестный тип Point"), "{}", error);
+    assert!(error.contains("объявленная структура"), "{}", error);
 }
 
 #[test]
@@ -3228,6 +3228,30 @@ fc main() -> void {
 fn u32_литерал_вне_диапазона_ошибка() {
     let error = compile_error("fc main() -> void {\n    u32:x = 4294967296\n    print(x)\n}\n");
     assert!(error.contains("не влезает"), "{}", error);
+}
+#[test]
+fn format_подставляет_значения() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    print(format("{} + {} = {}", 2, 3, 2 + 3))
+    print(format("привет, {}!", "мир"))
+    print(format("без подстановок"))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(
+        stdout, "2 + 3 = 5\nпривет, мир!\nбез подстановок\n",
+        "{}", stderr
+    );
+}
+
+#[test]
+fn format_число_подстановок_ошибка() {
+    let error = compile_error("fc main() -> void {\n    print(format(\"{} {}\", 1))\n}\n");
+    assert!(error.contains("мест {}"), "{}", error);
 }
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 

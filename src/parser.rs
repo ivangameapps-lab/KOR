@@ -1653,7 +1653,79 @@ impl Parser {
             }
         }
         self.expect_op(")")?;
+        if name == "format" {
+            return self.build_format(args, line);
+        }
         Ok(Expr::Call { name, args, line })
+    }
+
+    /// `format("{} + {} = {}", a, b, c)` — склейка по месту `{}`. Шаблон
+    /// должен быть строковым литералом: подстановки разрешаются на этапе
+    /// разбора, кодоген получает обычные `+` со `to_str`.
+    fn build_format(&mut self, args: Vec<Expr>, line: usize) -> Result<Expr, KorError> {
+        let template = match args.first() {
+            Some(Expr::Str { value, .. }) => value.clone(),
+            _ => {
+                return Err(self
+                    .error(
+                        "Первым аргументом format должен быть строковый литерал",
+                        &self.current(),
+                    )
+                    .expected("\"{}\" шаблон")
+                    .hint("Пример: format(\"{} + {} = {}\", a, b, a + b)"))
+            }
+        };
+        let values = &args[1..];
+        let pieces: Vec<&str> = template.split("{}").collect();
+        let placeholders = pieces.len().saturating_sub(1);
+        if placeholders != values.len() {
+            return Err(self
+                .error(
+                    format!(
+                        "В шаблоне {} мест {{}}, а значений {}",
+                        placeholders,
+                        values.len()
+                    ),
+                    &self.current(),
+                )
+                .expected(format!("{} значений", placeholders))
+                .received(format!("{}", values.len()))
+                .hint("Каждое {} заменяется следующим аргументом."));
+        }
+        let mut parts: Vec<Expr> = Vec::new();
+        for (index, piece) in pieces.iter().enumerate() {
+            if !piece.is_empty() {
+                parts.push(Expr::Str {
+                    value: piece.to_string(),
+                    line,
+                });
+            }
+            if index < values.len() {
+                parts.push(Expr::Call {
+                    name: "to_str".to_string(),
+                    args: vec![values[index].clone()],
+                    line,
+                });
+            }
+        }
+        let mut result = match parts.first() {
+            Some(first) => first.clone(),
+            None => {
+                return Ok(Expr::Str {
+                    value: String::new(),
+                    line,
+                })
+            }
+        };
+        for part in parts.iter().skip(1) {
+            result = Expr::Binary {
+                op: BinOp::Add,
+                left: Box::new(result),
+                right: Box::new(part.clone()),
+                line,
+            };
+        }
+        Ok(result)
     }
 
     /// `items.append(1)`, `ages.keys().len()` — цепочка вызовов методов,
