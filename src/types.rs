@@ -16,10 +16,16 @@ pub enum Type {
     Enum(String),
     /// Беззнаковое 8-битное: байт.
     U8,
+    /// Знаковое 8-битное.
+    I8,
     /// Беззнаковое 16-битное.
     U16,
+    /// Беззнаковое 32-битное.
+    U32,
     /// Знаковое 32-битное.
     I32,
+    /// Размер слова платформы (64 бита, беззнаковый).
+    Usize,
     /// Дробное число.
     Float,
     /// Строка.
@@ -50,8 +56,11 @@ impl Type {
             Type::Enum(name) => name.clone(),
             Type::U64 => "u64".to_string(),
             Type::U8 => "u8".to_string(),
+            Type::I8 => "i8".to_string(),
             Type::U16 => "u16".to_string(),
+            Type::U32 => "u32".to_string(),
             Type::I32 => "i32".to_string(),
+            Type::Usize => "usize".to_string(),
             Type::Float => "float".to_string(),
             Type::Str => "str".to_string(),
             Type::Bool => "bool".to_string(),
@@ -80,7 +89,18 @@ impl Type {
 
     /// Числовой ли тип (целые и float).
     pub fn is_numeric(&self) -> bool {
-        matches!(self, Type::Num | Type::U64 | Type::U8 | Type::U16 | Type::I32 | Type::Float)
+        matches!(
+            self,
+            Type::Num
+                | Type::U64
+                | Type::U8
+                | Type::I8
+                | Type::U16
+                | Type::U32
+                | Type::I32
+                | Type::Usize
+                | Type::Float
+        )
     }
 
     /// Дробный ли тип.
@@ -90,15 +110,25 @@ impl Type {
 
     /// Целый ли тип (num, u8, u16, i32).
     pub fn is_integer(&self) -> bool {
-        matches!(self, Type::Num | Type::U64 | Type::U8 | Type::U16 | Type::I32)
+        matches!(
+            self,
+            Type::Num
+                | Type::U64
+                | Type::U8
+                | Type::I8
+                | Type::U16
+                | Type::U32
+                | Type::I32
+                | Type::Usize
+        )
     }
 
     /// Размер одного элемента в байтах — для ptr<T>.
     pub fn element_size(&self) -> u64 {
         match self {
-            Type::U8 => 1,
+            Type::U8 | Type::I8 => 1,
             Type::U16 => 2,
-            Type::I32 => 4,
+            Type::U32 | Type::I32 => 4,
             _ => 8,
         }
     }
@@ -186,8 +216,11 @@ pub fn from_keyword(word: &str) -> Option<Type> {
         "num" => Some(Type::Num),
         "u64" => Some(Type::U64),
         "u8" => Some(Type::U8),
+        "i8" => Some(Type::I8),
         "u16" => Some(Type::U16),
+        "u32" => Some(Type::U32),
         "i32" => Some(Type::I32),
+        "usize" => Some(Type::Usize),
         "float" => Some(Type::Float),
         "str" => Some(Type::Str),
         "bool" => Some(Type::Bool),
@@ -202,7 +235,7 @@ pub fn from_keyword(word: &str) -> Option<Type> {
 pub fn is_type_keyword(word: &str) -> bool {
     matches!(
         word,
-        "num" | "u64" | "u8" | "u16" | "i32" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
+        "num" | "u64" | "u8" | "i8" | "u16" | "u32" | "i32" | "usize" | "float" | "str" | "bool" | "none" | "ptr" | "list" | "dict"
     )
 }
 

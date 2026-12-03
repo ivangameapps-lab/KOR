@@ -3203,6 +3203,32 @@ fn перечисления_разных_типов_не_сравниваютс�
     );
     assert!(error.contains("Нельзя сравнить"), "{}", error);
 }
+#[test]
+fn узкие_целые_типы() {
+    let (stdout, stderr, code) = run(
+        r#"
+fc main() -> void {
+    i8:small = to_i8(200)
+    print(small)
+    u32:big = to_u32(-1)
+    print(big)
+    print(big / 2)
+    usize:n = to_usize(10)
+    print(n - 3)
+    print(to_str(to_i8(200)))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "-56\n4294967295\n2147483647\n7\n-56\n", "{}", stderr);
+}
+
+#[test]
+fn u32_литерал_вне_диапазона_ошибка() {
+    let error = compile_error("fc main() -> void {\n    u32:x = 4294967296\n    print(x)\n}\n");
+    assert!(error.contains("не влезает"), "{}", error);
+}
 // --- новый базовый синтаксис: тернарник, do/while, switch, for по словарю ---
 
 #[test]
