@@ -259,6 +259,94 @@ fn:twice = gcd          // named function as a value
 
 Lambdas do not capture outer variables.
 
+## Memory management
+
+Every KOR program must declare a memory level as its first directive:
+
+```
+level_mem := auto
+```
+
+`level_mem` is mandatory (a missing directive is a compile error); imported
+modules may omit it, but if they declare one it must match the main file.
+There are two levels.
+
+### `level_mem := auto` — reference counting
+
+Reference types (`str`, `list<T>`, `dict<str, T>`) are reference-counted:
+
+- assigning or passing a value **shares** the same buffer and increments the
+  reference count;
+- when the last owner leaves scope, the buffer is released — deterministically,
+  at that point, with no garbage collector and no pauses;
+- copying is cheap (a pointer plus a counter), mutation is visible through all
+  aliases (lists and dictionaries are mutable).
+
+```
+level_mem := auto
+
+str:a = "hello"
+str:b = a                 // same buffer, rc = 2
+b = "world"               // "hello" still alive through a
+
+list<num>:items = list<num>()
+items.append(1)
+list<num>:same = items    // same list
+same.append(2)
+print(len(items))         // 2
+
+list<num>:preallocated = list<num>(1024)   // reserve capacity up front
+```
+
+Value types (`num`, `float`, `bool`, `none`, structs) live on the stack,
+are copied on assignment, and never touch the heap. Structs cannot contain
+references (their fields are limited to `num`, `float`, `bool`).
+
+### `level_mem := manual` — no automatic releases
+
+In manual mode the compiler emits no retains/releases for reference types:
+strings, lists and dictionaries live until the process exits. This is useful
+for short-lived CLIs and benchmarks; the leak report at exit still shows raw
+`alloc` blocks that were never freed.
+
+### Raw memory: `ptr` and `ptr<T>`
+
+Raw heap blocks are separate from reference counting and are always manual:
+
+| Type | Meaning |
+| --- | --- |
+| `ptr` | byte block: `alloc(4096)`, `alloc(4 KB)`, `alloc(1 MB)`; indexing reads/writes bytes |
+| `ptr<T>` | typed array for numeric `T`: `alloc<num>(1024)`, `alloc<u8>(256)` |
+
+```
+ptr<num>:buffer = alloc<num>(1024)
+buffer[0] = 7
+print(buffer[0])
+free buffer
+```
+
+Typed arrays are bounds-checked (index out of range is a runtime error caught
+by `try`/`except`); byte blocks know their size and are checked too. `free`
+releases the block; a double free or use after free is reported as a runtime
+error. There is no automatic ownership analysis: freeing raw pointers is the
+programmer's job, while `auto` handles strings and containers.
+
+### Summary
+
+| Kind | Memory | Copy semantics | Released |
+| --- | --- | --- | --- |
+| `num`, `float`, `bool`, `none` | stack | value | at scope exit |
+| `struct` | stack | value | at scope exit |
+| `str`, `list<T>`, `dict<str, T>` (`auto`) | heap, refcounted | shared, cheap | when the last owner leaves scope |
+| `str`, `list<T>`, `dict<str, T>` (`manual`) | heap | shared | at process exit |
+| `ptr`, `ptr<T>` | heap | pointer | manual `free` |
+
+Readers coming from C++ may find this close to `std::shared_ptr` for strings
+and containers (but with no cycles/mark-and-sweep) plus raw `new`/`delete`
+for `ptr`. Readers coming from Rust may miss the borrow checker: KOR is
+memory-safe for reference types and checked for raw arrays, but it does not
+prove ownership at compile time.
+
 ## Standard library
 
 Everything in `lib/` is written in KOR and can be read or modified.
