@@ -73,6 +73,10 @@ extern void *kor_str_adopt(char *buffer, long long length, long long capacity);
  * повторное определение. */
 extern int kor_runtime_threaded(void);
 
+/* 1, если программа объявила level_mem := manual: счётчик ссылок ничего не
+ * освобождает, память живёт до конца процесса. Тело выдаёт кодогенератор. */
+extern int kor_memory_manual(void);
+
 /* Пул мелких блоков (ниже): словари и списки выделяются из него же. */
 void *kor_pool_alloc(long long size);
 void kor_pool_free(void *block);
@@ -285,7 +289,7 @@ void kor_list_reserve(void *handle, long long capacity, void *file, int line) {
 
 void KOR_HOT kor_list_release(void *handle) {
     KorList *list = (KorList *)handle;
-    if (list == 0) {
+    if (list == 0 || kor_memory_manual()) {
         return;
     }
     list->rc -= 1;
@@ -946,7 +950,7 @@ static void kor_dict_insert_owned(KorDict *dict, KorStr *key, long long value, v
 }
 void kor_dict_release(void *handle) {
     KorDict *dict = (KorDict *)handle;
-    if (dict == 0) {
+    if (dict == 0 || kor_memory_manual()) {
         return;
     }
     dict->rc -= 1;

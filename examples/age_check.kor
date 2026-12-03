@@ -1,3 +1,4 @@
+level_mem := auto
 // Программа №2 из спецификации — проверка возраста
 fc check_age(num:age) -> bool {
     if age >= 18 {

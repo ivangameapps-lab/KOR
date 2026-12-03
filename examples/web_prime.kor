@@ -1,3 +1,4 @@
+level_mem := auto
 // Многопоточный HTTP-сервер на KOR.
 //
 // Запуск: korc run examples/web_prime.kor

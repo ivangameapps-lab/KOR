@@ -516,8 +516,12 @@ entry:
 
 define void @kor_str_release(ptr %s) alwaysinline uwtable {
 entry:
+  ; level_mem := manual — автоматическое освобождение выключено.
+  %manual = call i32 @kor_memory_manual()
+  %is_manual = icmp ne i32 %manual, 0
   %is_null = icmp eq ptr %s, null
-  br i1 %is_null, label %done, label %work
+  %skip = or i1 %is_manual, %is_null
+  br i1 %skip, label %done, label %work
 work:
   %rcp = getelementptr %kor_str, ptr %s, i32 0, i32 3
   %rc = load i64, ptr %rcp

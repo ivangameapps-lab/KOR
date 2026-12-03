@@ -9,7 +9,7 @@
 @kor_clock_us.kor_clock_calls = internal global i64 0, align 8
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_args() local_unnamed_addr {
+define dso_local ptr @kor_args() local_unnamed_addr uwtable {
   %1 = tail call ptr @kor_list_new(i64 noundef 2, i64 noundef 0)
   %2 = load i32, ptr @kor_argc, align 4
   %3 = icmp sgt i32 %2, 1
@@ -43,7 +43,7 @@ define dso_local ptr @kor_args() local_unnamed_addr {
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unnamed_addr {
+define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unnamed_addr uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call ptr @getenv(ptr noundef %2)
   %4 = icmp eq ptr %3, null
@@ -66,7 +66,7 @@ define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unna
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_clock_ms() local_unnamed_addr {
+define dso_local i64 @kor_clock_ms() local_unnamed_addr uwtable {
   %1 = alloca %struct.kor_timespec, align 8
   call void @llvm.lifetime.start.p0(ptr nonnull %1)
   %2 = call i32 @clock_gettime(i32 noundef 1, ptr noundef nonnull %1)
@@ -90,7 +90,7 @@ define dso_local i64 @kor_clock_ms() local_unnamed_addr {
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_clock_us() local_unnamed_addr {
+define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
   %1 = alloca %struct.kor_timespec_us, align 8
   %2 = load volatile i64, ptr @kor_clock_us.kor_clock_calls, align 8
   %3 = add nsw i64 %2, 1
@@ -116,7 +116,7 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr {
 }
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_now() local_unnamed_addr {
+define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %1 = alloca [20 x i8], align 16
   %2 = tail call i64 @time(ptr noundef null)
   %3 = sdiv i64 %2, 86400

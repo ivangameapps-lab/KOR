@@ -1,3 +1,4 @@
+level_mem := auto
 // Четыре потока считают четыре блока параллельно.
 //
 // Запуск: korc run examples/threads.kor

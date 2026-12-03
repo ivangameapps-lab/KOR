@@ -204,6 +204,7 @@ impl Parser {
         let mut structs: Vec<StructDecl> = Vec::new();
         let mut imports: Vec<Import> = Vec::new();
         let mut encoding: Option<String> = None;
+        let mut mem_level: Option<String> = None;
 
         loop {
             self.skip_newlines();
@@ -225,6 +226,18 @@ impl Parser {
                         .hint("Кодировка объявляется один раз на файл."));
                 }
                 encoding = Some(self.parse_encoding()?);
+                continue;
+            }
+            // `level_mem := auto | manual` — обязательная директива программы.
+            if token.ident() == Some("level_mem")
+                && self.tokens.get(self.pos + 1).and_then(|t| t.op()) == Some(":=")
+            {
+                if mem_level.is_some() {
+                    return Err(self
+                        .error("level_mem уже указан", &token)
+                        .hint("Уровень памяти объявляется один раз на файл: level_mem := auto или level_mem := manual."));
+                }
+                mem_level = Some(self.parse_mem_level()?);
                 continue;
             }
             if token.keyword() == Some("struct") {
@@ -302,7 +315,38 @@ impl Parser {
             structs,
             imports,
             encoding,
+            mem_level,
         })
+    }
+
+    /// `level_mem := auto | manual` — как управляется память ссылочных значений.
+    fn parse_mem_level(&mut self) -> Result<String, KorError> {
+        self.advance(); // level_mem
+        self.expect_op(":=")?;
+        let token = self.current();
+        let value = match token.ident() {
+            Some(word) => word.to_string(),
+            None => {
+                return Err(self
+                    .error("Уровень памяти не указан", &token)
+                    .expected("auto | manual")
+                    .received(token.describe())
+                    .hint("Напиши level_mem := auto (автоосвобождение) или level_mem := manual (память живёт до конца программы)."))
+            }
+        };
+        let normalized = value.to_lowercase();
+        if normalized != "auto" && normalized != "manual" {
+            return Err(self
+                .error(
+                    format!("Неизвестный уровень памяти: {}", value),
+                    &token,
+                )
+                .expected("auto | manual")
+                .received(value)
+                .hint("level_mem := auto — строки и контейнеры освобождаются автоматически; level_mem := manual — автоматическое освобождение выключено."));
+        }
+        self.advance();
+        Ok(normalized)
     }
 
     /// `set_encoding := utf-8` (можно в кавычках: `set_encoding := "utf-8"`).

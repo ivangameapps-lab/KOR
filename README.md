@@ -47,6 +47,8 @@ korc target/release/korc.exe run examples/hello.kor
 
 ```
 // examples/hello.kor
+level_mem := auto
+
 fc main() -> void {
     str:name = "Мир"
     print("Привет, " + name + "!")

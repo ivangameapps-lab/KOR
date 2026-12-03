@@ -1,3 +1,4 @@
-﻿fc main() -> void {
+level_mem := auto
+fc main() -> void {
     num:x = 1
 }

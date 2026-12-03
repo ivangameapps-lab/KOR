@@ -1,3 +1,4 @@
+level_mem := auto
 // TCP-клиент: подключается, отправляет строку и печатает ответ.
 //
 // Запуск: korc run examples/net_echo.kor

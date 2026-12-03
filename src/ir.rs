@@ -149,6 +149,11 @@ pub struct Emitter<'a> {
     target: Target,
     /// Сколько try-обработчиков активно на текущем пути исполнения.
     handler_depth: usize,
+    /// `level_mem := manual`: автоматическое освобождение выключено.
+    manual: bool,
+    /// Ссылочные ячейки, объявленные в текущей функции: по этому списку
+    /// `except` освобождает то, что успело создаться внутри `try`.
+    declared_refs: Vec<(String, Type)>,
 }
 
 /// Генерирует модуль LLVM IR для программы.
@@ -178,6 +183,8 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         escaped: HashSet::new(),
         target,
         handler_depth: 0,
+        manual: program.mem_level.as_deref() == Some("manual"),
+        declared_refs: Vec::new(),
     };
 
     for declaration in &program.functions {
@@ -293,12 +300,51 @@ pub fn generate(program: &Program, file: &str, target: Target) -> Result<String,
         "define i32 @kor_runtime_threaded() alwaysinline {{\nentry:\n  ret i32 {}\n}}",
         threaded
     );
+    // Режим памяти: 1 — manual (счётчик ссылок не освобождает), 0 — auto.
+    let manual = if emitter.manual { 1 } else { 0 };
+    let _ = writeln!(
+        out,
+        "define i32 @kor_memory_manual() alwaysinline {{\nentry:\n  ret i32 {}\n}}",
+        manual
+    );
     // Проверки границ ветвятся в холодный путь: без весов LLVM считает обе
     // ветки равными и держит вызов с сообщением об ошибке прямо в цикле.
     if emitter.needs_prof {
         let _ = writeln!(out, "!0 = !{{!\"branch_weights\", i32 1000000, i32 1}}");
     }
-    Ok(out)
+    // На Windows longjmp из try/except разматывает стек через RtlUnwindEx,
+    // которому нужен .pdata у каждого кадра: у функции без uwtable его нет,
+    // и программа падает ровно в момент ошибки. Проставляем атрибут всему
+    // модулю разом, чтобы дыра не вернулась с новым встроенным .ll.
+    let fixed = ensure_uwtable(out);
+    if let Some(line) = fixed
+        .lines()
+        .find(|line| line.starts_with("define ") && !line.contains("uwtable"))
+    {
+        return Err(KorError::compile(format!(
+            "Внутренняя ошибка: функция без uwtable в модуле: {}",
+            line
+        )));
+    }
+    Ok(fixed)
+}
+
+/// Добавляет `uwtable` каждой функции модуля, у которой его нет.
+fn ensure_uwtable(module: String) -> String {
+    let mut fixed = String::with_capacity(module.len() + 128);
+    for line in module.split_inclusive('\n') {
+        let trimmed = line.trim_end();
+        if line.starts_with("define ") && trimmed.ends_with('{') && !line.contains("uwtable") {
+            if let Some(position) = line.rfind(" {") {
+                fixed.push_str(&line[..position]);
+                fixed.push_str(" uwtable");
+                fixed.push_str(&line[position..]);
+                continue;
+            }
+        }
+        fixed.push_str(line);
+    }
+    fixed
 }
 
 impl<'a> Emitter<'a> {
@@ -426,6 +472,7 @@ impl<'a> Emitter<'a> {
         let scope = self.scopes.last_mut().expect("область видимости");
         if ty.is_reference() {
             scope.ref_locals.push((slot.clone(), ty.clone()));
+            self.declared_refs.push((slot.clone(), ty.clone()));
         }
         scope.vars.insert(
             name.to_string(),
@@ -720,10 +767,34 @@ impl<'a> Emitter<'a> {
             None => return,
         };
         for (slot, ty) in slots.iter().rev() {
-            let reg = self.reg();
-            self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-            self.emit_release(ty, &reg);
+            self.emit_slot_release(slot, ty);
         }
+    }
+
+    /// Освобождает ячейку и обнуляет её. Обнуление обязательно: после
+    /// `longjmp` в `except` освобождать приходится и то, что уже освободил
+    /// обычный выход из вложенной области, — null делает release безопасным.
+    fn emit_slot_release(&mut self, slot: &str, ty: &Type) {
+        self.emit_slot_release_volatile(slot, ty, false);
+    }
+
+    /// `volatile` нужен только cleanup-у в `except`: значение обязано лежать
+    /// в памяти. Иначе SROA уносит ячейку в SSA-регистр, а после longjmp
+    /// регистр содержит мусор — освободили бы не тот указатель. Одного
+    /// volatile-чтения хватает, чтобы LLVM оставила ячейку в памяти целиком,
+    /// поэтому остальные переменные по-прежнему живут в регистрах.
+    fn emit_slot_release_volatile(&mut self, slot: &str, ty: &Type, volatile: bool) {
+        let reg = self.reg();
+        let qualifier = if volatile { "volatile " } else { "" };
+        self.line(&format!(
+            "{} = load {}ptr, ptr %{}",
+            reg, qualifier, slot
+        ));
+        self.emit_release(ty, &reg);
+        self.line(&format!(
+            "store {}ptr null, ptr %{}",
+            qualifier, slot
+        ));
     }
 
     /// Освобождает переменные всех областей, начиная с глубины depth.
@@ -737,9 +808,7 @@ impl<'a> Emitter<'a> {
             .collect();
         for slots in scopes.iter().rev() {
             for (slot, ty) in slots.iter().rev() {
-                let reg = self.reg();
-                self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-                self.emit_release(ty, &reg);
+                self.emit_slot_release(slot, ty);
             }
         }
     }
@@ -762,15 +831,16 @@ impl<'a> Emitter<'a> {
             .collect();
         for slots in scopes.iter().rev() {
             for (slot, ty) in slots.iter().rev() {
-                let reg = self.reg();
-                self.line(&format!("{} = load ptr, ptr %{}", reg, slot));
-                self.emit_release(ty, &reg);
+                self.emit_slot_release(slot, ty);
             }
         }
     }
 
     /// Увеличивает счётчик ссылок значения ссылочного типа.
     fn emit_retain(&mut self, ty: &Type, code: &str) {
+        if self.manual {
+            return;
+        }
         match ty {
             Type::Str => self.line(&format!("call void @kor_str_retain(ptr {})", code)),
             Type::List(_) => self.line(&format!("call void @kor_list_retain(ptr {})", code)),
@@ -781,6 +851,9 @@ impl<'a> Emitter<'a> {
 
     /// Уменьшает счётчик ссылок значения ссылочного типа.
     fn emit_release(&mut self, ty: &Type, code: &str) {
+        if self.manual {
+            return;
+        }
         match ty {
             Type::Str => self.line(&format!("call void @kor_str_release(ptr {})", code)),
             Type::List(_) => self.line(&format!("call void @kor_list_release(ptr {})", code)),
@@ -2528,6 +2601,7 @@ impl<'a> Emitter<'a> {
         self.line(&format!("{}:", body_label));
 
         let outer = self.handler_depth;
+        let refs_marker = self.declared_refs.len();
         self.handler_depth += 1;
         self.scopes.push(Scope {
             vars: HashMap::new(),
@@ -2546,6 +2620,7 @@ impl<'a> Emitter<'a> {
         }
         self.scopes.pop();
         self.handler_depth = outer;
+        let abandoned: Vec<(String, Type)> = self.declared_refs[refs_marker..].to_vec();
 
         if !terminated {
             // Нормальный выход из try: снимаем обработчик.
@@ -2555,6 +2630,11 @@ impl<'a> Emitter<'a> {
 
         // Сюда попадаем после longjmp: kor_unwind уже снял обработчик.
         self.line(&format!("{}:", except_label));
+        // longjmp перепрыгнул release в конце областей try — освобождаем
+        // созданное здесь явно, иначе каждая пойманная ошибка течёт.
+        for (slot, ty) in abandoned.iter().rev() {
+            self.emit_slot_release_volatile(slot, ty, true);
+        }
         let except_terminated = self.emit_block(except_body)?;
         if !except_terminated {
             self.line(&format!("br label %{}", end_label));

@@ -1,4 +1,5 @@
-﻿add: json
+level_mem := auto
+add: json
 add: net
 
 fc main() -> void {

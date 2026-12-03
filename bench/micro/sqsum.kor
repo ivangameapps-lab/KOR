@@ -1,3 +1,4 @@
+level_mem := auto
 fc main() -> void {
     list<str>:arguments = args()
     num:n = 100000000

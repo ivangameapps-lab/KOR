@@ -10,7 +10,7 @@ $"kor_cli__00CNPNBAHC@?$AA@" = comdat any
 @kor_clock_us.kor_clock_calls = internal global i64 0, align 8
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_args() local_unnamed_addr {
+define dso_local ptr @kor_args() local_unnamed_addr uwtable {
   %1 = tail call ptr @kor_list_new(i64 noundef 2, i64 noundef 0)
   %2 = load i32, ptr @kor_argc, align 4
   %3 = icmp sgt i32 %2, 1
@@ -39,7 +39,7 @@ define dso_local ptr @kor_args() local_unnamed_addr {
 
 
 ; Function Attrs: nounwind
-define internal fastcc ptr @kor_text_from_native(ptr noundef %0) unnamed_addr {
+define internal fastcc ptr @kor_text_from_native(ptr noundef %0) unnamed_addr uwtable {
   %2 = tail call i32 @MultiByteToWideChar(i32 noundef 0, i32 noundef 0, ptr noundef %0, i32 noundef -1, ptr noundef null, i32 noundef 0)
   %3 = icmp slt i32 %2, 2
   br i1 %3, label %4, label %6
@@ -99,7 +99,7 @@ define internal fastcc ptr @kor_text_from_native(ptr noundef %0) unnamed_addr {
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unnamed_addr {
+define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unnamed_addr uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call ptr @getenv(ptr noundef %2)
   %4 = icmp eq ptr %3, null
@@ -121,14 +121,14 @@ define dso_local ptr @kor_env(ptr noundef readonly captures(none) %0) local_unna
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_clock_ms() local_unnamed_addr {
+define dso_local i64 @kor_clock_ms() local_unnamed_addr uwtable {
   %1 = tail call i64 @GetTickCount64()
   ret i64 %1
 }
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_clock_us() local_unnamed_addr {
+define dso_local i64 @kor_clock_us() local_unnamed_addr uwtable {
   %1 = alloca %union._LARGE_INTEGER, align 8
   %2 = alloca %union._LARGE_INTEGER, align 8
   %3 = load atomic volatile i64, ptr @kor_clock_us.kor_clock_calls acquire, align 8
@@ -158,7 +158,7 @@ define dso_local i64 @kor_clock_us() local_unnamed_addr {
 
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_now() local_unnamed_addr {
+define dso_local ptr @kor_now() local_unnamed_addr uwtable {
   %1 = alloca [20 x i8], align 16
   %2 = tail call i64 @time(ptr noundef null)
   %3 = sdiv i64 %2, 86400

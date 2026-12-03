@@ -1,3 +1,4 @@
+level_mem := auto
 // KOR dashboard: HTTP-сервер, который на каждый запрос показывает состояние машины.
 //
 // Запуск: korc run examples/dashboard.kor

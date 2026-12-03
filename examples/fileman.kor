@@ -1,3 +1,4 @@
+level_mem := auto
 // Файловый менеджер на KOR: командная строка, без GUI.
 //
 //   korc run examples/fileman.kor                    — справка

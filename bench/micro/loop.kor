@@ -1,3 +1,4 @@
+level_mem := auto
 fc main() -> void {
     num:start = clock_us()
     num:acc = 0

@@ -1,3 +1,4 @@
+level_mem := auto
 // HTTP-клиент на KOR: GET-запрос, разбор заголовков, сохранение тела в файл.
 //
 // Запуск: korc run examples/http.kor

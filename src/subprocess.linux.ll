@@ -6,7 +6,7 @@
 @.kor.subprocess_linux.str.1 = private unnamed_addr constant [1 x i8] zeroinitializer, align 1
 
 ; Function Attrs: nounwind
-define dso_local ptr @kor_run_capture(ptr noundef readonly captures(none) %0) local_unnamed_addr {
+define dso_local ptr @kor_run_capture(ptr noundef readonly captures(none) %0) local_unnamed_addr uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call ptr @popen(ptr noundef %2, ptr noundef nonnull @.kor.subprocess_linux.str)
   %4 = icmp eq ptr %3, null
@@ -78,7 +78,7 @@ define dso_local ptr @kor_run_capture(ptr noundef readonly captures(none) %0) lo
 
 
 ; Function Attrs: nounwind
-define dso_local range(i64 -1, 256) i64 @kor_run_status(ptr noundef readonly captures(none) %0) local_unnamed_addr {
+define dso_local range(i64 -1, 256) i64 @kor_run_status(ptr noundef readonly captures(none) %0) local_unnamed_addr uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = tail call i32 @system(ptr noundef %2)
   %4 = icmp slt i32 %3, 0

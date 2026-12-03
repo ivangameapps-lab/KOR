@@ -1,4 +1,5 @@
-﻿// Байтовый буфер: массив u8, как в C.
+level_mem := auto
+// Байтовый буфер: массив u8, как в C.
 //
 // Запуск: korc run examples/bytes.kor
 fc main() -> void {

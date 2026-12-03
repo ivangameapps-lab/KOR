@@ -57,6 +57,9 @@ function Build-Blob($source, $output, $triple) {
     $blob = [System.IO.Path]::GetFileNameWithoutExtension($source)
     $lines = $lines | ForEach-Object { $_ -replace '@\.str', ("@.kor." + $blob + ".str") }
     $lines = $lines | ForEach-Object { $_ -replace '\?\?_C@', ("kor_" + $blob + "_") }
+    # uwtable обязателен: longjmp из try/except разматывает стек через
+    # RtlUnwindEx, которому нужен .pdata у каждого кадра.
+    $lines = $lines | ForEach-Object { $_ -replace '^(define .*?) \{$', '$1 uwtable {' }
 
     [System.IO.File]::WriteAllText(
         $output,

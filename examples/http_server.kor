@@ -1,3 +1,4 @@
+level_mem := auto
 // HTTP-сервер на KOR: слушает порт и отдаёт страницу.
 //
 // Запуск: korc run examples/http_server.kor

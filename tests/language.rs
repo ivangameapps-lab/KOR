@@ -11,9 +11,19 @@ use korc::compile_to_ir;
 use korc::driver;
 use korc::runtime::Target;
 
+/// Добавляет обязательный `level_mem`, если его нет в тестовой программе.
+/// Пишется в первую строку через `;`, чтобы номера строк не сдвигались.
+fn with_mem_level(source: &str) -> String {
+    if source.contains("level_mem") {
+        source.to_string()
+    } else {
+        format!("level_mem := auto; {}", source)
+    }
+}
+
 /// Компилирует исходный код и возвращает текст ошибки.
 fn compile_error(source: &str) -> String {
-    match compile_to_ir(source, "test.kor", Target::host()) {
+    match compile_to_ir(&with_mem_level(source), "test.kor", Target::host()) {
         Ok(ir) => panic!("Ожидалась ошибка компиляции, но программа собралась:\n{}", ir),
         Err(error) => error.render(),
     }
@@ -21,7 +31,7 @@ fn compile_error(source: &str) -> String {
 
 /// Компилирует исходный код, паникуя при ошибке.
 fn compile_ok(source: &str) -> String {
-    match compile_to_ir(source, "test.kor", Target::host()) {
+    match compile_to_ir(&with_mem_level(source), "test.kor", Target::host()) {
         Ok(ir) => ir,
         Err(error) => panic!("Ожидалась успешная компиляция:\n{}", error.render()),
     }
@@ -1384,9 +1394,13 @@ fn write_project(files: &[(&str, &str)], main: &str) -> std::path::PathBuf {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("не удалось создать каталог модуля");
         }
-        fs::write(&path, source).expect("не удалось записать файл проекта");
+        let text = if *name == main {
+            with_mem_level(source)
+        } else {
+            source.to_string()
+        };
+        fs::write(&path, text).expect("не удалось записать файл проекта");
     }
-    let _ = main;
     directory
 }
 
@@ -2551,12 +2565,9 @@ fn linux_ir_собирается_в_объект() {
         None => return,
     };
 
-    let ir = compile_to_ir(
-        "fc main() -> void {\n    print(\"linux\")\n}\n",
-        "test.kor",
-        Target::Linux,
-    )
-    .expect("Linux IR должен собираться");
+    let source = with_mem_level("fc main() -> void {\n    print(\"linux\")\n}\n");
+    let ir = compile_to_ir(&source, "test.kor", Target::Linux)
+        .expect("Linux IR должен собираться");
 
     assert!(ir.contains("kor_tcp_listen"), "в Linux IR нет сети");
     assert!(ir.contains("kor_thread_start"), "в Linux IR нет потоков");
@@ -2796,6 +2807,253 @@ fn таймаут_сокета() {
     assert_eq!(lines[1], "0", "{} / {}", stdout, stderr);
     assert_eq!(lines[2], "true", "{} / {}", stdout, stderr);
     assert_eq!(lines[3], "true", "{} / {}", stdout, stderr);
+}
+// --- uwtable: без него longjmp падает на Windows ---------------------------
+
+#[test]
+fn uwtable_у_всех_функций_ir() {
+    let ir = compile_ok("fc main() -> void {\n    print(1)\n}\n");
+    for line in ir.lines() {
+        if line.starts_with("define ") {
+            assert!(
+                line.contains("uwtable"),
+                "функция без uwtable (longjmp упадёт): {}",
+                line
+            );
+        }
+    }
+}
+
+#[test]
+fn uwtable_во_всех_встроенных_ll() {
+    // Регрессия: новый встроенный .ll без uwtable роняет try/except в момент
+    // ошибки, если кадр из него окажется в цепочке.
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut checked = 0;
+    for entry in fs::read_dir(&directory).expect("нет каталога src") {
+        let path = entry.expect("read_dir").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("ll") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("не прочитался .ll");
+        for line in text.lines() {
+            if line.starts_with("define ") {
+                assert!(
+                    line.contains("uwtable"),
+                    "{}: функция без uwtable: {}",
+                    path.display(),
+                    line
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "не найдено ни одной функции в src/*.ll");
+}
+// --- утечки при пойманной ошибке ------------------------------------------
+
+#[cfg(windows)]
+#[repr(C)]
+struct ProcessMemoryCounters {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "psapi")]
+extern "system" {
+    fn GetProcessMemoryInfo(
+        handle: *mut std::ffi::c_void,
+        counters: *mut ProcessMemoryCounters,
+        size: u32,
+    ) -> i32;
+}
+
+/// Пик рабочей памяти процесса: `except` обязан освобождать всё, что успело
+/// создаться в теле `try`, иначе каждая пойманная ошибка течёт.
+#[cfg(windows)]
+fn peak_working_set(source: &str) -> u64 {
+    use std::process::Stdio;
+
+    if driver::find_toolchain().is_none() {
+        panic!("Не найден clang");
+    }
+    let ir = compile_ok(source);
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let directory = std::env::temp_dir().join(format!(
+        "kor_leak_{}_{}",
+        std::process::id(),
+        unique
+    ));
+    fs::create_dir_all(&directory).expect("не создался каталог");
+    let ir_path = directory.join("test.ll");
+    let exe_path = directory.join("test.exe");
+    fs::write(&ir_path, ir).expect("не записался .ll");
+    driver::link_executable(&ir_path, &exe_path, false).expect("не собралось");
+
+    let mut child = std::process::Command::new(&exe_path)
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("не запустилось");
+    let handle = unsafe { OpenProcess(0x0400 | 0x0010, 0, child.id()) };
+    assert!(!handle.is_null(), "OpenProcess не открыл дочерний процесс");
+    let mut peak = 0u64;
+    loop {
+        if child.try_wait().expect("try_wait").is_some() {
+            break;
+        }
+        let mut counters = ProcessMemoryCounters {
+            cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            page_fault_count: 0,
+            peak_working_set_size: 0,
+            working_set_size: 0,
+            quota_peak_paged_pool_usage: 0,
+            quota_paged_pool_usage: 0,
+            quota_peak_non_paged_pool_usage: 0,
+            quota_non_paged_pool_usage: 0,
+            pagefile_usage: 0,
+            peak_pagefile_usage: 0,
+        };
+        let ok = unsafe {
+            GetProcessMemoryInfo(
+                handle,
+                &mut counters,
+                std::mem::size_of::<ProcessMemoryCounters>() as u32,
+            )
+        };
+        if ok != 0 {
+            peak = peak.max(counters.peak_working_set_size as u64);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    unsafe { CloseHandle(handle) };
+    let _ = fs::remove_dir_all(&directory);
+    peak
+}
+
+#[cfg(windows)]
+#[test]
+fn пойманная_ошибка_не_течёт() {
+    // 20 000 итераций; без освобождения в except это ~18 МБ и выше.
+    let peak = peak_working_set(
+        r#"
+level_mem := auto
+
+fc main() -> void {
+    num:i = 0
+    while i < 20000 {
+        try {
+            list<num>:v = list<num>()
+            num:j = 0
+            while j < 100 {
+                v.append(j)
+                j += 1
+            }
+            str:t = read_file("нет_такого_файла_12345.txt")
+            print(t)
+        } except {
+        }
+        i += 1
+    }
+    print("done")
+}
+"#,
+    );
+    assert!(
+        peak < 64 * 1024 * 1024,
+        "пик памяти {} байт — похоже, try/except течёт",
+        peak
+    );
+}
+
+#[test]
+fn except_освобождает_переменные_тела_try() {
+    let ir = compile_ok(
+        r#"
+fc main() -> void {
+    try {
+        list<num>:v = list<num>()
+        v.append(1)
+        str:s = read_file("нет_такого_файла_12345.txt")
+        print(s)
+    } except {
+    }
+}
+"#,
+    );
+    let position = ir.find("\n  try.except.").expect("нет метки except");
+    let after_except: String = ir[position..].chars().take(1200).collect();
+    assert!(
+        after_except.contains("call void @kor_list_release"),
+        "в except нет освобождения списка:\n{}",
+        after_except
+    );
+    assert!(
+        after_except.contains("call void @kor_str_release"),
+        "в except нет освобождения строки:\n{}",
+        after_except
+    );
+    assert!(
+        after_except.contains("load volatile ptr"),
+        "cleanup не читает ячейку из памяти (SROA унёс бы её в регистр):\n{}",
+        after_except
+    );
+}
+// --- level_mem ------------------------------------------------------------
+
+#[test]
+fn без_level_mem_ошибка() {
+    let result = compile_to_ir("fc main() -> void {\n    print(1)\n}\n", "test.kor", Target::host());
+    let error = match result {
+        Ok(_) => panic!("ожидалась ошибка про level_mem"),
+        Err(error) => error.render(),
+    };
+    assert!(error.contains("level_mem"), "{}", error);
+}
+
+#[test]
+fn неверный_level_mem_ошибка() {
+    let error = compile_error("level_mem := fast\n\nfc main() -> void {\n    print(1)\n}\n");
+    assert!(error.contains("Неизвестный уровень памяти"), "{}", error);
+}
+
+#[test]
+fn level_mem_manual_работает() {
+    let (stdout, stderr, code) = run(
+        r#"
+level_mem := manual
+
+fc main() -> void {
+    list<str>:items = list<str>()
+    num:i = 0
+    while i < 3 {
+        items.append("v" + to_str(i))
+        i += 1
+    }
+    print(len(items))
+    print(str_join(items, ","))
+}
+"#,
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert_eq!(stdout, "3\nv0,v1,v2\n", "{}", stderr);
 }
 // --- try / except --------------------------------------------------------
 

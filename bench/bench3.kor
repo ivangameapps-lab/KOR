@@ -1,3 +1,4 @@
+level_mem := auto
 // Батл №3: ещё 10 базовых задач KOR. Запуск: bench3.exe <тест> <размер>
 
 fc main() -> void {

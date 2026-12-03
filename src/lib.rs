@@ -28,6 +28,7 @@ use crate::runtime::Target;
 pub fn compile_to_ir(source: &str, file: &str, target: Target) -> Result<String, KorError> {
     let tokens = Lexer::new(source, file).tokenize()?;
     let program = Parser::new(tokens, file).parse_program()?;
+    require_mem_level(&program, file)?;
     if let Some(import) = program.imports.first() {
         return Err(KorError::compile("Импорт add: работает только при сборке из файла")
             .at(import.line)
@@ -47,6 +48,7 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
     let mut structs: Vec<StructDecl> = Vec::new();
     let mut stack: Vec<PathBuf> = Vec::new();
     let mut loaded: Vec<PathBuf> = Vec::new();
+    let mut mem_level: Option<String> = None;
     let root_dir = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -60,6 +62,7 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
         &mut loaded,
         &mut functions,
         &mut structs,
+        &mut mem_level,
     )?;
 
     let program = Program {
@@ -67,7 +70,9 @@ pub fn compile_file(path: &Path, target: Target) -> Result<String, KorError> {
         structs,
         imports: Vec::new(),
         encoding: None,
+        mem_level: mem_level.clone(),
     };
+    require_mem_level(&program, &path.to_string_lossy())?;
     ir::generate(&program, &path.to_string_lossy(), target)
 }
 
@@ -99,6 +104,7 @@ fn load_module(
     loaded: &mut Vec<PathBuf>,
     functions: &mut Vec<FuncDecl>,
     structs: &mut Vec<StructDecl>,
+    mem_level: &mut Option<String>,
 ) -> Result<(), KorError> {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if stack.contains(&canonical) {
@@ -138,6 +144,20 @@ fn load_module(
 
     let tokens = Lexer::new(&source, &display).tokenize()?;
     let program = Parser::new(tokens, &display).parse_program()?;
+    if let Some(level) = &program.mem_level {
+        match mem_level {
+            None => *mem_level = Some(level.clone()),
+            Some(existing) if existing == level => {}
+            Some(existing) => {
+                return Err(module_error(
+                    format!("level_mem := {} не совпадает с level_mem := {} главного файла", level, existing),
+                    path,
+                    importer,
+                )
+                .hint("Уровень памяти задаётся один раз — в главном файле программы."))
+            }
+        }
+    }
 
     stack.push(canonical.clone());
     let base = path.parent().unwrap_or_else(|| Path::new("."));
@@ -169,6 +189,7 @@ fn load_module(
             loaded,
             functions,
             structs,
+            mem_level,
         )?;
     }
     stack.pop();
@@ -199,6 +220,19 @@ fn load_module(
         functions.push(function);
     }
     Ok(())
+}
+
+/// `level_mem := auto | manual` обязателен: без него неясно, кто освобождает
+/// строки и контейнеры.
+fn require_mem_level(program: &Program, file: &str) -> Result<(), KorError> {
+    if program.mem_level.is_some() {
+        return Ok(());
+    }
+    Err(KorError::compile("Не указан level_mem")
+        .at(1)
+        .in_file(file)
+        .expected("level_mem := auto | level_mem := manual")
+        .hint("Первой строкой программы напиши level_mem := auto (строки и контейнеры освобождаются сами) или level_mem := manual (память живёт до конца программы)."))
 }
 
 /// Ошибка уровня файла: привязываем её к месту `add:`, если известно.

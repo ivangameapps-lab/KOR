@@ -11,7 +11,7 @@
 @kor_task_started = internal unnamed_addr global i1 false, align 4
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unnamed_addr {
+define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unnamed_addr uwtable {
   %3 = alloca i64, align 8
   %4 = tail call ptr @malloc(i64 noundef 16)
   %5 = icmp eq ptr %4, null
@@ -50,7 +50,7 @@ define dso_local i64 @kor_thread_start(ptr noundef %0, ptr noundef %1) local_unn
 
 
 ; Function Attrs: nounwind
-define internal noalias noundef ptr @kor_thread_proc(ptr noundef %0) {
+define internal noalias noundef ptr @kor_thread_proc(ptr noundef %0) uwtable {
   %2 = load ptr, ptr %0, align 8
   %3 = getelementptr inbounds nuw i8, ptr %0, i64 8
   %4 = load ptr, ptr %3, align 8
@@ -63,7 +63,7 @@ define internal noalias noundef ptr @kor_thread_proc(ptr noundef %0) {
 ; Function Attrs: mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
 
 ; Function Attrs: nounwind
-define dso_local void @kor_thread_join(i64 noundef %0) local_unnamed_addr {
+define dso_local void @kor_thread_join(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = icmp eq i64 %0, 0
   br i1 %2, label %5, label %3
 
@@ -77,7 +77,7 @@ define dso_local void @kor_thread_join(i64 noundef %0) local_unnamed_addr {
 
 
 ; Function Attrs: nounwind
-define dso_local void @kor_thread_sleep(i64 noundef %0) local_unnamed_addr {
+define dso_local void @kor_thread_sleep(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = tail call i64 @llvm.smax.i64(i64 %0, i64 0)
   %3 = trunc i64 %2 to i32
   %4 = mul i32 %3, 1000
@@ -87,7 +87,7 @@ define dso_local void @kor_thread_sleep(i64 noundef %0) local_unnamed_addr {
 
 
 ; Function Attrs: nounwind
-define dso_local i64 @kor_task_start(ptr noundef %0, ptr noundef %1) local_unnamed_addr {
+define dso_local i64 @kor_task_start(ptr noundef %0, ptr noundef %1) local_unnamed_addr uwtable {
   %3 = alloca i64, align 8
   %4 = load i1, ptr @kor_task_started, align 4
   br i1 %4, label %19, label %5
@@ -170,7 +170,7 @@ define dso_local i64 @kor_task_start(ptr noundef %0, ptr noundef %1) local_unnam
 
 
 ; Function Attrs: nounwind
-define dso_local void @kor_task_await(i64 noundef %0) local_unnamed_addr {
+define dso_local void @kor_task_await(i64 noundef %0) local_unnamed_addr uwtable {
   %2 = inttoptr i64 %0 to ptr
   %3 = icmp eq i64 %0, 0
   br i1 %3, label %19, label %4
@@ -205,7 +205,7 @@ define dso_local void @kor_task_await(i64 noundef %0) local_unnamed_addr {
 
 
 ; Function Attrs: noreturn nounwind
-define internal noalias noundef nonnull ptr @kor_task_worker(ptr readnone captures(none) %0) {
+define internal noalias noundef nonnull ptr @kor_task_worker(ptr readnone captures(none) %0) uwtable {
   br label %2
 
 2:                                                ; preds = %1, %19

@@ -1,3 +1,4 @@
+level_mem := auto
 // Файлы: запись, дописывание, проверка, чтение.
 //
 // Запуск: korc run examples/file_io.kor

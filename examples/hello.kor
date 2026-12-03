@@ -1,3 +1,4 @@
+level_mem := auto
 // Первый пример на KOR
 fc main() -> void {
     str:name = "Мир"

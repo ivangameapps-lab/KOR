@@ -1,3 +1,4 @@
+level_mem := auto
 // Списки, словари и цикл for.
 fc main() -> void {
     list<num>:numbers = list<num>()

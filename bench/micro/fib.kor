@@ -1,3 +1,4 @@
+level_mem := auto
 fc fib(num:n) -> num {
     if n <= 1 {
         return n

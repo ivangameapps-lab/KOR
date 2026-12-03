@@ -11,6 +11,10 @@ pub struct Program {
     pub imports: Vec<Import>,
     /// `set_encoding := utf-8` — сейчас поддерживается только UTF-8.
     pub encoding: Option<String>,
+    /// `level_mem := auto | manual` — обязательная директива первого файла.
+    /// `auto` — строки и контейнеры освобождаются счётчиком ссылок,
+    /// `manual` — автоматическое освобождение выключено, память живёт до конца.
+    pub mem_level: Option<String>,
 }
 
 /// Объявление структуры: `struct Point { num:x num:y }`.
