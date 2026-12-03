@@ -362,6 +362,7 @@ korc/
 | `random` | `rng_new(seed)`, `rand_int`, `rand_unit`, `rand_bool`, `shuffle`, `shuffle_strs`, `pick`, `pick_str` — состояние передаётся явно |
 | `paths` | `path_join`, `path_base`, `path_dir`, `path_ext`, `path_stem`, `path_is_absolute`, `path_with_ext` |
 | `fmt` | `pad_int`, `pad_zero`, `human_bytes`, `duration_ms`, `percent`, `ratio` |
+| `tensor` | тензоры на `list<float>`: `t_fill`/`t_zeros`, `t_add`/`t_sub`/`t_mul`/`t_scale`, `t_dot`, `t_matmul`/`t_matvec`/`t_vecmat`, `t_outer`, `t_transpose`, `t_softmax`, `t_sigmoid`, `t_mse`/`t_cross_entropy`; обучение — `examples/tensor_demo.kor` |
 
 ```
 add: math

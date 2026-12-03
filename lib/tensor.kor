@@ -1,0 +1,388 @@
+// Плотные тензоры на плоских буферах list<float> — «numpy-ядро» для KOR.
+// Подключение: add: tensor
+//
+// В KOR нет вложенных списков и перегрузки операторов, поэтому тензор — это
+// плоский список + форма, которую передают явно: матрица rows x cols лежит
+// построчно в list<float> длины rows*cols. Скалярные произведения, матрицы,
+// softmax, MSE и обучение собираются из этих функций.
+//
+// Пример:
+//   list<float>:m = t_fill(6, 1.0)          // 2x3 из единиц
+//   list<float>:p = t_matmul(m, 2, 3, n, 3, 2)
+
+/// Вектор из n нулей.
+fc t_zeros(num:n) -> list<float> {
+    return t_fill(n, 0.0)
+}
+
+/// Вектор из n одинаковых значений.
+fc t_fill(num:n, float:value) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < n {
+        result.append(value)
+        i += 1
+    }
+    return result
+}
+
+/// Копия буфера.
+fc t_copy(list<float>:values) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(values) {
+        result.append(values[i])
+        i += 1
+    }
+    return result
+}
+
+/// Поэлементная сумма (длины должны совпадать).
+fc t_add(list<float>:a, list<float>:b) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(a) {
+        result.append(a[i] + b[i])
+        i += 1
+    }
+    return result
+}
+
+/// Поэлементная разность.
+fc t_sub(list<float>:a, list<float>:b) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(a) {
+        result.append(a[i] - b[i])
+        i += 1
+    }
+    return result
+}
+
+/// Поэлементное произведение.
+fc t_mul(list<float>:a, list<float>:b) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(a) {
+        result.append(a[i] * b[i])
+        i += 1
+    }
+    return result
+}
+
+/// Умножение на скаляр.
+fc t_scale(list<float>:a, float:factor) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(a) {
+        result.append(a[i] * factor)
+        i += 1
+    }
+    return result
+}
+
+/// Прибавление скаляра ко всем элементам.
+fc t_add_scalar(list<float>:a, float:value) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(a) {
+        result.append(a[i] + value)
+        i += 1
+    }
+    return result
+}
+
+/// Скалярное произведение.
+fc t_dot(list<float>:a, list<float>:b) -> float {
+    float:total = 0.0
+    num:i = 0
+    while i < len(a) {
+        total = total + a[i] * b[i]
+        i += 1
+    }
+    return total
+}
+
+/// Сумма всех элементов.
+fc t_sum(list<float>:values) -> float {
+    float:total = 0.0
+    num:i = 0
+    while i < len(values) {
+        total = total + values[i]
+        i += 1
+    }
+    return total
+}
+
+/// Среднее всех элементов.
+fc t_mean(list<float>:values) -> float {
+    if len(values) == 0 {
+        return 0.0
+    }
+    return t_sum(values) / to_float(len(values))
+}
+
+/// Индекс максимального элемента (-1 для пустого).
+fc t_argmax(list<float>:values) -> num {
+    if len(values) == 0 {
+        return -1
+    }
+    num:best = 0
+    num:i = 1
+    while i < len(values) {
+        if values[i] > values[best] {
+            best = i
+        }
+        i += 1
+    }
+    return best
+}
+
+/// Матричное умножение: A (rows x inner) на B (inner x cols), результат rows x cols.
+fc t_matmul(list<float>:a, num:rows, num:inner, list<float>:b, num:inner2, num:cols) -> list<float> {
+    list<float>:result = t_zeros(rows * cols)
+    if inner != inner2 {
+        return result
+    }
+    num:i = 0
+    while i < rows {
+        num:j = 0
+        while j < cols {
+            float:total = 0.0
+            num:k = 0
+            while k < inner {
+                total = total + a[i * inner + k] * b[k * cols + j]
+                k += 1
+            }
+            result[i * cols + j] = total
+            j += 1
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Матрица (rows x cols) умножается на вектор длины cols.
+fc t_matvec(list<float>:matrix, num:rows, num:cols, list<float>:vector) -> list<float> {
+    list<float>:result = t_zeros(rows)
+    num:i = 0
+    while i < rows {
+        float:total = 0.0
+        num:j = 0
+        while j < cols {
+            total = total + matrix[i * cols + j] * vector[j]
+            j += 1
+        }
+        result[i] = total
+        i += 1
+    }
+    return result
+}
+
+/// Вектор длины rows умножается на матрицу (rows x cols).
+fc t_vecmat(list<float>:vector, list<float>:matrix, num:rows, num:cols) -> list<float> {
+    list<float>:result = t_zeros(cols)
+    num:j = 0
+    while j < cols {
+        float:total = 0.0
+        num:i = 0
+        while i < rows {
+            total = total + vector[i] * matrix[i * cols + j]
+            i += 1
+        }
+        result[j] = total
+        j += 1
+    }
+    return result
+}
+
+/// Внешнее произведение: a (m) и b (n) -> матрица m x n.
+fc t_outer(list<float>:a, list<float>:b) -> list<float> {
+    num:rows = len(a)
+    num:cols = len(b)
+    list<float>:result = t_zeros(rows * cols)
+    num:i = 0
+    while i < rows {
+        num:j = 0
+        while j < cols {
+            result[i * cols + j] = a[i] * b[j]
+            j += 1
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Транспонирование матрицы rows x cols.
+fc t_transpose(list<float>:matrix, num:rows, num:cols) -> list<float> {
+    list<float>:result = t_zeros(rows * cols)
+    num:i = 0
+    while i < rows {
+        num:j = 0
+        while j < cols {
+            result[j * rows + i] = matrix[i * cols + j]
+            j += 1
+        }
+        i += 1
+    }
+    return result
+}
+
+/// ReLU поэлементно.
+fc t_relu(list<float>:values) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(values) {
+        if values[i] > 0.0 {
+            result.append(values[i])
+        } else {
+            result.append(0.0)
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Производная ReLU по значениям до активации.
+fc t_relu_grad(list<float>:values) -> list<float> {
+    list<float>:result = list<float>()
+    num:i = 0
+    while i < len(values) {
+        if values[i] > 0.0 {
+            result.append(1.0)
+        } else {
+            result.append(0.0)
+        }
+        i += 1
+    }
+    return result
+}
+
+/// Экспонента: ряд Тейлора. Без встроенного exp; аргумент ограничен ±20.
+fc t_exp(float:x) -> float {
+    num:negative = 0
+    float:value = x
+    if value < 0.0 {
+        negative = 1
+        value = 0.0 - value
+    }
+    if value > 20.0 {
+        value = 20.0
+    }
+    float:term = 1.0
+    float:total = 1.0
+    num:k = 1
+    while k <= 40 {
+        term = term * value / to_float(k)
+        total = total + term
+        k += 1
+    }
+    if negative == 1 {
+        return 1.0 / total
+    }
+    return total
+}
+
+/// Сигмоида.
+fc t_sigmoid(float:x) -> float {
+    return 1.0 / (1.0 + t_exp(0.0 - x))
+}
+
+/// Производная сигмоиды по уже вычисленному значению y = sigmoid(x).
+fc t_sigmoid_grad(float:y) -> float {
+    return y * (1.0 - y)
+}
+
+/// Натуральный логарифм: ряд для 2*atanh((x-1)/(x+1)).
+fc t_log(float:x) -> float {
+    if x <= 0.000001 {
+        return -20.0
+    }
+    float:z = (x - 1.0) / (x + 1.0)
+    float:z2 = z * z
+    float:term = z
+    float:total = 0.0
+    num:k = 1
+    while k <= 81 {
+        total = total + term / to_float(k)
+        term = term * z2
+        k += 2
+    }
+    return 2.0 * total
+}
+
+/// Softmax с вычитанием максимума (устойчиво к большим логитам).
+fc t_softmax(list<float>:values) -> list<float> {
+    list<float>:result = t_zeros(len(values))
+    if len(values) == 0 {
+        return result
+    }
+    num:best = t_argmax(values)
+    float:peak = values[best]
+    float:total = 0.0
+    num:i = 0
+    while i < len(values) {
+        result[i] = t_exp(values[i] - peak)
+        total = total + result[i]
+        i += 1
+    }
+    i = 0
+    while i < len(values) {
+        result[i] = result[i] / total
+        i += 1
+    }
+    return result
+}
+
+/// Среднеквадратичная ошибка.
+fc t_mse(list<float>:predicted, list<float>:target) -> float {
+    if len(predicted) == 0 {
+        return 0.0
+    }
+    float:total = 0.0
+    num:i = 0
+    while i < len(predicted) {
+        float:difference = predicted[i] - target[i]
+        total = total + difference * difference
+        i += 1
+    }
+    return total / to_float(len(predicted))
+}
+
+/// Градиент MSE по предсказаниям: 2*(pred - target)/n.
+fc t_mse_grad(list<float>:predicted, list<float>:target) -> list<float> {
+    list<float>:result = list<float>()
+    if len(predicted) == 0 {
+        return result
+    }
+    float:factor = 2.0 / to_float(len(predicted))
+    num:i = 0
+    while i < len(predicted) {
+        result.append((predicted[i] - target[i]) * factor)
+        i += 1
+    }
+    return result
+}
+
+/// Кросс-энтропия для вероятностей softmax и индекса правильного класса.
+fc t_cross_entropy(list<float>:probabilities, num:label) -> float {
+    if label < 0 or label >= len(probabilities) {
+        return 0.0
+    }
+    return 0.0 - t_log(probabilities[label])
+}
+
+/// Сумма абсолютных разностей — удобно для проверок.
+fc t_l1(list<float>:a, list<float>:b) -> float {
+    float:total = 0.0
+    num:i = 0
+    while i < len(a) {
+        float:difference = a[i] - b[i]
+        if difference < 0.0 {
+            difference = 0.0 - difference
+        }
+        total = total + difference
+        i += 1
+    }
+    return total
+}

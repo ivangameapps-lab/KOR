@@ -19,6 +19,24 @@ use crate::lexer::UNITS;
 use crate::runtime::{runtime_module, Target};
 use crate::types::Type;
 
+/// Литерал double для LLVM IR: там нужна точка в мантиссе (`1.0e-6`, а не `1e-6`).
+fn float_literal(value: f64) -> String {
+    let mut text = format!("{:?}", value);
+    match text.find('e') {
+        Some(position) => {
+            if !text[..position].contains('.') {
+                text.insert_str(position, ".0");
+            }
+        }
+        None => {
+            if !text.contains('.') {
+                text.push_str(".0");
+            }
+        }
+    }
+    text
+}
+
 /// Целочисленный литерал в выражении, если это он: `42`, `-7`.
 fn literal_int(expr: &Expr) -> Option<i64> {
     match expr {
@@ -2128,7 +2146,7 @@ impl<'a> Emitter<'a> {
                 Type::Float => {
                     return Ok(Value {
                         ty: Type::Float,
-                        code: format!("{:?}", value as f64),
+                        code: float_literal(value as f64),
                         owned: false,
                     });
                 }
@@ -3572,7 +3590,7 @@ impl<'a> Emitter<'a> {
             }
             Expr::Float { value, .. } => Ok(Value {
                 ty: Type::Float,
-                code: format!("{:?}", value),
+                code: float_literal(*value),
                 owned: false,
             }),
             Expr::Str { value, .. } => {

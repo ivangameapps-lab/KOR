@@ -211,6 +211,12 @@ C++ 16 побед / 14 ничьих / 16 поражений, Rust 21 / 12 / 13.
   `tools/gen-containers.ps1`, он пересобирает `src/containers.ll`).
 * `src/runtime.rs` — строковые примитивы на LLVM IR (kor_str_new/len/eq/...).
 
+* 03.12 (18): базовые библиотеки: strings, collections, random, paths, fmt
+  (+ тесты). Плюс `lib/tensor.kor` — «numpy-ядро» на `list<float>`: матрицы,
+  softmax, sigmoid/exp/log рядами, MSE; `examples/tensor_demo.kor` обучает
+  линейную регрессию градиентным спуском (w -> 2, b -> 1). Попутно исправлены
+  баги строк (heap corruption при склейке в цикле) и сравнений float.
+
 ### Известные ловушки
 
 * `containers.c` собирается clang 22: объявления функций должны быть до

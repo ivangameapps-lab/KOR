@@ -1,0 +1,101 @@
+// Демонстрация tensor.kor: обучение линейной регрессии и базовые операции.
+// Запуск: korc run examples/tensor_demo.kor   (из корня проекта)
+
+level_mem := auto
+
+add: tensor
+add: fmt
+
+fc main() -> void {
+    // --- линейная регрессия y = 2x + 1 обычным градиентным спуском ---
+    list<float>:xs = t_zeros(5)
+    xs[0] = 0.0
+    xs[1] = 1.0
+    xs[2] = 2.0
+    xs[3] = 3.0
+    xs[4] = 4.0
+
+    list<float>:ys = t_zeros(5)
+    ys[0] = 1.0
+    ys[1] = 3.0
+    ys[2] = 5.0
+    ys[3] = 7.0
+    ys[4] = 9.0
+
+    float:w = 0.0
+    float:b = 0.0
+    float:lr = 0.01
+    num:epochs = 4000
+    num:epoch = 0
+    while epoch < epochs {
+        list<float>:predicted = t_zeros(5)
+        num:i = 0
+        while i < 5 {
+            predicted[i] = w * xs[i] + b
+            i += 1
+        }
+        list<float>:gradient = t_mse_grad(predicted, ys)
+        float:gw = 0.0
+        float:gb = 0.0
+        i = 0
+        while i < 5 {
+            gw = gw + gradient[i] * xs[i]
+            gb = gb + gradient[i]
+            i += 1
+        }
+        w = w - lr * gw
+        b = b - lr * gb
+        epoch += 1
+    }
+    print("w = " + to_str(w))
+    print("b = " + to_str(b))
+    print(w > 1.9 and w < 2.1)
+    print(b > 0.9 and b < 1.1)
+
+    // --- матричное умножение: 2x3 на 3x2 ---
+    list<float>:m = t_zeros(6)
+    m[0] = 1.0
+    m[1] = 2.0
+    m[2] = 3.0
+    m[3] = 4.0
+    m[4] = 5.0
+    m[5] = 6.0
+    list<float>:n = t_zeros(6)
+    n[0] = 1.0
+    n[1] = 2.0
+    n[2] = 3.0
+    n[3] = 4.0
+    n[4] = 5.0
+    n[5] = 6.0
+    list<float>:product = t_matmul(m, 2, 3, n, 3, 2)
+    print(product[0] == 22.0 and product[1] == 28.0)
+    print(product[2] == 49.0 and product[3] == 64.0)
+
+    // --- softmax ---
+    list<float>:logits = t_zeros(3)
+    logits[0] = 1.0
+    logits[1] = 2.0
+    logits[2] = 3.0
+    list<float>:probabilities = t_softmax(logits)
+    print(t_argmax(probabilities) == 2)
+    float:total = t_sum(probabilities)
+    print(total > 0.999 and total < 1.001)
+
+    // --- сигмоида, экспонента, логарифм ---
+    print(t_sigmoid(0.0) > 0.499 and t_sigmoid(0.0) < 0.501)
+    print(t_exp(0.0) > 0.999 and t_exp(0.0) < 1.001)
+    print(t_log(1.0) > -0.001 and t_log(1.0) < 0.001)
+
+    // --- потери ---
+    list<float>:predicted2 = t_zeros(2)
+    predicted2[0] = 1.0
+    predicted2[1] = 2.0
+    list<float>:target = t_zeros(2)
+    target[0] = 1.0
+    target[1] = 3.0
+    print(t_mse(predicted2, target))
+    print(t_l1(predicted2, target) > 0.99 and t_l1(predicted2, target) < 1.01)
+
+    // --- сводка ---
+    print("tensor: " + to_str(t_sum(t_scale(predicted2, 2.0))))
+}

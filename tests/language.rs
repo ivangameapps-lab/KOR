@@ -748,6 +748,27 @@ fn примеры_компилируются() {
 }
 
 #[test]
+fn пример_тензоров_учится() {
+    let source = example("tensor_demo.kor");
+    let tensor = stdlib("tensor.kor");
+    let fmt = stdlib("fmt.kor");
+    let (stdout, stderr, code) = run_project(
+        &[
+            ("main.kor", source.as_str()),
+            ("lib/tensor.kor", tensor.as_str()),
+            ("lib/fmt.kor", fmt.as_str()),
+        ],
+        "main.kor",
+        "",
+    );
+    assert_eq!(code, 0, "{}", stderr);
+    assert!(stdout.contains("w = 2"), "{}", stdout);
+    assert!(stdout.contains("b = 1"), "{}", stdout);
+    assert!(stdout.contains("0.5"), "{}", stdout);
+    assert!(stdout.contains("tensor: 6"), "{}", stdout);
+}
+
+#[test]
 fn пример_калькулятора_считает() {
     let source = example("calculator.kor");
     let (stdout, _, _) = run(&source, "20\n22\n");
